@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/example-git/crux/internal/agent"
 	"github.com/example-git/crux/internal/agent/tools"
@@ -17,6 +18,7 @@ const activityHistoryStubID = "activity-history-stub"
 
 type activityHistoryStubItem struct {
 	*list.Versioned
+	*highlightableMessageItem
 	*focusableMessageItem
 	count    int
 	hidden   []MessageItem
@@ -26,19 +28,54 @@ type activityHistoryStubItem struct {
 
 var (
 	_ Expandable          = (*activityHistoryStubItem)(nil)
+	_ SearchExpandable    = (*activityHistoryStubItem)(nil)
 	_ list.Focusable      = (*activityHistoryStubItem)(nil)
 	_ list.MouseClickable = (*activityHistoryStubItem)(nil)
 )
 
+func (a *activityHistoryStubItem) IsExpanded() bool {
+	return a.expanded
+}
+
+func (a *activityHistoryStubItem) SetExpanded(expanded bool) {
+	if len(a.hidden) == 0 || a.expanded == expanded {
+		return
+	}
+	a.expanded = expanded
+	a.Bump()
+}
+
+func (a *activityHistoryStubItem) rawContent(width int, expanded bool) string {
+	if !expanded || len(a.hidden) == 0 {
+		suffix := ""
+		if len(a.hidden) > 0 {
+			suffix = " [click or space to expand]"
+		}
+		return a.sty.Resource.AdditionalText.Render(fmt.Sprintf("… %d older agent/task activities hidden%s", a.count, suffix))
+	}
+	parts := make([]string, 0, len(a.hidden)+1)
+	parts = append(parts, a.sty.Resource.AdditionalText.Render(fmt.Sprintf("▾ %d older agent/task activities [click or space to collapse]", a.count)))
+	childWidth := max(1, width-MessageLeftPaddingTotal)
+	for _, item := range a.hidden {
+		parts = append(parts, item.Render(childWidth))
+	}
+	return strings.Join(parts, "\n\n")
+}
+
+func (a *activityHistoryStubItem) RawRenderExpanded(width int) string {
+	return a.rawContent(width, true)
+}
+
 func newActivityHistoryStubItem(sty *styles.Styles, count int, hidden []MessageItem, expanded bool) *activityHistoryStubItem {
 	v := list.NewVersioned()
 	return &activityHistoryStubItem{
-		Versioned:            v,
-		focusableMessageItem: newFocusableMessageItem(v),
-		count:                count,
-		hidden:               hidden,
-		expanded:             expanded,
-		sty:                  sty,
+		Versioned:                v,
+		highlightableMessageItem: defaultHighlighter(sty, v),
+		focusableMessageItem:     newFocusableMessageItem(v),
+		count:                    count,
+		hidden:                   hidden,
+		expanded:                 expanded,
+		sty:                      sty,
 	}
 }
 
@@ -64,20 +101,9 @@ func (a *activityHistoryStubItem) HandleMouseClick(btn ansi.MouseButton, _, _ in
 }
 
 func (a *activityHistoryStubItem) RawRender(width int) string {
-	if !a.expanded || len(a.hidden) == 0 {
-		suffix := ""
-		if len(a.hidden) > 0 {
-			suffix = " [click or space to expand]"
-		}
-		return a.sty.Resource.AdditionalText.Render(fmt.Sprintf("… %d older agent/task activities hidden%s", a.count, suffix))
-	}
-	parts := make([]string, 0, len(a.hidden)+1)
-	parts = append(parts, a.sty.Resource.AdditionalText.Render(fmt.Sprintf("▾ %d older agent/task activities [click or space to collapse]", a.count)))
-	childWidth := max(1, width-MessageLeftPaddingTotal)
-	for _, item := range a.hidden {
-		parts = append(parts, item.Render(childWidth))
-	}
-	return strings.Join(parts, "\n\n")
+	raw := a.rawContent(width, a.expanded)
+	innerWidth := max(1, width-MessageLeftPaddingTotal)
+	return a.renderHighlighted(raw, innerWidth, lipgloss.Height(raw))
 }
 
 func (a *activityHistoryStubItem) Render(width int) string {
@@ -85,7 +111,12 @@ func (a *activityHistoryStubItem) Render(width int) string {
 	if a.focused {
 		style = a.sty.Messages.ToolCallFocused
 	}
-	return style.Render(a.RawRender(width))
+	prefix := style.Render()
+	lines := strings.Split(a.RawRender(width), "\n")
+	for i, line := range lines {
+		lines[i] = prefix + line
+	}
+	return strings.Join(lines, "\n")
 }
 
 func CompactActivityHistory(sty *styles.Styles, items []MessageItem, limit int) []MessageItem {

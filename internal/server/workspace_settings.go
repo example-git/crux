@@ -19,6 +19,7 @@ type WorkspaceSettings interface {
 	SetProviderDisabled(string, config.Scope, providerregistry.RegistrationOwner, bool) error
 	SetConfigField(string, config.Scope, string, any) error
 	RemoveConfigField(string, config.Scope, string) error
+	ReloadWorkspaceConfig(context.Context, string) error
 	UpdatePreferredModel(string, config.Scope, config.SelectedModelType, config.SelectedModel, providerregistry.RegistrationOwner) (config.AgentModelState, error)
 	SetCompactMode(string, config.Scope, bool) error
 	RemoveProviderCredentials(string, config.Scope, providerregistry.RegistrationOwner) error

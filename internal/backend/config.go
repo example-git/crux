@@ -116,6 +116,24 @@ func (b *Backend) SetProviderDisabled(workspaceID string, scope config.Scope, ow
 	return nil
 }
 
+// ReloadWorkspaceConfig re-scans provider plugins and reloads config from disk.
+func (b *Backend) ReloadWorkspaceConfig(ctx context.Context, workspaceID string) error {
+	ws, err := b.GetWorkspace(workspaceID)
+	if err != nil {
+		return err
+	}
+	if err := ws.Cfg.ReloadFromDisk(ctx); err != nil {
+		return err
+	}
+	if coordinator := ws.CurrentAgentCoordinator(); coordinator != nil {
+		if cfg := ws.Cfg.Config(); cfg != nil && cfg.IsConfigured() {
+			_ = coordinator.UpdateModels(ctx)
+		}
+	}
+	publishConfigChanged(ws)
+	return nil
+}
+
 // SetCompactMode sets the compact mode setting and persists it.
 func (b *Backend) SetCompactMode(workspaceID string, scope config.Scope, enabled bool) error {
 	ws, err := b.GetWorkspace(workspaceID)

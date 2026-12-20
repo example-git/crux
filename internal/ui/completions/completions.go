@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"unicode"
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -342,7 +343,7 @@ func (c *Completions) Update(msg tea.KeyPressMsg) (tea.Msg, bool) {
 	}
 
 	switch {
-	case key.Matches(msg, c.keyMap.Up):
+	case key.Matches(msg, c.keyMap.Up) || (msg.Mod.Contains(tea.ModCtrl|tea.ModShift) && (unicode.ToLower(msg.Code) == 'n' || unicode.ToLower(msg.BaseCode) == 'n')):
 		c.selectPrev()
 		return nil, true
 

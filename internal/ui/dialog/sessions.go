@@ -97,7 +97,7 @@ func NewSessions(com *common.Common, selectedSessionID string) (*Session, error)
 		key.WithHelp("↓", "next item"),
 	)
 	s.keyMap.Previous = key.NewBinding(
-		key.WithKeys("up", "ctrl+p"),
+		key.WithKeys("up", "ctrl+shift+n", "ctrl+shift+N", "ctrl+N", "ctrl+p", "alt+n"),
 		key.WithHelp("↑", "previous item"),
 	)
 	s.keyMap.UpDown = key.NewBinding(
@@ -186,7 +186,7 @@ func (s *Session) HandleMsg(msg tea.Msg) Action {
 				}
 				s.sessionsMode = sessionsModeDeleting
 				s.list.SetItems(sessionItems(s.com.Styles, sessionsModeDeleting, s.sessions...)...)
-			case key.Matches(msg, s.keyMap.Previous):
+			case key.Matches(msg, s.keyMap.Previous) || IsPrevItemKey(msg):
 				s.list.Focus()
 				if s.list.IsSelectedFirst() {
 					s.list.SelectLast()
@@ -194,7 +194,7 @@ func (s *Session) HandleMsg(msg tea.Msg) Action {
 					s.list.SelectPrev()
 				}
 				s.list.ScrollToSelected()
-			case key.Matches(msg, s.keyMap.Next):
+			case key.Matches(msg, s.keyMap.Next) || IsNextItemKey(msg):
 				s.list.Focus()
 				if s.list.IsSelectedLast() {
 					s.list.SelectFirst()

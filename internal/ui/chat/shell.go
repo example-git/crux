@@ -151,9 +151,7 @@ func (s *ShellItem) Render(width int) string {
 	for i, ln := range lines {
 		lines[i] = prefix + ln
 	}
-	out := strings.Join(lines, "\n")
-
-	return s.renderHighlighted(out, width, lipgloss.Height(out))
+	return strings.Join(lines, "\n")
 }
 
 // HandleMouseClick implements MouseClickable so clicks select this item.
@@ -198,6 +196,11 @@ func (s *ShellItem) ToggleExpanded() bool {
 }
 
 func (s *ShellItem) RawRender(width int) string {
+	raw := s.rawRenderUnstyled(width)
+	return s.renderHighlighted(raw, cappedMessageWidth(width), lipgloss.Height(raw))
+}
+
+func (s *ShellItem) rawRenderUnstyled(width int) string {
 	cappedWidth := cappedMessageWidth(width)
 
 	cmd := strings.ReplaceAll(s.command, "\n", " ")

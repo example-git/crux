@@ -99,6 +99,15 @@ func (c *controllerV1) handlePostWorkspaceConfigRemove(w http.ResponseWriter, r 
 	w.WriteHeader(http.StatusOK)
 }
 
+func (c *controllerV1) handlePostWorkspaceConfigReload(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if err := c.workspaceSettings().ReloadWorkspaceConfig(r.Context(), id); err != nil {
+		c.handleError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
+}
+
 // handlePostWorkspaceConfigModel updates the preferred model.
 //
 //	@Summary		Set the preferred model

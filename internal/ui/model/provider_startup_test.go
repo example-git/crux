@@ -70,7 +70,7 @@ func TestProviderStartupScreenFromLoadedConfig(t *testing.T) {
 			}
 			require.False(t, m.providerStartupPending)
 			require.False(t, m.dialog.ContainsDialog(dialog.ProviderLoadIssuesID))
-			require.Equal(t, !ready, m.dialog.ContainsDialog(dialog.ModelsID))
+			require.Equal(t, !ready, m.dialog.ContainsDialog(dialog.ProviderStudioID))
 			if ready {
 				require.Empty(t, m.initialPrompt)
 			} else {

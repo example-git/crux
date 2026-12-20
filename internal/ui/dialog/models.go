@@ -81,13 +81,14 @@ type Models struct {
 	providers []catalog.Provider
 
 	keyMap struct {
-		Tab      key.Binding
-		UpDown   key.Binding
-		Select   key.Binding
-		Edit     key.Binding
-		Next     key.Binding
-		Previous key.Binding
-		Close    key.Binding
+		Tab       key.Binding
+		UpDown    key.Binding
+		Select    key.Binding
+		Edit      key.Binding
+		Providers key.Binding
+		Next      key.Binding
+		Previous  key.Binding
+		Close     key.Binding
 	}
 	list  *ModelsList
 	input textinput.Model
@@ -129,6 +130,10 @@ func NewModels(com *common.Common, isOnboarding bool) (*Models, error) {
 		key.WithKeys("ctrl+e"),
 		key.WithHelp("ctrl+e", "edit"),
 	)
+	m.keyMap.Providers = key.NewBinding(
+		key.WithKeys("alt+p"),
+		key.WithHelp("alt+p", "providers"),
+	)
 	m.keyMap.UpDown = key.NewBinding(
 		key.WithKeys("up", "down"),
 		key.WithHelp("↑/↓", "choose"),
@@ -138,7 +143,7 @@ func NewModels(com *common.Common, isOnboarding bool) (*Models, error) {
 		key.WithHelp("↓", "next item"),
 	)
 	m.keyMap.Previous = key.NewBinding(
-		key.WithKeys("up", "ctrl+p"),
+		key.WithKeys("up", "ctrl+shift+n", "ctrl+shift+N", "ctrl+N", "ctrl+p", "alt+n"),
 		key.WithHelp("↑", "previous item"),
 	)
 	m.keyMap.Close = CloseKey
@@ -173,7 +178,9 @@ func (m *Models) HandleMsg(msg tea.Msg) Action {
 		switch {
 		case key.Matches(msg, m.keyMap.Close):
 			return ActionClose{}
-		case key.Matches(msg, m.keyMap.Previous):
+		case key.Matches(msg, m.keyMap.Providers):
+			return ActionOpenProviderStudio{}
+		case key.Matches(msg, m.keyMap.Previous) || IsPrevItemKey(msg):
 			m.list.Focus()
 			if m.list.IsSelectedFirst() {
 				m.list.SelectLast()
@@ -181,7 +188,7 @@ func (m *Models) HandleMsg(msg tea.Msg) Action {
 				m.list.SelectPrev()
 			}
 			m.list.ScrollToSelected()
-		case key.Matches(msg, m.keyMap.Next):
+		case key.Matches(msg, m.keyMap.Next) || IsNextItemKey(msg):
 			m.list.Focus()
 			if m.list.IsSelectedLast() {
 				m.list.SelectFirst()

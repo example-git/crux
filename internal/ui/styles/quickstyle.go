@@ -960,8 +960,10 @@ func quickStyle(o quickStyleOpts) Styles {
 	s.Messages.ThinkingFooterTitle = base.Foreground(o.fgSubtle).PaddingLeft(1)
 	s.Messages.ThinkingFooterDuration = base.Foreground(o.info)
 
-	// Text selection.
+	// Text selection & transcript search highlights.
 	s.TextSelection = lipgloss.NewStyle().Foreground(o.onPrimary).Background(o.primary)
+	s.SearchMatch = lipgloss.NewStyle().Foreground(lipgloss.Color("#F5E6B8")).Background(lipgloss.Color("#4A3B12"))
+	s.SearchMatchActive = lipgloss.NewStyle().Foreground(lipgloss.Color("#141418")).Background(lipgloss.Color("#E5B53B")).Bold(true)
 
 	// Dialog styles
 	s.Dialog.Title = base.Padding(0, 1).Foreground(o.primary)

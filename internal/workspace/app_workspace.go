@@ -566,6 +566,20 @@ func (w *AppWorkspace) RemoveProviderCredentials(scope config.Scope, owner provi
 	return w.store.RemoveProviderCredentials(scope, owner)
 }
 
+func (w *AppWorkspace) ReloadProviders(ctx context.Context) error {
+	if err := w.store.ReloadFromDisk(ctx); err != nil {
+		return err
+	}
+	if w.app != nil {
+		if coordinator := w.app.CurrentAgentCoordinator(); coordinator != nil {
+			if cfg := w.store.Config(); cfg != nil && cfg.IsConfigured() {
+				_ = coordinator.UpdateModels(ctx)
+			}
+		}
+	}
+	return nil
+}
+
 func (w *AppWorkspace) SetConfigField(scope config.Scope, key string, value any) error {
 	if err := w.store.SetConfigField(scope, key, value); err != nil {
 		return err

@@ -763,6 +763,133 @@ func (l *List) ScrollToSelected() {
 	}
 }
 
+// ScrollToItemLine ensures the given (itemIdx, lineOffset) is visible in the
+// viewport with comfortable vertical context, scrolling even within a tall item.
+func (l *List) ScrollToItemLine(itemIdx, lineOffset int) {
+	if len(l.items) == 0 || l.height <= 0 {
+		return
+	}
+	itemIdx = max(0, min(itemIdx, len(l.items)-1))
+	target := l.getItem(itemIdx)
+	if target.height <= 0 {
+		lineOffset = 0
+	} else {
+		lineOffset = max(0, min(lineOffset, target.height-1))
+	}
+
+	// Check whether (itemIdx, lineOffset) is already inside the viewport with a
+	// small comfort margin so stepping between nearby matches feels stable.
+	margin := min(2, max(0, (l.height-1)/4))
+	viewportRow := -1
+	y := 0
+	for i := l.offsetIdx; i < len(l.items) && y < l.height; i++ {
+		item := l.getItem(i)
+		startLine := 0
+		if i == l.offsetIdx {
+			startLine = l.offsetLine
+		}
+		visibleLines := max(0, item.height-startLine)
+		if i == itemIdx && lineOffset >= startLine && lineOffset < item.height {
+			row := y + (lineOffset - startLine)
+			if row >= 0 && row < l.height {
+				viewportRow = row
+			}
+			break
+		}
+		y += visibleLines
+		if i < len(l.items)-1 {
+			y += l.GapAfter(i)
+		}
+	}
+	if viewportRow >= margin && viewportRow <= l.height-1-margin {
+		return
+	}
+
+	// Position target line roughly one-third down from the top of the viewport.
+	desiredRow := min(max(1, l.height/3), max(0, l.height-1))
+	curIdx := itemIdx
+	curLine := lineOffset
+	remaining := desiredRow
+	for remaining > 0 {
+		if curLine >= remaining {
+			curLine -= remaining
+			remaining = 0
+			break
+		}
+		remaining -= curLine
+		if curIdx == 0 {
+			curLine = 0
+			break
+		}
+		gap := l.GapAfter(curIdx - 1)
+		if remaining <= gap {
+			curIdx--
+			prev := l.getItem(curIdx)
+			curLine = max(0, prev.height-1)
+			break
+		}
+		remaining -= gap
+		curIdx--
+		prev := l.getItem(curIdx)
+		if prev.height <= 0 {
+			curLine = 0
+			continue
+		}
+		if remaining <= prev.height {
+			curLine = prev.height - remaining
+			remaining = 0
+			break
+		}
+		remaining -= prev.height
+		curLine = 0
+	}
+
+	l.offsetIdx = curIdx
+	l.offsetLine = curLine
+	// Clamp against bottom overscroll.
+	lastIdx, lastLine, _ := l.lastOffsetItem()
+	if l.offsetIdx > lastIdx || (l.offsetIdx == lastIdx && l.offsetLine > lastLine) {
+		l.offsetIdx = lastIdx
+		l.offsetLine = lastLine
+	}
+}
+
+// ViewportBottomAnchor returns the (itemIdx, lineOffset) visible on the bottom
+// row of the viewport (or the last line of the last item when at bottom).
+func (l *List) ViewportBottomAnchor() (itemIdx, lineOffset int) {
+	if len(l.items) == 0 {
+		return 0, 0
+	}
+	if l.height <= 0 || l.AtBottom() {
+		last := len(l.items) - 1
+		return last, max(0, l.getItem(last).height-1)
+	}
+	y := 0
+	lastIdx := l.offsetIdx
+	lastLine := l.offsetLine
+	for i := l.offsetIdx; i < len(l.items) && y < l.height; i++ {
+		item := l.getItem(i)
+		startLine := 0
+		if i == l.offsetIdx {
+			startLine = l.offsetLine
+		}
+		avail := l.height - y
+		linesShown := min(max(0, item.height-startLine), avail)
+		if linesShown > 0 {
+			lastIdx = i
+			lastLine = startLine + linesShown - 1
+			y += linesShown
+		}
+		if y >= l.height {
+			break
+		}
+		if i < len(l.items)-1 {
+			y += l.GapAfter(i)
+		}
+	}
+	return lastIdx, lastLine
+}
+
 // SelectedItemInView returns whether the selected item is currently in view.
 func (l *List) SelectedItemInView() bool {
 	if l.selectedIdx < 0 || l.selectedIdx >= len(l.items) {

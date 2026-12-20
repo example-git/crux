@@ -138,16 +138,20 @@ type Chat struct {
 	resizeSettleSeq int
 	warmNext        int
 
-	// Active in-transcript search match highlight (itemIdx < 0 when inactive).
-	searchMatch chatSearchMatch
+	// Active in-transcript search match highlights.
+	searchMatches       []chatSearchMatch
+	searchMatchesByItem map[int][]chat.SearchHighlightSpan
+	activeSearchIdx     int
 }
 
 type chatSearchMatch struct {
-	itemIdx   int
-	startLine int
-	startCol  int
-	endLine   int
-	endCol    int
+	itemIdx          int
+	startLine        int
+	startCol         int
+	endLine          int
+	endCol           int
+	needsExpand      bool
+	occurrenceInItem int
 }
 
 // scrollbarHideDuration is how long the scrollbar remains visible after scroll activity.
@@ -188,7 +192,7 @@ func NewChat(com *common.Common, scrollbarMode string) *Chat {
 	c.list = l
 	c.mouseDownItem = -1
 	c.mouseDragItem = -1
-	c.searchMatch.itemIdx = -1
+	c.activeSearchIdx = -1
 	return c
 }
 
@@ -696,6 +700,20 @@ func (m *Chat) ScrollToSelectedAndAnimate() tea.Cmd {
 	return tea.Batch(m.ScrollToSelected(), m.RestartPausedVisibleAnimations())
 }
 
+// ScrollToItemLineAndAnimate scrolls directly to (itemIdx, lineOffset) inside
+// a message (even within tall multi-line items) and restarts visible animations.
+func (m *Chat) ScrollToItemLineAndAnimate(itemIdx, lineOffset int) tea.Cmd {
+	m.list.ScrollToItemLine(itemIdx, lineOffset)
+	m.follow = m.AtBottom()
+	return tea.Batch(m.showScrollbar(), m.RestartPausedVisibleAnimations())
+}
+
+// ViewportBottomAnchor returns the (itemIdx, lineOffset) currently shown on the
+// bottom row of the chat viewport.
+func (m *Chat) ViewportBottomAnchor() (itemIdx, lineOffset int) {
+	return m.list.ViewportBottomAnchor()
+}
+
 // SelectedItemInView returns whether the selected item is currently in view.
 func (m *Chat) SelectedItemInView() bool {
 	return m.list.SelectedItemInView()
@@ -904,12 +922,55 @@ func (m *Chat) SelectedAgentToolItem() *chat.AgentToolMessageItem {
 	return nil
 }
 
-// SearchMatches scans every chat item's stripped render for case-insensitive
-// occurrences of query and returns their (itemIdx, line, startCol, endCol) spans.
+func findMatchesInRendered(itemIdx int, rendered, q string, needsExpand bool, colOffset int) []chatSearchMatch {
+	var matches []chatSearchMatch
+	occ := 0
+	lines := strings.Split(rendered, "\n")
+	for lineIdx, rawLine := range lines {
+		plain := ansi.Strip(rawLine)
+		lower := strings.ToLower(plain)
+		offset := 0
+		for offset < len(lower) {
+			pos := strings.Index(lower[offset:], q)
+			if pos < 0 {
+				break
+			}
+			byteStart := offset + pos
+			byteEnd := byteStart + len(q)
+			startCol := max(0, ansi.StringWidth(plain[:byteStart])+colOffset)
+			endCol := max(startCol, ansi.StringWidth(plain[:byteEnd])+colOffset)
+			matches = append(matches, chatSearchMatch{
+				itemIdx:          itemIdx,
+				startLine:        lineIdx,
+				startCol:         startCol,
+				endLine:          lineIdx,
+				endCol:           endCol,
+				needsExpand:      needsExpand,
+				occurrenceInItem: occ,
+			})
+			occ++
+			offset = byteEnd
+		}
+	}
+	return matches
+}
+
+// SearchMatches scans every chat item's stripped render (including collapsed
+// tool outputs and activity stubs) for case-insensitive occurrences of query.
 func (m *Chat) SearchMatches(query string) []chatSearchMatch {
 	q := strings.ToLower(strings.TrimSpace(query))
 	if q == "" {
 		return nil
+	}
+	// Clear active search spans before scanning so RawRender always reads the
+	// unhighlighted cached content instead of re-running HighlightSpans on
+	// every keystroke.
+	for idx := range m.searchMatchesByItem {
+		if item := m.list.ItemAt(idx); item != nil {
+			if sh, ok := item.(chat.SearchHighlightable); ok {
+				sh.SetSearchHighlights(nil, uv.Style{}, uv.Style{})
+			}
+		}
 	}
 	listWidth := m.list.Width()
 	if listWidth <= 0 {
@@ -922,47 +983,90 @@ func (m *Chat) SearchMatches(query string) []chatSearchMatch {
 			continue
 		}
 		var rendered string
+		colOffset := 0
 		if rr, ok := item.(list.RawRenderable); ok {
 			rendered = rr.RawRender(listWidth)
 		} else {
 			rendered = item.Render(listWidth)
+			colOffset = -chat.MessageLeftPaddingTotal
 		}
-		lines := strings.Split(rendered, "\n")
-		for lineIdx, rawLine := range lines {
-			plain := ansi.Strip(rawLine)
-			lower := strings.ToLower(plain)
-			offset := 0
-			for offset < len(lower) {
-				pos := strings.Index(lower[offset:], q)
-				if pos < 0 {
-					break
-				}
-				byteStart := offset + pos
-				byteEnd := byteStart + len(q)
-				startCol := ansi.StringWidth(plain[:byteStart]) + chat.MessageLeftPaddingTotal
-				endCol := ansi.StringWidth(plain[:byteEnd]) + chat.MessageLeftPaddingTotal
-				matches = append(matches, chatSearchMatch{
-					itemIdx:   idx,
-					startLine: lineIdx,
-					startCol:  startCol,
-					endLine:   lineIdx,
-					endCol:    endCol,
-				})
-				offset = byteEnd
+		itemMatches := findMatchesInRendered(idx, rendered, q, false, colOffset)
+		if exp, ok := item.(chat.SearchExpandable); ok && !exp.IsExpanded() {
+			expandedMatches := findMatchesInRendered(idx, exp.RawRenderExpanded(listWidth), q, true, 0)
+			if len(expandedMatches) > len(itemMatches) {
+				itemMatches = expandedMatches
 			}
 		}
+		matches = append(matches, itemMatches...)
 	}
 	return matches
 }
 
-// SetSearchMatch highlights the active transcript search match.
-func (m *Chat) SetSearchMatch(match chatSearchMatch) {
-	m.searchMatch = match
+// ExpandItemForSearch expands a collapsed SearchExpandable item at itemIdx and
+// invalidates its list cache entry. Returns true if the item was expanded.
+func (m *Chat) ExpandItemForSearch(itemIdx int) bool {
+	item := m.list.ItemAt(itemIdx)
+	if item == nil {
+		return false
+	}
+	exp, ok := item.(chat.SearchExpandable)
+	if !ok || exp.IsExpanded() {
+		return false
+	}
+	exp.SetExpanded(true)
+	m.list.Invalidate(item)
+	return true
 }
 
-// ClearSearchMatch clears any active transcript search match highlight.
+// SetSearchMatches highlights all transcript search matches passively and
+// highlights activeIdx with the distinct active search style.
+func (m *Chat) SetSearchMatches(matches []chatSearchMatch, activeIdx int) {
+	if len(matches) > 0 && m.HasHighlight() {
+		m.ClearMouse()
+	}
+	prev := m.searchMatchesByItem
+	next := make(map[int][]chat.SearchHighlightSpan)
+	for i, match := range matches {
+		if match.needsExpand {
+			continue
+		}
+		next[match.itemIdx] = append(next[match.itemIdx], chat.SearchHighlightSpan{
+			Line:     match.startLine,
+			StartCol: match.startCol,
+			EndCol:   match.endCol,
+			Active:   i == activeIdx,
+		})
+	}
+	m.searchMatches = matches
+	m.searchMatchesByItem = next
+	m.activeSearchIdx = activeIdx
+
+	for idx := range prev {
+		if item := m.list.ItemAt(idx); item != nil {
+			m.list.Invalidate(item)
+		}
+	}
+	for idx := range next {
+		if item := m.list.ItemAt(idx); item != nil {
+			m.list.Invalidate(item)
+		}
+	}
+}
+
+// ClearSearchMatch clears any active transcript search match highlights.
 func (m *Chat) ClearSearchMatch() {
-	m.searchMatch = chatSearchMatch{itemIdx: -1}
+	prev := m.searchMatchesByItem
+	m.searchMatches = nil
+	m.searchMatchesByItem = nil
+	m.activeSearchIdx = -1
+	for idx := range prev {
+		if item := m.list.ItemAt(idx); item != nil {
+			if sh, ok := item.(chat.SearchHighlightable); ok {
+				sh.SetSearchHighlights(nil, uv.Style{}, uv.Style{})
+			}
+			m.list.Invalidate(item)
+		}
+	}
 }
 
 // ToolMessageItems returns all top-level tool message items currently in the chat.
@@ -1119,6 +1223,10 @@ func (m *Chat) HandleMouseUp(x, y int) bool {
 	}
 
 	m.mouseDown = false
+	if !m.HasHighlight() {
+		m.mouseDownItem = -1
+		m.mouseDragItem = -1
+	}
 	return true
 }
 
@@ -1199,23 +1307,19 @@ func (m *Chat) ClearMouse() {
 
 // applyHighlightRange applies the current highlight range to the chat items.
 func (m *Chat) applyHighlightRange(idx, selectedIdx int, item list.Item) list.Item {
+	if sh, ok := item.(chat.SearchHighlightable); ok {
+		if !m.HasHighlight() && len(m.searchMatchesByItem) > 0 {
+			passive := list.ToStyle(m.com.Styles.SearchMatch)
+			active := list.ToStyle(m.com.Styles.SearchMatchActive)
+			sh.SetSearchHighlights(m.searchMatchesByItem[idx], passive, active)
+		} else {
+			sh.SetSearchHighlights(nil, uv.Style{}, uv.Style{})
+		}
+	}
 	if hi, ok := item.(list.Highlightable); ok {
-		type customHighlighter interface {
-			SetCustomHighlighter(list.Highlighter)
-		}
-		if m.mouseDownItem < 0 && m.searchMatch.itemIdx >= 0 {
-			if ch, ok := item.(customHighlighter); ok {
-				ch.SetCustomHighlighter(list.ToHighlighter(m.com.Styles.Tool.SummaryMatch))
-			}
-			if idx == m.searchMatch.itemIdx {
-				hi.SetHighlight(m.searchMatch.startLine, m.searchMatch.startCol, m.searchMatch.endLine, m.searchMatch.endCol)
-			} else {
-				hi.SetHighlight(-1, -1, -1, -1)
-			}
+		if !m.HasHighlight() && len(m.searchMatchesByItem) > 0 {
+			hi.SetHighlight(-1, -1, -1, -1)
 			return hi.(list.Item)
-		}
-		if ch, ok := item.(customHighlighter); ok {
-			ch.SetCustomHighlighter(nil)
 		}
 		// Apply highlight
 		startItemIdx, startLine, startCol, endItemIdx, endLine, endCol := m.getHighlightRange()

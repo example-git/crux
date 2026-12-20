@@ -3,12 +3,14 @@ package chat
 import (
 	"fmt"
 	"image"
+	"slices"
 	"strings"
 	"time"
 
 	"charm.land/lipgloss/v2"
 	tea "github.com/example-git/crux/foundation/bubbletea"
 	"github.com/example-git/crux/foundation/catalog"
+	uv "github.com/example-git/crux/foundation/ultraviolet"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/message"
 	"github.com/example-git/crux/internal/ui/anim"
@@ -75,6 +77,29 @@ type SendMsg struct {
 	Attachments []message.Attachment
 }
 
+// SearchHighlightSpan represents a single-line transcript search match span
+// in 0-based RawRender content coordinates.
+type SearchHighlightSpan struct {
+	Line     int
+	StartCol int
+	EndCol   int
+	Active   bool
+}
+
+// SearchHighlightable is implemented by chat items that can highlight multiple
+// transcript search matches with distinct passive and active styles.
+type SearchHighlightable interface {
+	SetSearchHighlights(spans []SearchHighlightSpan, passive, active uv.Style) bool
+}
+
+// SearchExpandable is implemented by collapsible chat items whose hidden
+// content can be searched and auto-expanded when a match is focused.
+type SearchExpandable interface {
+	IsExpanded() bool
+	SetExpanded(expanded bool)
+	RawRenderExpanded(width int) string
+}
+
 type highlightableMessageItem struct {
 	// version is the parent item's version counter. SetHighlight
 	// bumps it on every observable change so the F6 list memo and
@@ -88,9 +113,16 @@ type highlightableMessageItem struct {
 	endCol             int
 	defaultHighlighter list.Highlighter
 	highlighter        list.Highlighter
+
+	searchSpans        []SearchHighlightSpan
+	searchPassiveStyle uv.Style
+	searchActiveStyle  uv.Style
 }
 
-var _ list.Highlightable = (*highlightableMessageItem)(nil)
+var (
+	_ list.Highlightable  = (*highlightableMessageItem)(nil)
+	_ SearchHighlightable = (*highlightableMessageItem)(nil)
+)
 
 // SetCustomHighlighter temporarily overrides the highlight style (for example
 // during in-transcript search). Passing nil restores the default selection style.
@@ -105,18 +137,67 @@ func (h *highlightableMessageItem) SetCustomHighlighter(custom list.Highlighter)
 	}
 }
 
-// isHighlighted returns true if the item has a highlight range set.
+// SetSearchHighlights updates multi-span search highlights on this item,
+// bumping the item version only when the spans actually change.
+func (h *highlightableMessageItem) SetSearchHighlights(spans []SearchHighlightSpan, passive, active uv.Style) bool {
+	if len(spans) == 0 && len(h.searchSpans) == 0 {
+		return false
+	}
+	adjusted := make([]SearchHighlightSpan, 0, len(spans))
+	for _, s := range spans {
+		sc := max(0, s.StartCol)
+		ec := max(sc, s.EndCol)
+		if ec <= sc {
+			continue
+		}
+		adjusted = append(adjusted, SearchHighlightSpan{
+			Line:     s.Line,
+			StartCol: sc,
+			EndCol:   ec,
+			Active:   s.Active,
+		})
+	}
+	if slices.Equal(h.searchSpans, adjusted) && h.searchPassiveStyle == passive && h.searchActiveStyle == active {
+		return false
+	}
+	h.searchSpans = adjusted
+	h.searchPassiveStyle = passive
+	h.searchActiveStyle = active
+	if h.version != nil {
+		h.version.Bump()
+	}
+	return true
+}
+
+// isHighlighted returns true if the item has a highlight range or search spans set.
 func (h *highlightableMessageItem) isHighlighted() bool {
-	return h.startLine != -1 || h.endLine != -1
+	return h.startLine != -1 || h.endLine != -1 || len(h.searchSpans) > 0
 }
 
 // renderHighlighted highlights the content if necessary.
 func (h *highlightableMessageItem) renderHighlighted(content string, width, height int) string {
-	if !h.isHighlighted() {
-		return content
+	if h.startLine != -1 || h.endLine != -1 {
+		area := image.Rect(0, 0, width, height)
+		return list.Highlight(content, area, h.startLine, h.startCol, h.endLine, h.endCol, h.highlighter)
 	}
-	area := image.Rect(0, 0, width, height)
-	return list.Highlight(content, area, h.startLine, h.startCol, h.endLine, h.endCol, h.highlighter)
+	if len(h.searchSpans) > 0 {
+		area := image.Rect(0, 0, width, height)
+		spans := make([]list.HighlightSpan, 0, len(h.searchSpans))
+		for _, s := range h.searchSpans {
+			st := h.searchPassiveStyle
+			if s.Active {
+				st = h.searchActiveStyle
+			}
+			spans = append(spans, list.HighlightSpan{
+				Line:     s.Line,
+				StartCol: s.StartCol,
+				EndCol:   s.EndCol,
+				Style:    st,
+			})
+		}
+		return list.HighlightSpans(content, area, spans)
+	}
+	return content
 }
 
 // SetHighlight implements list.Highlightable.
@@ -287,6 +368,7 @@ func AssistantInfoID(messageID string) string {
 // AssistantInfoItem renders model info and response time after assistant completes.
 type AssistantInfoItem struct {
 	*list.Versioned
+	*highlightableMessageItem
 	*cachedMessageItem
 
 	id                  string
@@ -298,14 +380,16 @@ type AssistantInfoItem struct {
 
 // NewAssistantInfoItem creates a new AssistantInfoItem.
 func NewAssistantInfoItem(sty *styles.Styles, message *message.Message, cfg *config.Config, lastUserMessageTime time.Time) MessageItem {
+	v := list.NewVersioned()
 	return &AssistantInfoItem{
-		Versioned:           list.NewVersioned(),
-		cachedMessageItem:   &cachedMessageItem{},
-		id:                  AssistantInfoID(message.ID),
-		message:             message,
-		sty:                 sty,
-		cfg:                 cfg,
-		lastUserMessageTime: lastUserMessageTime,
+		Versioned:                v,
+		highlightableMessageItem: defaultHighlighter(sty, v),
+		cachedMessageItem:        &cachedMessageItem{},
+		id:                       AssistantInfoID(message.ID),
+		message:                  message,
+		sty:                      sty,
+		cfg:                      cfg,
+		lastUserMessageTime:      lastUserMessageTime,
 	}
 }
 
@@ -324,22 +408,24 @@ func (a *AssistantInfoItem) ID() string {
 // RawRender implements MessageItem.
 func (a *AssistantInfoItem) RawRender(width int) string {
 	innerWidth := max(0, width-MessageLeftPaddingTotal)
-	content, _, ok := a.getCachedRender(innerWidth)
+	content, height, ok := a.getCachedRender(innerWidth)
 	if !ok {
 		content = a.renderContent(innerWidth)
-		height := lipgloss.Height(content)
+		height = lipgloss.Height(content)
 		a.setCachedRender(content, innerWidth, height)
 	}
-	return content
+	return a.renderHighlighted(content, innerWidth, height)
 }
 
 // Render implements MessageItem.
 func (a *AssistantInfoItem) Render(width int) string {
 	// AssistantInfoItem uses a single, state-independent prefix; key 0
-	// is sufficient. The cache is invalidated whenever the underlying
-	// cachedMessageItem render is cleared.
-	if cached, ok := a.getCachedPrefixedRender(width, 0); ok {
-		return cached
+	// is sufficient. Bypass the prefix cache while a highlight is active.
+	useCache := !a.isHighlighted()
+	if useCache {
+		if cached, ok := a.getCachedPrefixedRender(width, 0); ok {
+			return cached
+		}
 	}
 	prefix := a.sty.Messages.SectionHeader.Render()
 	lines := strings.Split(a.RawRender(width), "\n")
@@ -347,7 +433,9 @@ func (a *AssistantInfoItem) Render(width int) string {
 		lines[i] = prefix + line
 	}
 	out := strings.Join(lines, "\n")
-	a.setCachedPrefixedRender(out, width, 0)
+	if useCache {
+		a.setCachedPrefixedRender(out, width, 0)
+	}
 	return out
 }
 

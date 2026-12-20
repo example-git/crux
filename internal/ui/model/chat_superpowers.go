@@ -27,6 +27,20 @@ type branchSessionMsg struct {
 	err     error
 }
 
+func parseTranscriptSearchCommand(value string) (string, bool) {
+	trimmed := strings.TrimSpace(value)
+	lower := strings.ToLower(trimmed)
+	for _, prefix := range []string{"/find", "/search"} {
+		if lower == prefix {
+			return "", true
+		}
+		if strings.HasPrefix(lower, prefix+" ") {
+			return strings.TrimSpace(trimmed[len(prefix):]), true
+		}
+	}
+	return "", false
+}
+
 func (m *UI) openChatSearch() {
 	if m.chatSearchInput.Prompt == "" {
 		ti := textinput.New()
@@ -35,10 +49,30 @@ func (m *UI) openChatSearch() {
 		ti.SetStyles(m.com.Styles.TextInput)
 		m.chatSearchInput = ti
 	}
+	m.chatSearchAnchorItem, m.chatSearchAnchorLine = m.chat.ViewportBottomAnchor()
 	m.chatSearchActive = true
 	m.chatSearchInput.SetValue(m.chatSearchQuery)
 	m.chatSearchInput.CursorEnd()
 	m.chatSearchInput.Focus()
+}
+
+func (m *UI) openChatSearchFromEditor(query string) tea.Cmd {
+	if m.state != uiChat && !m.hasSession() {
+		return util.ReportInfo("Start or open a session to search the transcript")
+	}
+	m.setState(uiChat, uiFocusMain)
+	m.textarea.Blur()
+	m.chat.Focus()
+	m.openChatSearch()
+	trimmed := strings.TrimSpace(query)
+	if trimmed != "" {
+		m.chatSearchInput.SetValue(trimmed)
+		m.chatSearchInput.CursorEnd()
+		m.chatSearchActive = false
+		m.chatSearchInput.Blur()
+		return m.updateChatSearch(trimmed)
+	}
+	return nil
 }
 
 func (m *UI) clearChatSearch() {
@@ -51,15 +85,32 @@ func (m *UI) clearChatSearch() {
 	m.chat.ClearSearchMatch()
 }
 
+func nearestSearchMatchIndex(matches []chatSearchMatch, anchorItem, anchorLine int) int {
+	if len(matches) == 0 {
+		return 0
+	}
+	chosen := -1
+	for i, match := range matches {
+		if match.itemIdx < anchorItem || (match.itemIdx == anchorItem && match.startLine <= anchorLine) {
+			chosen = i
+		}
+	}
+	if chosen < 0 {
+		return len(matches) - 1
+	}
+	return chosen
+}
+
 func (m *UI) updateChatSearch(query string) tea.Cmd {
 	m.chatSearchQuery = query
 	m.chatSearchMatches = m.chat.SearchMatches(query)
-	m.chatSearchIdx = 0
 	if len(m.chatSearchMatches) == 0 {
+		m.chatSearchIdx = 0
 		m.chat.ClearSearchMatch()
 		return nil
 	}
-	return m.focusChatSearchMatch(0)
+	m.chatSearchIdx = nearestSearchMatchIndex(m.chatSearchMatches, m.chatSearchAnchorItem, m.chatSearchAnchorLine)
+	return m.focusChatSearchMatch(m.chatSearchIdx)
 }
 
 func (m *UI) stepChatSearch(delta int) tea.Cmd {
@@ -76,9 +127,33 @@ func (m *UI) focusChatSearchMatch(index int) tea.Cmd {
 		return nil
 	}
 	match := m.chatSearchMatches[index]
-	m.chat.SetSearchMatch(match)
+	if match.needsExpand && m.chat.ExpandItemForSearch(match.itemIdx) {
+		targetItem := match.itemIdx
+		targetOcc := match.occurrenceInItem
+		m.chatSearchMatches = m.chat.SearchMatches(m.chatSearchQuery)
+		if len(m.chatSearchMatches) == 0 {
+			m.chatSearchIdx = 0
+			m.chat.ClearSearchMatch()
+			return nil
+		}
+		found := -1
+		for i, candidate := range m.chatSearchMatches {
+			if candidate.itemIdx == targetItem && candidate.occurrenceInItem == targetOcc {
+				found = i
+				break
+			}
+		}
+		if found >= 0 {
+			index = found
+		} else if index >= len(m.chatSearchMatches) {
+			index = len(m.chatSearchMatches) - 1
+		}
+		m.chatSearchIdx = index
+		match = m.chatSearchMatches[index]
+	}
+	m.chat.SetSearchMatches(m.chatSearchMatches, index)
 	m.chat.SetSelected(match.itemIdx)
-	return m.chat.ScrollToSelectedAndAnimate()
+	return m.chat.ScrollToItemLineAndAnimate(match.itemIdx, match.startLine)
 }
 
 func isChatSearchNextKey(msg tea.KeyPressMsg, inputFocused bool) bool {

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 	uv "github.com/example-git/crux/foundation/ultraviolet"
 	"github.com/example-git/crux/internal/stringext"
 )
@@ -40,6 +41,51 @@ func HighlightContent(content string, area image.Rectangle, startLine, startCol,
 		sb.WriteString("\n")
 	}
 	return sb.String()
+}
+
+// HighlightSpan describes a single-line highlighted column range.
+type HighlightSpan struct {
+	Line     int
+	StartCol int
+	EndCol   int
+	Style    uv.Style
+}
+
+// HighlightSpans renders content with multiple single-line highlighted spans
+// using a single ScreenBuffer pass.
+func HighlightSpans(content string, area image.Rectangle, spans []HighlightSpan) string {
+	if len(spans) == 0 || area.Dx() <= 0 || area.Dy() <= 0 {
+		return content
+	}
+	content = strings.ReplaceAll(content, "\r\n", "\n")
+	lines := strings.Split(content, "\n")
+	w := area.Dx()
+	h := max(area.Dy(), len(lines))
+	for _, line := range lines {
+		w = max(w, ansi.GraphemeWidth.StringWidth(line))
+	}
+	drawArea := image.Rect(0, 0, w, h)
+	buf := uv.NewScreenBuffer(w, h)
+	buf.Method = ansi.GraphemeWidth
+	uv.NewStyledString(content).Draw(&buf, drawArea)
+
+	for _, span := range spans {
+		if span.Line < 0 || span.Line >= buf.Height() || span.StartCol < 0 || span.EndCol <= span.StartCol {
+			continue
+		}
+		line := buf.Line(span.Line)
+		colStart := min(span.StartCol, len(line))
+		colEnd := min(span.EndCol, len(line))
+		for x := colStart; x < colEnd; x++ {
+			if !image.Pt(x, span.Line).In(drawArea) {
+				continue
+			}
+			if cell := line.At(x); cell != nil {
+				cell.Style = span.Style
+			}
+		}
+	}
+	return buf.Render()
 }
 
 // Highlight highlights a region of text within the given content and region.

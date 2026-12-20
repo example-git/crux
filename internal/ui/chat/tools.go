@@ -513,6 +513,49 @@ func (t *baseToolMessageItem) SetSpinningFunc(fn SpinningFunc) {
 	t.spinningFunc = fn
 }
 
+// IsExpanded implements [SearchExpandable].
+func (t *baseToolMessageItem) IsExpanded() bool {
+	return t.expandedContent
+}
+
+// SetExpanded implements [SearchExpandable].
+func (t *baseToolMessageItem) SetExpanded(expanded bool) {
+	if t.expandedContent == expanded {
+		return
+	}
+	t.expandedContent = expanded
+	t.clearCache()
+	t.Bump()
+}
+
+// RawRenderExpanded implements [SearchExpandable] without mutating the item's
+// collapsed state or render cache.
+func (t *baseToolMessageItem) RawRenderExpanded(width int) string {
+	prefixWidth := MessageLeftPaddingTotal
+	if t.isCompact {
+		prefixWidth = lipgloss.Width(t.sty.Messages.ToolCallCompact.Render())
+	}
+	toolItemWidth := max(1, width-prefixWidth)
+	if t.hasCappedWidth {
+		toolItemWidth = min(toolItemWidth, maxTextWidth)
+	}
+	content := t.toolRenderer.RenderTool(t.sty, toolItemWidth, &ToolRenderOpts{
+		ToolCall:        t.toolCall,
+		Result:          t.result,
+		Anim:            t.anim,
+		ExpandedContent: true,
+		Compact:         t.isCompact,
+		IsSpinning:      t.isSpinning(),
+		Status:          t.computeStatus(),
+	})
+	if t.result != nil {
+		if hookLine := toolOutputHookIndicator(t.sty, t.result.Metadata, toolItemWidth); hookLine != "" {
+			content = hookLine + "\n\n" + content
+		}
+	}
+	return content
+}
+
 // ToggleExpanded toggles the expanded state of the thinking box.
 func (t *baseToolMessageItem) ToggleExpanded() bool {
 	if t.toolCall.Name == tools.TodosToolName && t.computeStatus() != ToolStatusError {

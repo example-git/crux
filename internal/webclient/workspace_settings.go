@@ -163,3 +163,11 @@ func (s workspaceSettings) RefreshOAuthToken(ctx context.Context, id string, sco
 	}
 	return selected.RefreshOAuthToken(ctx, scope, owner)
 }
+
+func (s workspaceSettings) ReloadWorkspaceConfig(ctx context.Context, id string) error {
+	selected, err := s.get(id)
+	if err != nil {
+		return err
+	}
+	return selected.ReloadProviders(ctx)
+}

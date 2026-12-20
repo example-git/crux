@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"charm.land/lipgloss/v2"
+	tea "github.com/example-git/crux/foundation/bubbletea"
 	"github.com/stretchr/testify/require"
 )
 
@@ -105,4 +106,40 @@ func TestFilterPrefersPathSegmentExact(t *testing.T) {
 	first, ok := filtered[0].(*CompletionItem)
 	require.True(t, ok)
 	require.Equal(t, "internal/ui/chat/mcp.go", first.Text())
+}
+
+func TestCompletionsCtrlNAndCtrlShiftNNavigateWithoutClosing(t *testing.T) {
+	t.Parallel()
+
+	c := New(lipgloss.NewStyle(), lipgloss.NewStyle(), lipgloss.NewStyle())
+	c.open = true
+	c.SetCommandItems([]CommandCompletionValue{
+		{ID: "find", Title: "Find in Transcript"},
+		{ID: "providers", Title: "Provider Studio"},
+		{ID: "diff", Title: "View Session Diffs"},
+	})
+	require.Equal(t, 0, c.list.Selected())
+
+	msg, handled := c.Update(tea.KeyPressMsg{Code: 'n', Mod: tea.ModCtrl})
+	require.True(t, handled)
+	require.Nil(t, msg, "ctrl+n must move selection without prematurely executing command")
+	require.True(t, c.IsOpen())
+	require.Equal(t, 2, c.list.Selected())
+
+	msg, handled = c.Update(tea.KeyPressMsg{Code: 'n', Mod: tea.ModCtrl})
+	require.True(t, handled)
+	require.Nil(t, msg)
+	require.Equal(t, 1, c.list.Selected())
+
+	msg, handled = c.Update(tea.KeyPressMsg{Code: 'n', ShiftedCode: 'N', Mod: tea.ModCtrl | tea.ModShift})
+	require.True(t, handled)
+	require.Nil(t, msg, "ctrl+shift+n must move selection up without closing")
+	require.True(t, c.IsOpen())
+	require.Equal(t, 2, c.list.Selected())
+
+	msg, handled = c.Update(tea.KeyPressMsg{Code: 'p', Mod: tea.ModCtrl})
+	require.True(t, handled)
+	require.Nil(t, msg, "ctrl+p must wrap selection up without closing")
+	require.True(t, c.IsOpen())
+	require.Equal(t, 0, c.list.Selected())
 }

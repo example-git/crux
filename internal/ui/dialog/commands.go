@@ -114,11 +114,11 @@ func NewCommands(com *common.Common, sessionID string, hasSession, hasTodos, has
 		key.WithHelp("↑/↓", "choose"),
 	)
 	c.keyMap.Next = key.NewBinding(
-		key.WithKeys("down"),
+		key.WithKeys("down", "ctrl+n"),
 		key.WithHelp("↓", "next item"),
 	)
 	c.keyMap.Previous = key.NewBinding(
-		key.WithKeys("up", "ctrl+p"),
+		key.WithKeys("up", "ctrl+shift+n", "ctrl+shift+N", "ctrl+N", "ctrl+p", "alt+n"),
 		key.WithHelp("↑", "previous item"),
 	)
 	c.keyMap.Tab = key.NewBinding(
@@ -187,7 +187,7 @@ func (c *Commands) HandleMsg(msg tea.Msg) Action {
 		switch {
 		case key.Matches(msg, c.keyMap.Close):
 			return ActionClose{}
-		case key.Matches(msg, c.keyMap.Previous):
+		case key.Matches(msg, c.keyMap.Previous) || IsPrevItemKey(msg):
 			c.list.Focus()
 			if c.list.IsSelectedFirst() {
 				c.list.SelectLast()
@@ -195,7 +195,7 @@ func (c *Commands) HandleMsg(msg tea.Msg) Action {
 				c.list.SelectPrev()
 			}
 			c.list.ScrollToSelected()
-		case key.Matches(msg, c.keyMap.Next):
+		case key.Matches(msg, c.keyMap.Next) || IsNextItemKey(msg):
 			c.list.Focus()
 			if c.list.IsSelectedLast() {
 				c.list.SelectFirst()
@@ -492,6 +492,7 @@ func (c *Commands) defaultCommands() []*CommandItem {
 
 	// Only show compact command if there's an active session
 	if c.hasSession {
+		commands = append(commands, NewCommandItem(c.com.Styles, "find", "Find in Transcript", "/", ActionOpenTranscriptSearch{}).WithAliases("search", "grep"))
 		commands = append(commands, NewCommandItem(c.com.Styles, "toggle_plan", "Toggle Plan Mode", "shift+tab", ActionTogglePlanMode{}).WithAliases("plan"))
 		commands = append(commands, NewCommandItem(c.com.Styles, "cancel_plan", "Cancel Plan Mode", "", ActionCancelPlanMode{}).WithAliases("exit plan", "stop plan"))
 		commands = append(commands, NewCommandItem(c.com.Styles, "summarize", "Summarize Session", "", ActionSummarize{SessionID: c.sessionID}))
@@ -574,6 +575,7 @@ func (c *Commands) defaultCommands() []*CommandItem {
 	// Account management: login, logout, and the account switcher live in
 	// this menu (no key combos; the bottom bar is out of space).
 	commands = append(commands,
+		NewCommandItem(c.com.Styles, "providers", "Provider Studio (Add / Manage Providers)", "alt+p", ActionOpenProviderStudio{}).WithAliases("provider", "add provider", "setup"),
 		NewCommandItem(c.com.Styles, "login", "Log In to a Provider", "", ActionOpenDialog{DialogID: LoginID}).WithAliases("login"),
 		NewCommandItem(c.com.Styles, "logout", "Log Out of a Provider", "", ActionOpenDialog{DialogID: LogoutID}).WithAliases("logout", "signout"),
 		NewCommandItem(c.com.Styles, "authentication_history", "Authentication History", "", ActionOpenDialog{DialogID: AuthenticationHistoryID}).WithAliases("auth_history"),

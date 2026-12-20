@@ -78,17 +78,34 @@ func (a ActionSelectModel) ValidateProviderOwner(cfg *config.Config) error {
 
 // Messages for commands
 type (
-	ActionNewSession         struct{}
-	ActionToggleHelp         struct{}
-	ActionToggleCompactMode  struct{}
-	ActionToggleThinking     struct{}
-	ActionTogglePills        struct{}
-	ActionExternalEditor     struct{}
-	ActionToggleDeliveryMode struct{}
-	ActionToggleYoloMode     struct{}
-	ActionTogglePlanMode     struct{}
-	ActionCancelPlanMode     struct{}
-	ActionInsertCommand      struct {
+	ActionNewSession           struct{}
+	ActionToggleHelp           struct{}
+	ActionToggleCompactMode    struct{}
+	ActionToggleThinking       struct{}
+	ActionTogglePills          struct{}
+	ActionExternalEditor       struct{}
+	ActionToggleDeliveryMode   struct{}
+	ActionToggleYoloMode       struct{}
+	ActionTogglePlanMode       struct{}
+	ActionCancelPlanMode       struct{}
+	ActionOpenTranscriptSearch struct {
+		Query string
+	}
+	ActionOpenProviderStudio struct{}
+	ActionProviderStudioAuth struct {
+		ProviderID string
+		Owner      providerregistry.RegistrationOwner
+		OwnerSet   bool
+	}
+	ActionProviderStudioOpenModels struct {
+		ProviderID string
+	}
+	ActionProviderStudioReloaded struct {
+		ProviderID string
+		Message    string
+		Err        error
+	}
+	ActionInsertCommand struct {
 		Value string
 	}
 	ActionToggleNotifications     struct{}

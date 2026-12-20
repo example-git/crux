@@ -844,6 +844,20 @@ func (w *ClientWorkspace) SetProviderDisabled(scope config.Scope, owner provider
 	return err
 }
 
+func (w *ClientWorkspace) ReloadProviders(ctx context.Context) error {
+	if w.clientOwned() {
+		return w.mutateClientAuthority(ctx, func(s *config.ConfigStore) error { return s.ReloadFromDisk(ctx) })
+	}
+	if w.client == nil {
+		return nil
+	}
+	err := w.client.ReloadWorkspaceConfig(ctx, w.workspaceID())
+	if err == nil {
+		w.refreshWorkspace()
+	}
+	return err
+}
+
 func (w *ClientWorkspace) SetCompactMode(scope config.Scope, enabled bool) error {
 	if w.clientOwned() {
 		return w.mutateClientPresentation(func(store *config.ConfigStore) error { return store.SetCompactMode(scope, enabled) })

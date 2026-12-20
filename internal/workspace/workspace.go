@@ -277,6 +277,7 @@ type Workspace interface {
 	RemoveProviderCredentials(scope config.Scope, owner providerregistry.RegistrationOwner) error
 	SetConfigField(scope config.Scope, key string, value any) error
 	RemoveConfigField(scope config.Scope, key string) error
+	ReloadProviders(ctx context.Context) error
 	// PrepareProviderUsage captures authority without I/O; execute the returned request asynchronously.
 	PrepareProviderUsage(owner providerregistry.RegistrationOwner) oauthusage.Request
 	ImportCopilot(ctx context.Context, owner providerregistry.RegistrationOwner) (bool, error)

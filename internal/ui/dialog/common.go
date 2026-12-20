@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"image/color"
 	"strings"
+	"unicode"
 
 	"charm.land/lipgloss/v2"
 	"github.com/example-git/crux/foundation/bubbles/help"
@@ -14,6 +15,29 @@ import (
 	"github.com/example-git/crux/internal/ui/list"
 	"github.com/example-git/crux/internal/ui/styles"
 )
+
+// IsNextItemKey reports whether msg steps forward in a filterable list/search.
+func IsNextItemKey(msg tea.KeyPressMsg) bool {
+	switch msg.String() {
+	case "down", "ctrl+n":
+		return true
+	default:
+		return false
+	}
+}
+
+// IsPrevItemKey reports whether msg steps backward in a filterable list/search.
+func IsPrevItemKey(msg tea.KeyPressMsg) bool {
+	if msg.Mod.Contains(tea.ModCtrl|tea.ModShift) && (unicode.ToLower(msg.Code) == 'n' || unicode.ToLower(msg.BaseCode) == 'n') {
+		return true
+	}
+	switch msg.String() {
+	case "up", "ctrl+shift+n", "ctrl+shift+N", "ctrl+N", "ctrl+p", "alt+n":
+		return true
+	default:
+		return false
+	}
+}
 
 // dialogInputTextWidth returns the text-area width for a dialog input so
 // that the input frame, its prompt (e.g. "> "), the text, and a trailing

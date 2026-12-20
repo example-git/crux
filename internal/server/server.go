@@ -378,6 +378,7 @@ func (s *Server) installHandler() {
 	route("POST /v1/workspaces/{id}/task-notifications/{nid}/read", c.handlePostWorkspaceTaskNotificationRead)
 	route("POST /v1/workspaces/{id}/config/set", c.handlePostWorkspaceConfigSet)
 	route("POST /v1/workspaces/{id}/config/remove", c.handlePostWorkspaceConfigRemove)
+	route("POST /v1/workspaces/{id}/config/reload", c.handlePostWorkspaceConfigReload)
 	route("POST /v1/workspaces/{id}/config/model", c.handlePostWorkspaceConfigModel)
 	route("POST /v1/workspaces/{id}/config/model-overrides", c.handlePostWorkspaceModelOverrides)
 	route("PUT /v1/workspaces/{id}/config/provider-tooling", c.handlePutWorkspaceProviderTooling)

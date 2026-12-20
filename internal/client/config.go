@@ -45,6 +45,19 @@ func (c *Client) RemoveConfigField(ctx context.Context, id string, scope config.
 	return nil
 }
 
+// ReloadWorkspaceConfig triggers a live provider/config reload on the server.
+func (c *Client) ReloadWorkspaceConfig(ctx context.Context, id string) error {
+	rsp, err := c.post(ctx, fmt.Sprintf("/workspaces/%s/config/reload", id), nil, nil, nil)
+	if err != nil {
+		return fmt.Errorf("failed to reload workspace config: %w", err)
+	}
+	defer rsp.Body.Close()
+	if rsp.StatusCode != http.StatusOK {
+		return fmt.Errorf("failed to reload workspace config: status code %d", rsp.StatusCode)
+	}
+	return nil
+}
+
 func (c *Client) SetProviderDisabled(ctx context.Context, id string, scope config.Scope, owner providerregistry.RegistrationOwner, disabled bool) error {
 	if owner.ProviderID == "" {
 		return fmt.Errorf("failed to set provider disabled state: initiating owner is required")

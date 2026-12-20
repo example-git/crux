@@ -102,8 +102,10 @@ type Styles struct {
 	// Tool calls
 	ToolCallSuccess lipgloss.Style
 
-	// Text selection
-	TextSelection lipgloss.Style
+	// Text selection & transcript search highlights
+	TextSelection     lipgloss.Style
+	SearchMatch       lipgloss.Style
+	SearchMatchActive lipgloss.Style
 
 	// Markdown & Chroma
 	Markdown         ansi.StyleConfig

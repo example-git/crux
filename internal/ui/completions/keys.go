@@ -18,11 +18,11 @@ type KeyMap struct {
 func DefaultKeyMap() KeyMap {
 	return KeyMap{
 		Down: key.NewBinding(
-			key.WithKeys("down"),
+			key.WithKeys("down", "ctrl+n"),
 			key.WithHelp("down", "move down"),
 		),
 		Up: key.NewBinding(
-			key.WithKeys("up"),
+			key.WithKeys("up", "ctrl+shift+n", "ctrl+shift+N", "ctrl+N", "ctrl+p", "alt+n"),
 			key.WithHelp("up", "move up"),
 		),
 		Select: key.NewBinding(
@@ -34,12 +34,10 @@ func DefaultKeyMap() KeyMap {
 			key.WithHelp("esc", "cancel"),
 		),
 		DownInsert: key.NewBinding(
-			key.WithKeys("ctrl+n"),
-			key.WithHelp("ctrl+n", "insert next"),
+			key.WithDisabled(),
 		),
 		UpInsert: key.NewBinding(
-			key.WithKeys("ctrl+p"),
-			key.WithHelp("ctrl+p", "insert previous"),
+			key.WithDisabled(),
 		),
 	}
 }

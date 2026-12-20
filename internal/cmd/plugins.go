@@ -185,6 +185,25 @@ var pluginsRollbackMigrationCmd = &cobra.Command{
 	},
 }
 
+var pluginsRemoveCmd = &cobra.Command{
+	Use:     "remove <plugin-id-or-provider-id>",
+	Aliases: []string{"uninstall"},
+	Short:   "Remove an installed provider plugin or preset bundle",
+	Args:    cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		manager, err := openPluginManager(cmd)
+		if err != nil {
+			return err
+		}
+		defer manager.Close()
+		result, err := manager.Uninstall(cmd.Context(), args[0], providerplugin.UninstallRequest{RevokeTrust: true})
+		if err != nil {
+			return err
+		}
+		return printPluginSnapshot(cmd, result.Snapshot)
+	},
+}
+
 var pluginsRescanCmd = &cobra.Command{
 	Use:   "rescan",
 	Short: "Rescan canonical installed plugin bundles without network access",
@@ -424,5 +443,5 @@ func init() {
 	pluginsTestCmd.Flags().StringVar(&pluginTestAccount, "account", "", "Exact stored account ID to test instead of the active account")
 	pluginsTestCmd.Flags().StringSliceVar(&pluginTestChecks, "check", nil, "Check to run: account, usage, or connection (repeatable)")
 	pluginsCmd.PersistentFlags().BoolVar(&pluginOutputJSON, "json", false, "Print plugin output as JSON")
-	pluginsCmd.AddCommand(newImageCredentialOwnerCommand(), newImageSetupCommand(), pluginsBrowserProfilesCmd, pluginsListCmd, pluginsInstallCmd, pluginsTrustCmd, pluginsRescanCmd, pluginsDiagnoseCmd, pluginsTestCmd, pluginsRollbackMigrationCmd)
+	pluginsCmd.AddCommand(newImageCredentialOwnerCommand(), newImageSetupCommand(), pluginsBrowserProfilesCmd, pluginsListCmd, pluginsInstallCmd, pluginsRemoveCmd, pluginsTrustCmd, pluginsRescanCmd, pluginsDiagnoseCmd, pluginsTestCmd, pluginsRollbackMigrationCmd)
 }

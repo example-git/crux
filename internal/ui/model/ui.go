@@ -31,6 +31,7 @@ import (
 	"github.com/example-git/crux/foundation/bubbles/textarea"
 	"github.com/example-git/crux/foundation/bubbles/textinput"
 	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/catalog"
 	uv "github.com/example-git/crux/foundation/ultraviolet"
 	"github.com/example-git/crux/foundation/ultraviolet/layout"
 	"github.com/example-git/crux/foundation/ultraviolet/screen"
@@ -412,11 +413,13 @@ type UI struct {
 	sidebarSession          sidebarSessionState
 
 	// In-transcript search state (uiFocusMain).
-	chatSearchActive  bool
-	chatSearchInput   textinput.Model
-	chatSearchQuery   string
-	chatSearchMatches []chatSearchMatch
-	chatSearchIdx     int
+	chatSearchActive     bool
+	chatSearchInput      textinput.Model
+	chatSearchQuery      string
+	chatSearchMatches    []chatSearchMatch
+	chatSearchIdx        int
+	chatSearchAnchorItem int
+	chatSearchAnchorLine int
 
 	// Subagent transcript drill-in breadcrumb stack.
 	parentSessionStack []sessionBreadcrumb
@@ -682,7 +685,7 @@ func (m *UI) Init() tea.Cmd {
 		m.providerStartupPending = true
 		m.dialog.OpenDialog(dialog.NewProviderLoadIssues(m.com, issues))
 	} else if m.state == uiOnboarding {
-		if cmd := m.openModelsDialog(); cmd != nil {
+		if cmd := m.openProvidersDialog(); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
 	}
@@ -1957,6 +1960,10 @@ func (m *UI) Update(msg tea.Msg) (updatedModel tea.Model, updateCommand tea.Cmd)
 				cmds = append(cmds, cmd)
 			}
 		}
+	case dialog.ActionProviderStudioReloaded:
+		if cmd := m.handleDialogAction(msg); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
 	case dialog.ActionMCPAuthStarted:
 		cmds = append(cmds, m.authenticateMCP(msg.Ctx, msg.Name))
 	case dialog.ActionMCPAuthComplete, dialog.ActionMCPAuthErrored:
@@ -2581,12 +2588,15 @@ func (m *UI) handleDialogAction(action dialog.Action) tea.Cmd {
 		m.dialog.CloseFrontDialog()
 		m.providerStartupPending = false
 		if isOnboarding {
-			cmds = append(cmds, m.openModelsDialog())
+			cmds = append(cmds, m.openProvidersDialog())
 		} else {
 			cmds = append(cmds, m.continueStartup())
 		}
 	case dialog.ActionClose:
-		if isOnboarding && m.dialog.ContainsDialog(dialog.ModelsID) && !msg.Dismiss {
+		if isOnboarding && m.dialog.ContainsDialog(dialog.ProviderStudioID) && m.dialog.DialogLast().ID() == dialog.ProviderStudioID && !msg.Dismiss {
+			break
+		}
+		if isOnboarding && m.dialog.ContainsDialog(dialog.ModelsID) && !m.dialog.ContainsDialog(dialog.ProviderStudioID) && !msg.Dismiss {
 			break
 		}
 
@@ -2599,8 +2609,8 @@ func (m *UI) handleDialogAction(action dialog.Action) tea.Cmd {
 		m.pruneAPIKeySessions()
 		cmds = append(cmds, m.pruneOAuthLogins())
 
-		if isOnboarding && !msg.Dismiss {
-			if cmd := m.openModelsDialog(); cmd != nil {
+		if isOnboarding && !msg.Dismiss && !m.dialog.HasDialogs() {
+			if cmd := m.openProvidersDialog(); cmd != nil {
 				cmds = append(cmds, cmd)
 			}
 		}
@@ -2654,6 +2664,37 @@ func (m *UI) handleDialogAction(action dialog.Action) tea.Cmd {
 			info.Msg += " (agent refresh failed: " + msg.RefreshErr.Error() + ")"
 		}
 		cmds = append(cmds, util.CmdHandler(info))
+
+	case dialog.ActionOpenTranscriptSearch:
+		m.dialog.CloseDialog(dialog.CommandsID)
+		if cmd := m.openChatSearchFromEditor(msg.Query); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
+
+	case dialog.ActionOpenProviderStudio:
+		m.dialog.CloseDialog(dialog.CommandsID)
+		if cmd := m.openProvidersDialog(); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
+	case dialog.ActionProviderStudioOpenModels:
+		if cmd := m.openModelsDialog(); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
+	case dialog.ActionProviderStudioAuth:
+		if cmd := m.authenticateStudioProvider(msg); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
+	case dialog.ActionProviderStudioReloaded:
+		if studio, ok := m.dialog.Dialog(dialog.ProviderStudioID).(*dialog.ProviderStudio); ok && studio != nil {
+			if cmd := studio.RefreshFromReload(msg); cmd != nil {
+				cmds = append(cmds, cmd)
+			}
+		}
+		if msg.Err != nil {
+			cmds = append(cmds, util.ReportError(msg.Err))
+		} else if msg.Message != "" {
+			cmds = append(cmds, util.ReportInfo(msg.Message))
+		}
 
 	// Provider toggle messages — the dialog stays open for more toggles.
 	case dialog.ActionProviderToggled:
@@ -3237,7 +3278,9 @@ func (m *UI) handleKeyPressMsg(msg tea.KeyPressMsg) tea.Cmd {
 			}
 			return true
 		case key.Matches(msg, m.keyMap.Providers):
-			m.openProvidersDialog()
+			if cmd := m.openProvidersDialog(); cmd != nil {
+				cmds = append(cmds, cmd)
+			}
 			return true
 		case key.Matches(msg, m.keyMap.CodebaseIndex):
 			if cmd := m.openCodebaseIndexDialog(); cmd != nil {
@@ -3502,6 +3545,17 @@ func (m *UI) handleKeyPressMsg(msg tea.KeyPressMsg) tea.Cmd {
 
 				value = strings.TrimSpace(value)
 				if !m.bangMode {
+					if q, ok := parseTranscriptSearchCommand(value); ok {
+						m.textarea.Reset()
+						if cmd := m.handleTextareaHeightChange(prevHeight); cmd != nil {
+							cmds = append(cmds, cmd)
+						}
+						m.historyReset()
+						if cmd := m.openChatSearchFromEditor(q); cmd != nil {
+							cmds = append(cmds, cmd)
+						}
+						return tea.Batch(cmds...)
+					}
 					command, recognized, err := parseGoalCommand(value)
 					if recognized {
 						m.textarea.Reset()
@@ -4159,6 +4213,7 @@ func (m *UI) ViewBuffer() tea.View {
 		v.BackgroundColor = m.com.Styles.Background
 	}
 	v.ReportFocus = m.caps.ReportFocusEvents
+	v.KeyboardEnhancements.ReportAlternateKeys = true
 	v.WindowTitle = "crux " + home.Short(m.com.Workspace.WorkingDir())
 
 	canvas := uv.NewScreenBuffer(m.width, m.height)
@@ -5879,6 +5934,10 @@ func (m *UI) openDialog(id string) tea.Cmd {
 		if cmd := m.openSessionsDialog(); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
+	case dialog.ProvidersID, dialog.ProviderStudioID:
+		if cmd := m.openProvidersDialog(); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
 	case dialog.ModelsID:
 		if cmd := m.openModelsDialog(); cmd != nil {
 			cmds = append(cmds, cmd)
@@ -6002,11 +6061,57 @@ func (m *UI) openModelsDialog() tea.Cmd {
 	return nil
 }
 
-// openProvidersDialog opens the providers toggle dialog. Always recreates
-// the dialog so the list reflects the latest config state.
-func (m *UI) openProvidersDialog() {
+// openProvidersDialog opens the unified full-screen Provider Studio dialog.
+// Always recreates the dialog so it reflects the latest config state.
+func (m *UI) openProvidersDialog() tea.Cmd {
 	m.dialog.CloseDialog(dialog.ProvidersID)
-	m.dialog.OpenDialog(dialog.NewProviders(m.com))
+	m.dialog.CloseDialog(dialog.ProviderStudioID)
+	studio := dialog.NewProviderStudio(m.com, m.state == uiOnboarding)
+	m.dialog.OpenDialog(studio)
+	return studio.InitialCmd()
+}
+
+func (m *UI) authenticateStudioProvider(action dialog.ActionProviderStudioAuth) tea.Cmd {
+	cfg := m.com.Config()
+	if cfg == nil {
+		return util.ReportError(errors.New("configuration not found"))
+	}
+	providers, _ := config.Providers(cfg)
+	var target catalog.Provider
+	found := false
+	for _, p := range providers {
+		if string(p.ID) == action.ProviderID {
+			target = p
+			found = true
+			break
+		}
+	}
+	if !found {
+		if pc, ok := cfg.Providers.Get(action.ProviderID); ok {
+			target = pc.ToProvider()
+			found = true
+		}
+	}
+	if !found || len(target.Models) == 0 {
+		return m.openModelsDialog()
+	}
+	modelID := target.DefaultLargeModelID
+	if modelID == "" {
+		modelID = target.Models[0].ID
+	}
+	owner, ownerSet := cfg.ProviderOwner(action.ProviderID)
+	if !ownerSet && action.OwnerSet {
+		owner, ownerSet = action.Owner, true
+	}
+	selection := dialog.ActionSelectModel{
+		Provider:         target,
+		Model:            config.SelectedModel{Provider: action.ProviderID, Model: modelID},
+		ModelType:        config.SelectedModelTypeLarge,
+		ProviderOwner:    owner,
+		ProviderOwnerSet: ownerSet,
+		ReAuthenticate:   true,
+	}
+	return m.handleSelectModel(selection)
 }
 
 // openInstructionsDialog opens the instructions toggle dialog.
