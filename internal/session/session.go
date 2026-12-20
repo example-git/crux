@@ -674,17 +674,14 @@ WHERE s.archived = 0
 	if err != nil {
 		return nil, err
 	}
+	defer rows.Close()
 	var ids []string
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
-			_ = rows.Close()
 			return nil, err
 		}
 		ids = append(ids, id)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -930,55 +927,53 @@ LEFT JOIN session_model_selections m ON m.session_id = s.id
 LEFT JOIN session_instructions i ON i.session_id = s.id
 LEFT JOIN session_goals g ON g.session_id = s.id
 WHERE s.id IN (%s)`, strings.Join(placeholders, ","))
-		rows, err := reader.QueryContext(ctx, query, args...)
-		if err != nil {
-			return nil, err
-		}
-		for rows.Next() {
-			var (
-				sessionID           string
-				modelsJSON          sql.NullString
-				modelRevision       sql.NullInt64
-				instructionMode     sql.NullString
-				instructionText     sql.NullString
-				instructionRevision sql.NullInt64
-				goalObjective       sql.NullString
-				goalStatus          sql.NullString
-				goalGeneration      sql.NullInt64
-				goalError           sql.NullString
-				goalUpdatedAt       sql.NullInt64
-			)
-			if err := rows.Scan(
-				&sessionID,
-				&modelsJSON,
-				&modelRevision,
-				&instructionMode,
-				&instructionText,
-				&instructionRevision,
-				&goalObjective,
-				&goalStatus,
-				&goalGeneration,
-				&goalError,
-				&goalUpdatedAt,
-			); err != nil {
-				_ = rows.Close()
-				return nil, err
-			}
-			idx, ok := indexByID[sessionID]
-			if !ok {
-				continue
-			}
-			hydrated, err := applySessionMetadata(sessions[idx], modelsJSON, modelRevision, instructionMode, instructionText, instructionRevision, goalObjective, goalStatus, goalGeneration, goalError, goalUpdatedAt)
+		if err := func() error {
+			rows, err := reader.QueryContext(ctx, query, args...)
 			if err != nil {
-				_ = rows.Close()
-				return nil, err
+				return err
 			}
-			sessions[idx] = hydrated
-		}
-		if err := rows.Close(); err != nil {
-			return nil, err
-		}
-		if err := rows.Err(); err != nil {
+			defer rows.Close()
+			for rows.Next() {
+				var (
+					sessionID           string
+					modelsJSON          sql.NullString
+					modelRevision       sql.NullInt64
+					instructionMode     sql.NullString
+					instructionText     sql.NullString
+					instructionRevision sql.NullInt64
+					goalObjective       sql.NullString
+					goalStatus          sql.NullString
+					goalGeneration      sql.NullInt64
+					goalError           sql.NullString
+					goalUpdatedAt       sql.NullInt64
+				)
+				if err := rows.Scan(
+					&sessionID,
+					&modelsJSON,
+					&modelRevision,
+					&instructionMode,
+					&instructionText,
+					&instructionRevision,
+					&goalObjective,
+					&goalStatus,
+					&goalGeneration,
+					&goalError,
+					&goalUpdatedAt,
+				); err != nil {
+					return err
+				}
+				idx, ok := indexByID[sessionID]
+				if !ok {
+					continue
+				}
+				hydrated, err := applySessionMetadata(sessions[idx], modelsJSON, modelRevision, instructionMode, instructionText, instructionRevision, goalObjective, goalStatus, goalGeneration, goalError, goalUpdatedAt)
+				if err != nil {
+					return err
+				}
+				sessions[idx] = hydrated
+			}
+			return rows.Err()
+		}(); err != nil {
 			return nil, err
 		}
 	}

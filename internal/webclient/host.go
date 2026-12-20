@@ -1,6 +1,7 @@
 package webclient
 
 import (
+	"context"
 	"embed"
 	"encoding/json"
 	"fmt"
@@ -40,7 +41,8 @@ func Listen(address string) (net.Listener, error) {
 	if ip == nil || !ip.IsLoopback() {
 		return nil, fmt.Errorf("web listen address must use a loopback IP, got %q", host)
 	}
-	return net.Listen("tcp", address)
+	var lc net.ListenConfig
+	return lc.Listen(context.Background(), "tcp", address)
 }
 
 type Host struct {

@@ -1770,6 +1770,6 @@ func (m *capturePromptsModel) Stream(ctx context.Context, call fantasy.Call) (fa
 	if m.onStream != nil {
 		m.onStream(call.Prompt)
 	}
-	m.finishStreamModel.text = "answer"
+	m.text = "answer"
 	return m.finishStreamModel.Stream(ctx, call)
 }

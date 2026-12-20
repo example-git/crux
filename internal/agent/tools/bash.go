@@ -431,7 +431,7 @@ func NewBashTool(backgroundShells *shell.BackgroundShellManager, permissions per
 			for {
 				select {
 				case <-bgShell.Done():
-					stdout, stderr, done, execErr = bgShell.GetOutput()
+					stdout, stderr, _, execErr = bgShell.GetOutput()
 					break waitLoop
 				case <-timeoutTimer.C:
 					detached = bgManager.ForegroundWaits.Remove(foregroundWait)
