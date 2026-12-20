@@ -421,6 +421,9 @@ type UI struct {
 	// Subagent transcript drill-in breadcrumb stack.
 	parentSessionStack []sessionBreadcrumb
 
+	// Last inline image preview dimensions transmitted/preloaded for active chat.
+	lastInlineImageSizes [2][2]int
+
 	// Notification state
 	notifyBackend       notification.Backend
 	notifyWindowFocused bool
@@ -1518,6 +1521,14 @@ func (m *UI) Update(msg tea.Msg) (updatedModel tea.Model, updateCommand tea.Cmd)
 				cmds = append(cmds, cmd)
 			}
 		}
+		if m.state == uiChat {
+			if sizes := m.inlineImageSizes(); sizes != m.lastInlineImageSizes {
+				m.lastInlineImageSizes = sizes
+				if cmd := m.preloadActiveChatImages(); cmd != nil {
+					cmds = append(cmds, cmd)
+				}
+			}
+		}
 	case tea.KeyboardEnhancementsMsg:
 		m.keyenh = msg
 		if msg.SupportsKeyDisambiguation() {
@@ -1941,6 +1952,10 @@ func (m *UI) Update(msg tea.Msg) (updatedModel tea.Model, updateCommand tea.Cmd)
 			slog.Warn("Unexpected Kitty graphics response",
 				"response", string(msg.Payload),
 				"options", msg.Options)
+		} else if m.state == uiChat && m.caps.SupportsKittyUnicodePlaceholders() {
+			if cmd := m.preloadActiveChatImages(); cmd != nil {
+				cmds = append(cmds, cmd)
+			}
 		}
 	case dialog.ActionMCPAuthStarted:
 		cmds = append(cmds, m.authenticateMCP(msg.Ctx, msg.Name))
@@ -2068,6 +2083,9 @@ func (m *UI) setSessionMessages(msgs []message.Message, nested map[string][]mess
 	}
 
 	if cmd := m.chat.SetMessages(items...); cmd != nil {
+		cmds = append(cmds, cmd)
+	}
+	if cmd := m.preloadChatItemsImages(items); cmd != nil {
 		cmds = append(cmds, cmd)
 	}
 	if cmd := m.chat.RestartPausedVisibleAnimations(); cmd != nil {
@@ -2254,10 +2272,8 @@ func (m *UI) appendSessionMessage(msg message.Message) tea.Cmd {
 			}
 			if toolMsgItem, ok := toolItem.(chat.ToolMessageItem); ok {
 				toolMsgItem.SetResult(&tr)
-				if toolMsgItem.ToolCall().Name == agenttools.ImagegenToolName {
-					if cmd := m.preloadImagegenPreviews(tr.Content, tr.Metadata); cmd != nil {
-						cmds = append(cmds, cmd)
-					}
+				if cmd := m.preloadToolItemImages(toolMsgItem); cmd != nil {
+					cmds = append(cmds, cmd)
 				}
 				if m.chat.Follow() {
 					if cmd := m.chat.ScrollToBottomAndAnimate(); cmd != nil {
@@ -2270,16 +2286,75 @@ func (m *UI) appendSessionMessage(msg message.Message) tea.Cmd {
 	return tea.Sequence(cmds...)
 }
 
-func (m *UI) preloadImagegenPreviews(content, metadata string) tea.Cmd {
-	paths := chat.ImagegenPreviewPaths(content, metadata)
-	if len(paths) == 0 {
+func (m *UI) inlineImageEncoding() (fimage.Encoding, fimage.CellSize, bool) {
+	enc := fimage.EncodingBlocks
+	if m.caps.SupportsKittyUnicodePlaceholders() {
+		enc = fimage.EncodingKitty
+	}
+	cw, ch := m.caps.CellSize()
+	_, isTmux := m.caps.Env.LookupEnv("TMUX")
+	return enc, fimage.CellSize{Width: cw, Height: ch}, isTmux
+}
+
+func (m *UI) inlineImageSizes() [2][2]int {
+	chatWidth := m.layout.main.Dx()
+	if chatWidth <= 0 {
+		chatWidth = m.width
+	}
+	chatWidth = max(24, chatWidth)
+	return chat.InlineImagePreviewSizes(m.com.Styles, chatWidth)
+}
+
+func (m *UI) preloadToolItemImages(toolMsgItem chat.ToolMessageItem) tea.Cmd {
+	if toolMsgItem == nil {
 		return nil
 	}
-	bodyWidth := max(20, m.layout.main.Dx()-4)
-	cols := max(12, min(48, bodyWidth-4))
+	tr := toolMsgItem.Result()
+	if tr == nil {
+		return nil
+	}
+	tc := toolMsgItem.ToolCall()
+	enc, cs, isTmux := m.inlineImageEncoding()
+	sizes := m.inlineImageSizes()
+	m.lastInlineImageSizes = sizes
+
+	switch tc.Name {
+	case agenttools.ViewToolName:
+		if tr.Data != "" && strings.HasPrefix(tr.MIMEType, "image/") && tc.ID != "" {
+			return fimage.TransmitPreviewBase64Cmd(enc, "tool:"+tc.ID, tr.Data, cs, isTmux, sizes[0], sizes[1])
+		}
+	case agenttools.ImagegenToolName:
+		paths := chat.ImagegenPreviewPaths(tr.Content, tr.Metadata)
+		if len(paths) == 0 {
+			return nil
+		}
+		var cmds []tea.Cmd
+		for _, p := range paths {
+			if cmd := fimage.TransmitPreviewFileCmd(enc, p, cs, isTmux, sizes[0], sizes[1]); cmd != nil {
+				cmds = append(cmds, cmd)
+			}
+		}
+		return tea.Batch(cmds...)
+	}
+	return nil
+}
+
+func (m *UI) preloadChatItemsImages(items []chat.MessageItem) tea.Cmd {
 	var cmds []tea.Cmd
-	for _, p := range paths {
-		if cmd := fimage.PreloadFilePreviewCmd(p, [2]int{cols, 8}, [2]int{cols, 16}); cmd != nil {
+	for _, item := range items {
+		if toolMsgItem, ok := item.(chat.ToolMessageItem); ok {
+			if cmd := m.preloadToolItemImages(toolMsgItem); cmd != nil {
+				cmds = append(cmds, cmd)
+			}
+		}
+	}
+	return tea.Batch(cmds...)
+}
+
+func (m *UI) preloadActiveChatImages() tea.Cmd {
+	var cmds []tea.Cmd
+	for _, toolMsgItem := range m.chat.ToolMessageItems() {
+		if cmd := m.preloadToolItemImages(toolMsgItem); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
 	}
@@ -3639,12 +3714,20 @@ func (m *UI) handleKeyPressMsg(msg tea.KeyPressMsg) tea.Cmd {
 			}
 		case uiFocusMain:
 			if m.chatSearchActive {
-				switch msg.String() {
-				case "esc":
+				switch {
+				case msg.String() == "esc":
 					m.clearChatSearch()
-				case "enter":
+				case msg.String() == "enter":
 					m.chatSearchActive = false
 					m.chatSearchInput.Blur()
+				case isChatSearchNextKey(msg, true):
+					if cmd := m.stepChatSearch(1); cmd != nil {
+						cmds = append(cmds, cmd)
+					}
+				case isChatSearchPrevKey(msg, true):
+					if cmd := m.stepChatSearch(-1); cmd != nil {
+						cmds = append(cmds, cmd)
+					}
 				default:
 					var cmd tea.Cmd
 					m.chatSearchInput, cmd = m.chatSearchInput.Update(msg)
@@ -3660,11 +3743,11 @@ func (m *UI) handleKeyPressMsg(msg tea.KeyPressMsg) tea.Cmd {
 			switch {
 			case msg.String() == "/":
 				m.openChatSearch()
-			case msg.String() == "n" && len(m.chatSearchMatches) > 0:
+			case isChatSearchNextKey(msg, false) && len(m.chatSearchMatches) > 0:
 				if cmd := m.stepChatSearch(1); cmd != nil {
 					cmds = append(cmds, cmd)
 				}
-			case msg.String() == "N" && len(m.chatSearchMatches) > 0:
+			case isChatSearchPrevKey(msg, false) && len(m.chatSearchMatches) > 0:
 				if cmd := m.stepChatSearch(-1); cmd != nil {
 					cmds = append(cmds, cmd)
 				}

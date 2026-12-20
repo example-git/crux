@@ -1,6 +1,7 @@
 package common
 
 import (
+	"bytes"
 	"slices"
 	"strings"
 
@@ -55,7 +56,9 @@ func (c *Capabilities) Update(msg any) {
 		c.PixelX = m.Width
 		c.PixelY = m.Height
 	case uv.KittyGraphicsEvent:
-		c.KittyGraphics = true
+		if bytes.HasPrefix(m.Payload, []byte("OK")) {
+			c.KittyGraphics = true
+		}
 	case uv.PrimaryDeviceAttributesEvent:
 		if slices.Contains(m, 4) {
 			c.SixelGraphics = true
@@ -106,6 +109,36 @@ func (c Capabilities) SupportsTrueColor() bool {
 // SupportsKittyGraphics returns true if the terminal supports Kitty graphics.
 func (c Capabilities) SupportsKittyGraphics() bool {
 	return c.KittyGraphics
+}
+
+// SupportsKittyUnicodePlaceholders reports whether the terminal supports Kitty
+// Graphics Protocol U=1 Unicode virtual placements (U+10EEEE). Ghostty and
+// Kitty support U=1 natively; terminals with partial Kitty graphics (such as
+// WezTerm or iTerm2) do not support U+10EEEE placeholders and would render
+// missing-glyph tofu boxes instead.
+func (c Capabilities) SupportsKittyUnicodePlaceholders() bool {
+	if !c.KittyGraphics {
+		return false
+	}
+	ver := strings.ToLower(c.TerminalVersion)
+	if strings.Contains(ver, "ghostty") || strings.Contains(ver, "kitty") {
+		return true
+	}
+	term := strings.ToLower(c.Env.Getenv("TERM"))
+	if strings.Contains(term, "ghostty") || strings.Contains(term, "kitty") {
+		return true
+	}
+	termProg := strings.ToLower(c.Env.Getenv("TERM_PROGRAM"))
+	if strings.Contains(termProg, "ghostty") || strings.Contains(termProg, "kitty") {
+		return true
+	}
+	if _, ok := c.Env.LookupEnv("GHOSTTY_RESOURCES_DIR"); ok {
+		return true
+	}
+	if _, ok := c.Env.LookupEnv("KITTY_WINDOW_ID"); ok {
+		return true
+	}
+	return false
 }
 
 // SupportsSixelGraphics returns true if the terminal supports Sixel graphics.

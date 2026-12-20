@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"unicode"
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -80,6 +81,35 @@ func (m *UI) focusChatSearchMatch(index int) tea.Cmd {
 	return m.chat.ScrollToSelectedAndAnimate()
 }
 
+func isChatSearchNextKey(msg tea.KeyPressMsg, inputFocused bool) bool {
+	switch msg.String() {
+	case "ctrl+n":
+		return true
+	case "down":
+		return inputFocused
+	case "n":
+		return !inputFocused
+	default:
+		return false
+	}
+}
+
+func isChatSearchPrevKey(msg tea.KeyPressMsg, inputFocused bool) bool {
+	if msg.Mod.Contains(tea.ModCtrl|tea.ModShift) && (unicode.ToLower(msg.Code) == 'n' || unicode.ToLower(msg.BaseCode) == 'n') {
+		return true
+	}
+	switch msg.String() {
+	case "ctrl+shift+n", "ctrl+shift+N", "ctrl+N", "ctrl+p", "alt+n":
+		return true
+	case "up":
+		return inputFocused
+	case "N":
+		return !inputFocused
+	default:
+		return false
+	}
+}
+
 func (m *UI) drawChatSearchBar(scr uv.Screen, area uv.Rectangle) {
 	if area.Dx() < 4 || area.Dy() < 1 {
 		return
@@ -91,8 +121,10 @@ func (m *UI) drawChatSearchBar(scr uv.Screen, area uv.Rectangle) {
 		status = "type to search · esc cancel"
 	case len(m.chatSearchMatches) == 0:
 		status = "no matches · esc clear"
+	case m.chatSearchActive:
+		status = fmt.Sprintf("%d/%d · ^n/^N next/prev · enter lock · esc clear", m.chatSearchIdx+1, len(m.chatSearchMatches))
 	default:
-		status = fmt.Sprintf("%d/%d · n/N next/prev · esc clear", m.chatSearchIdx+1, len(m.chatSearchMatches))
+		status = fmt.Sprintf("%d/%d · ^n/^N or n/N next/prev · esc clear", m.chatSearchIdx+1, len(m.chatSearchMatches))
 	}
 	left := "/ " + m.chatSearchQuery
 	if m.chatSearchActive {

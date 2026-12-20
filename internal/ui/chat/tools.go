@@ -46,6 +46,7 @@ type ToolMessageItem interface {
 
 	ToolCall() message.ToolCall
 	SetToolCall(tc message.ToolCall)
+	Result() *message.ToolResult
 	SetResult(res *message.ToolResult)
 	MessageID() string
 	SetMessageID(id string)
@@ -445,6 +446,11 @@ func (t *baseToolMessageItem) SetToolCall(tc message.ToolCall) {
 	t.Bump()
 }
 
+// Result returns the tool result associated with this message item.
+func (t *baseToolMessageItem) Result() *message.ToolResult {
+	return t.result
+}
+
 // SetResult sets the tool result associated with this message item.
 func (t *baseToolMessageItem) SetResult(res *message.ToolResult) {
 	t.result = res
@@ -814,12 +820,21 @@ func toolOutputImageContent(sty *styles.Styles, data, mediaType string) string {
 }
 
 func inlineImagePreviewDimensions(bodyWidth int, expanded bool) (cols, rows int) {
-	cols = max(12, min(48, bodyWidth-4))
-	rows = 8
+	avail := max(12, bodyWidth-2)
 	if expanded {
-		rows = 16
+		return min(60, avail), 26
 	}
-	return cols, rows
+	return min(40, avail), 12
+}
+
+// InlineImagePreviewSizes returns the collapsed and expanded (cols, rows)
+// bounding boxes used by inline image tool cards for a chat viewport width.
+func InlineImagePreviewSizes(sty *styles.Styles, chatWidth int) [2][2]int {
+	toolItemWidth := min(max(1, chatWidth-MessageLeftPaddingTotal), maxTextWidth)
+	bodyWidth := toolBodyWidth(sty, toolItemWidth)
+	cCols, cRows := inlineImagePreviewDimensions(bodyWidth, false)
+	eCols, eRows := inlineImagePreviewDimensions(bodyWidth, true)
+	return [2][2]int{{cCols, cRows}, {eCols, eRows}}
 }
 
 func renderInlineImagePanel(sty *styles.Styles, preview string, bodyWidth int, expanded bool) string {
@@ -840,7 +855,7 @@ func toolOutputImagePreviewContent(sty *styles.Styles, id, data, mediaType strin
 	}
 	cols, rows := inlineImagePreviewDimensions(bodyWidth, expanded)
 	previewID := "tool:" + id
-	if !fimage.HasTransmitted(previewID, cols, rows) {
+	if !fimage.HasPreviewSource(previewID) {
 		if raw, err := base64.StdEncoding.DecodeString(data); err == nil {
 			fimage.CachePreviewBytes(previewID, raw, cols, rows)
 		}

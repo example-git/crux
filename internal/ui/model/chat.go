@@ -965,6 +965,17 @@ func (m *Chat) ClearSearchMatch() {
 	m.searchMatch = chatSearchMatch{itemIdx: -1}
 }
 
+// ToolMessageItems returns all top-level tool message items currently in the chat.
+func (m *Chat) ToolMessageItems() []chat.ToolMessageItem {
+	var tools []chat.ToolMessageItem
+	for idx := range m.list.Len() {
+		if item, ok := m.list.ItemAt(idx).(chat.ToolMessageItem); ok {
+			tools = append(tools, item)
+		}
+	}
+	return tools
+}
+
 // IsSelectedShellItem returns true if the currently selected item is a
 // ShellItem (bang-mode result).
 func (m *Chat) IsSelectedShellItem() bool {

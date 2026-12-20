@@ -117,7 +117,7 @@ func NewFilePicker(com *common.Common, allowedTypes []string, maxSourceBytes int
 // SetImageCapabilities sets the image capabilities for the [FilePicker].
 func (f *FilePicker) SetImageCapabilities(caps *common.Capabilities) {
 	if caps != nil {
-		if caps.SupportsKittyGraphics() {
+		if caps.SupportsKittyUnicodePlaceholders() {
 			f.imgEnc = fimage.EncodingKitty
 		}
 		f.cellSizeW, f.cellSizeH = caps.CellSize()

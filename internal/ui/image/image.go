@@ -2,6 +2,7 @@ package image
 
 import (
 	"bytes"
+	"encoding/base64"
 	"fmt"
 	"hash/fnv"
 	"image"
@@ -20,7 +21,6 @@ import (
 	tea "github.com/example-git/crux/foundation/bubbletea"
 	"github.com/example-git/crux/internal/imageutil"
 	"github.com/example-git/crux/internal/ui/util"
-	paintbrush "github.com/jordanella/go-ansi-paintbrush"
 	_ "golang.org/x/image/webp"
 )
 
@@ -58,20 +58,46 @@ func (k imageKey) ID() string {
 	return fmt.Sprintf("%s-%dx%d", k.id, k.cols, k.rows)
 }
 
+// kittyImageID maps an imageKey to a 24-bit TrueColor-safe Kitty image ID
+// strictly in [0x010100..0xFFFFFF] (or > 0xFF) so bits 24..31 are always 0
+// (requiring only 2 diacritics: row and column), never colliding with 8-bit
+// indexed colors or capability query ID 31.
+func kittyImageID(key imageKey) int {
+	h := key.Hash() & 0xFFFFFF
+	if h <= 0xFF {
+		h |= 0x010100
+	}
+	return int(h)
+}
+
 // CellSize represents the size of a single terminal cell in pixels.
 type CellSize struct {
 	Width, Height int
 }
 
+func effectiveCellSize(cs CellSize) CellSize {
+	if cs.Width <= 0 || cs.Height <= 0 {
+		return CellSize{Width: 10, Height: 20}
+	}
+	return cs
+}
+
 type cachedImage struct {
 	img            image.Image
 	cols, rows     int
+	kittyCols      int
+	kittyRows      int
 	inlineRendered string
 }
 
-const maxInlinePreviewFileBytes = 10 << 20
+const (
+	maxInlinePreviewFileBytes = 10 << 20
+	maxCachedSourceDim        = 1600
+	maxKittyDiacriticCoord    = 297
+)
 
 var (
+	sourceImages     = map[string]image.Image{}
 	cachedImages     = map[imageKey]cachedImage{}
 	kittyTransmitted = map[imageKey]bool{}
 	failedImages     = map[string]struct{}{}
@@ -81,10 +107,82 @@ var (
 // ResetCache clears the image cache, freeing all cached decoded images.
 func ResetCache() {
 	cachedMutex.Lock()
+	clear(sourceImages)
 	clear(cachedImages)
 	clear(kittyTransmitted)
 	clear(failedImages)
 	cachedMutex.Unlock()
+}
+
+// HasPreviewSource reports whether the decoded source image for id is cached.
+func HasPreviewSource(id string) bool {
+	if id == "" {
+		return false
+	}
+	cachedMutex.RLock()
+	_, ok := sourceImages[id]
+	cachedMutex.RUnlock()
+	return ok
+}
+
+// HasKittyTransmitted reports whether the image for (id, cols, rows) has been
+// transmitted as a Kitty U=1 virtual placement.
+func HasKittyTransmitted(id string, cols, rows int) bool {
+	if id == "" || cols <= 0 || rows <= 0 {
+		return false
+	}
+	key := imageKey{id: id, cols: cols, rows: rows}
+	cachedMutex.RLock()
+	ok := kittyTransmitted[key]
+	cachedMutex.RUnlock()
+	return ok
+}
+
+func decodeAndCacheSource(id string, raw []byte) (image.Image, bool) {
+	if id == "" || len(raw) == 0 {
+		return nil, false
+	}
+	cachedMutex.RLock()
+	if src, ok := sourceImages[id]; ok {
+		cachedMutex.RUnlock()
+		return src, true
+	}
+	if _, failed := failedImages[id]; failed {
+		cachedMutex.RUnlock()
+		return nil, false
+	}
+	cachedMutex.RUnlock()
+
+	img, _, err := image.Decode(bytes.NewReader(raw))
+	if err != nil {
+		cachedMutex.Lock()
+		failedImages[id] = struct{}{}
+		cachedMutex.Unlock()
+		return nil, false
+	}
+	fittedSrc := imageutil.Fit(img, maxCachedSourceDim, maxCachedSourceDim)
+	cachedMutex.Lock()
+	sourceImages[id] = fittedSrc
+	cachedMutex.Unlock()
+	return fittedSrc, true
+}
+
+func cacheSourceImage(id string, img image.Image) image.Image {
+	if id == "" || img == nil {
+		return img
+	}
+	cachedMutex.RLock()
+	if src, ok := sourceImages[id]; ok {
+		cachedMutex.RUnlock()
+		return src
+	}
+	cachedMutex.RUnlock()
+
+	fittedSrc := imageutil.Fit(img, maxCachedSourceDim, maxCachedSourceDim)
+	cachedMutex.Lock()
+	sourceImages[id] = fittedSrc
+	cachedMutex.Unlock()
+	return fittedSrc
 }
 
 // CachePreviewBytes decodes raw image bytes once and stores a fitted copy under
@@ -99,20 +197,13 @@ func CachePreviewBytes(id string, raw []byte, cols, rows int) bool {
 		cachedMutex.RUnlock()
 		return true
 	}
-	if _, failed := failedImages[id]; failed {
-		cachedMutex.RUnlock()
-		return false
-	}
 	cachedMutex.RUnlock()
 
-	img, _, err := image.Decode(bytes.NewReader(raw))
-	if err != nil {
-		cachedMutex.Lock()
-		failedImages[id] = struct{}{}
-		cachedMutex.Unlock()
+	src, ok := decodeAndCacheSource(id, raw)
+	if !ok {
 		return false
 	}
-	fitImage(id, img, CellSize{Width: 8, Height: 16}, cols, rows)
+	fitImage(id, src, CellSize{Width: 10, Height: 20}, cols, rows)
 	return true
 }
 
@@ -127,22 +218,32 @@ func RenderInlinePreview(id string, cols, rows int) string {
 	cachedMutex.RLock()
 	cached, ok := cachedImages[key]
 	isKitty := kittyTransmitted[key]
-	cachedMutex.RUnlock()
-	if !ok {
-		return ""
+	src := cached.img
+	if src == nil {
+		src = sourceImages[id]
 	}
+	cachedMutex.RUnlock()
 	if isKitty {
 		return EncodingKitty.Render(id, cols, rows)
 	}
-	if cached.inlineRendered != "" {
+	if ok && cached.inlineRendered != "" {
 		return cached.inlineRendered
 	}
-	rendered := renderHalfBlocks(cached.img, cols, rows)
-	cachedMutex.Lock()
-	if cur, exists := cachedImages[key]; exists {
-		cur.inlineRendered = rendered
-		cachedImages[key] = cur
+	if src == nil {
+		return ""
 	}
+	rendered := renderHalfBlocks(src, cols, rows)
+	cachedMutex.Lock()
+	cur, exists := cachedImages[key]
+	if !exists {
+		cur = cachedImage{
+			img:  src,
+			cols: cols,
+			rows: rows,
+		}
+	}
+	cur.inlineRendered = rendered
+	cachedImages[key] = cur
 	cachedMutex.Unlock()
 	return rendered
 }
@@ -156,7 +257,7 @@ func renderHalfBlocks(img image.Image, cols, rows int) string {
 	if srcW <= 0 || srcH <= 0 {
 		return ""
 	}
-	// Preserve aspect ratio within (cols, rows*2) pixel grid.
+	// Preserve aspect ratio within (cols, rows*2) virtual pixel grid.
 	targetH := rows * 2
 	drawW := cols
 	drawH := (srcH * drawW) / max(1, srcW)
@@ -170,6 +271,8 @@ func renderHalfBlocks(img image.Image, cols, rows int) string {
 	if drawH%2 == 1 {
 		drawH++
 	}
+	scaled := imageutil.Resize(img, drawW, drawH)
+	sb := scaled.Bounds()
 	outRows := drawH / 2
 	var b strings.Builder
 	b.Grow(outRows * drawW * 28)
@@ -177,12 +280,12 @@ func renderHalfBlocks(img image.Image, cols, rows int) string {
 		if r > 0 {
 			b.WriteByte('\n')
 		}
-		pyTop := bounds.Min.Y + (r*2*srcH)/drawH
-		pyBot := bounds.Min.Y + min(srcH-1, ((r*2+1)*srcH)/drawH)
+		pyTop := sb.Min.Y + r*2
+		pyBot := sb.Min.Y + min(sb.Dy()-1, r*2+1)
 		for c := range drawW {
-			px := bounds.Min.X + (c*srcW)/drawW
-			tr, tg, tb, _ := img.At(px, pyTop).RGBA()
-			br, bg, bb, _ := img.At(px, pyBot).RGBA()
+			px := sb.Min.X + c
+			tr, tg, tb, _ := scaled.At(px, pyTop).RGBA()
+			br, bg, bb, _ := scaled.At(px, pyBot).RGBA()
 			fmt.Fprintf(&b, "\x1b[38;2;%d;%d;%d;48;2;%d;%d;%dm▀", tr>>8, tg>>8, tb>>8, br>>8, bg>>8, bb>>8)
 		}
 		b.WriteString("\x1b[0m")
@@ -208,25 +311,242 @@ func PreloadFilePreviewCmd(path string, sizes ...[2]int) tea.Cmd {
 		return nil
 	}
 	return func() tea.Msg {
-		info, err := os.Stat(path)
-		if err != nil || info.IsDir() || info.Size() <= 0 || info.Size() > maxInlinePreviewFileBytes {
-			return nil
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
+		src, ok := loadOrCachedFileSource(id, path)
+		if !ok {
 			return nil
 		}
 		cachedAny := false
 		for _, sz := range sizes {
-			if CachePreviewBytes(id, data, sz[0], sz[1]) {
-				cachedAny = true
+			if sz[0] <= 0 || sz[1] <= 0 {
+				continue
 			}
+			fitImage(id, src, CellSize{Width: 10, Height: 20}, sz[0], sz[1])
+			cachedAny = true
 		}
 		if !cachedAny {
 			return nil
 		}
 		return TransmittedMsg{ID: id}
 	}
+}
+
+func loadOrCachedFileSource(id, path string) (image.Image, bool) {
+	cachedMutex.RLock()
+	if src, ok := sourceImages[id]; ok {
+		cachedMutex.RUnlock()
+		return src, true
+	}
+	if _, failed := failedImages[id]; failed {
+		cachedMutex.RUnlock()
+		return nil, false
+	}
+	cachedMutex.RUnlock()
+
+	info, err := os.Stat(path)
+	if err != nil || info.IsDir() || info.Size() <= 0 || info.Size() > maxInlinePreviewFileBytes {
+		return nil, false
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, false
+	}
+	return decodeAndCacheSource(id, data)
+}
+
+func encodeKittyVirtualPlacement(buf *bytes.Buffer, id string, src image.Image, cs CellSize, cols, rows int, tmux bool) error {
+	if src == nil || cols <= 0 || rows <= 0 {
+		return nil
+	}
+	key := imageKey{id: id, cols: cols, rows: rows}
+	effCS := effectiveCellSize(cs)
+	fitted := imageutil.Fit(src, cols*effCS.Width, rows*effCS.Height)
+	bounds := fitted.Bounds()
+	imgWidth := bounds.Dx()
+	imgHeight := bounds.Dy()
+	kittyCols := max(1, min(cols, (imgWidth+effCS.Width/2)/effCS.Width))
+	kittyRows := max(1, min(rows, (imgHeight+effCS.Height/2)/effCS.Height))
+	kittyCols = min(kittyCols, maxKittyDiacriticCoord)
+	kittyRows = min(kittyRows, maxKittyDiacriticCoord)
+
+	if err := kitty.EncodeGraphics(buf, fitted, &kitty.Options{
+		ID:               kittyImageID(key),
+		Action:           kitty.TransmitAndPut,
+		Transmission:     kitty.Direct,
+		Format:           kitty.PNG,
+		Columns:          kittyCols,
+		Rows:             kittyRows,
+		VirtualPlacement: true,
+		Quite:            2,
+		Chunk:            true,
+		ChunkFormatter: func(chunk string) string {
+			if tmux {
+				return ansi.TmuxPassthrough(chunk)
+			}
+			return chunk
+		},
+	}); err != nil {
+		return err
+	}
+
+	cachedMutex.Lock()
+	cachedImages[key] = cachedImage{
+		img:       fitted,
+		cols:      cols,
+		rows:      rows,
+		kittyCols: kittyCols,
+		kittyRows: kittyRows,
+	}
+	kittyTransmitted[key] = true
+	cachedMutex.Unlock()
+	return nil
+}
+
+// TransmitPreviewBase64Cmd decodes a base64 image off-thread and caches or
+// transmits Kitty U=1 virtual placements for the requested bounding boxes.
+func TransmitPreviewBase64Cmd(enc Encoding, id, b64Data string, cs CellSize, tmux bool, sizes ...[2]int) tea.Cmd {
+	if id == "" || b64Data == "" || len(sizes) == 0 {
+		return nil
+	}
+	if allSizesReady(enc, id, sizes) {
+		return nil
+	}
+	if enc != EncodingKitty {
+		return func() tea.Msg {
+			src, ok := decodeOrCachedBase64Source(id, b64Data)
+			if !ok {
+				return nil
+			}
+			cachedAny := false
+			for _, sz := range sizes {
+				if sz[0] <= 0 || sz[1] <= 0 {
+					continue
+				}
+				fitImage(id, src, CellSize{Width: 10, Height: 20}, sz[0], sz[1])
+				cachedAny = true
+			}
+			if !cachedAny {
+				return nil
+			}
+			return TransmittedMsg{ID: id}
+		}
+	}
+
+	var notifyID string
+	return tea.Sequence(
+		func() tea.Msg {
+			src, ok := decodeOrCachedBase64Source(id, b64Data)
+			if !ok {
+				return nil
+			}
+			var buf bytes.Buffer
+			for _, sz := range sizes {
+				if sz[0] <= 0 || sz[1] <= 0 || HasKittyTransmitted(id, sz[0], sz[1]) {
+					continue
+				}
+				if err := encodeKittyVirtualPlacement(&buf, id, src, cs, sz[0], sz[1], tmux); err != nil {
+					slog.Error("Failed to encode image for kitty graphics", "err", err)
+					return nil
+				}
+			}
+			if buf.Len() == 0 {
+				return nil
+			}
+			notifyID = id
+			return tea.RawMsg{Msg: buf.String()}
+		},
+		func() tea.Msg {
+			if notifyID == "" {
+				return nil
+			}
+			return TransmittedMsg{ID: notifyID}
+		},
+	)
+}
+
+// TransmitPreviewFileCmd loads an image file off-thread and caches or
+// transmits Kitty U=1 virtual placements for the requested bounding boxes.
+func TransmitPreviewFileCmd(enc Encoding, path string, cs CellSize, tmux bool, sizes ...[2]int) tea.Cmd {
+	if strings.TrimSpace(path) == "" || len(sizes) == 0 {
+		return nil
+	}
+	if enc != EncodingKitty {
+		return PreloadFilePreviewCmd(path, sizes...)
+	}
+	id := "file:" + path
+	if allSizesReady(enc, id, sizes) {
+		return nil
+	}
+
+	var notifyID string
+	return tea.Sequence(
+		func() tea.Msg {
+			src, ok := loadOrCachedFileSource(id, path)
+			if !ok {
+				return nil
+			}
+			var buf bytes.Buffer
+			for _, sz := range sizes {
+				if sz[0] <= 0 || sz[1] <= 0 || HasKittyTransmitted(id, sz[0], sz[1]) {
+					continue
+				}
+				if err := encodeKittyVirtualPlacement(&buf, id, src, cs, sz[0], sz[1], tmux); err != nil {
+					slog.Error("Failed to encode file image for kitty graphics", "err", err)
+					return nil
+				}
+			}
+			if buf.Len() == 0 {
+				return nil
+			}
+			notifyID = id
+			return tea.RawMsg{Msg: buf.String()}
+		},
+		func() tea.Msg {
+			if notifyID == "" {
+				return nil
+			}
+			return TransmittedMsg{ID: notifyID}
+		},
+	)
+}
+
+func decodeOrCachedBase64Source(id, b64Data string) (image.Image, bool) {
+	cachedMutex.RLock()
+	if src, ok := sourceImages[id]; ok {
+		cachedMutex.RUnlock()
+		return src, true
+	}
+	if _, failed := failedImages[id]; failed {
+		cachedMutex.RUnlock()
+		return nil, false
+	}
+	cachedMutex.RUnlock()
+
+	raw, err := base64.StdEncoding.DecodeString(b64Data)
+	if err != nil {
+		cachedMutex.Lock()
+		failedImages[id] = struct{}{}
+		cachedMutex.Unlock()
+		return nil, false
+	}
+	return decodeAndCacheSource(id, raw)
+}
+
+func allSizesReady(enc Encoding, id string, sizes [][2]int) bool {
+	for _, sz := range sizes {
+		if sz[0] <= 0 || sz[1] <= 0 {
+			continue
+		}
+		if enc == EncodingKitty {
+			if !HasKittyTransmitted(id, sz[0], sz[1]) {
+				return false
+			}
+		} else {
+			if !HasTransmitted(id, sz[0], sz[1]) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // fitImage resizes the image to fit within the specified dimensions in
@@ -245,12 +565,9 @@ func fitImage(id string, img image.Image, cs CellSize, cols, rows int) image.Ima
 		return cached.img
 	}
 
-	if cs.Width == 0 || cs.Height == 0 {
-		return img
-	}
-
-	maxWidth := cols * cs.Width
-	maxHeight := rows * cs.Height
+	effCS := effectiveCellSize(cs)
+	maxWidth := cols * effCS.Width
+	maxHeight := rows * effCS.Height
 
 	img = imageutil.Fit(img, maxWidth, maxHeight)
 
@@ -287,63 +604,48 @@ func (e Encoding) Transmit(id string, img image.Image, cs CellSize, cols, rows i
 
 	cachedMutex.RLock()
 	_, ok := cachedImages[key]
+	isKitty := kittyTransmitted[key]
 	cachedMutex.RUnlock()
-	if ok {
+	if (e == EncodingKitty && isKitty) || (e != EncodingKitty && ok) {
 		return nil
 	}
 
-	cmd := func() tea.Msg {
-		if e != EncodingKitty {
+	if e != EncodingKitty {
+		return func() tea.Msg {
+			src := cacheSourceImage(id, img)
 			cachedMutex.Lock()
 			cachedImages[key] = cachedImage{
-				img:  img,
+				img:  src,
 				cols: cols,
 				rows: rows,
 			}
 			cachedMutex.Unlock()
 			return TransmittedMsg{ID: key.ID()}
 		}
-
-		var buf bytes.Buffer
-		img := fitImage(id, img, cs, cols, rows)
-		bounds := img.Bounds()
-		imgWidth := bounds.Dx()
-		imgHeight := bounds.Dy()
-		imgID := int(key.Hash())
-		if err := kitty.EncodeGraphics(&buf, img, &kitty.Options{
-			ID:               imgID,
-			Action:           kitty.TransmitAndPut,
-			Transmission:     kitty.Direct,
-			Format:           kitty.RGBA,
-			ImageWidth:       imgWidth,
-			ImageHeight:      imgHeight,
-			Columns:          cols,
-			Rows:             rows,
-			VirtualPlacement: true,
-			Quite:            1,
-			Chunk:            true,
-			ChunkFormatter: func(chunk string) string {
-				if tmux {
-					return ansi.TmuxPassthrough(chunk)
-				}
-				return chunk
-			},
-		}); err != nil {
-			slog.Error("Failed to encode image for kitty graphics", "err", err)
-			return util.InfoMsg{
-				Type: util.InfoTypeError,
-				Msg:  "failed to encode image",
-			}
-		}
-
-		cachedMutex.Lock()
-		kittyTransmitted[key] = true
-		cachedMutex.Unlock()
-
-		return tea.RawMsg{Msg: buf.String()}
 	}
 
-	return cmd
+	var transmittedID string
+	return tea.Sequence(
+		func() tea.Msg {
+			src := cacheSourceImage(id, img)
+			var buf bytes.Buffer
+			if err := encodeKittyVirtualPlacement(&buf, id, src, cs, cols, rows, tmux); err != nil {
+				slog.Error("Failed to encode image for kitty graphics", "err", err)
+				return util.InfoMsg{
+					Type: util.InfoTypeError,
+					Msg:  "failed to encode image",
+				}
+			}
+			transmittedID = key.ID()
+			return tea.RawMsg{Msg: buf.String()}
+		},
+		func() tea.Msg {
+			if transmittedID == "" {
+				return nil
+			}
+			return TransmittedMsg{ID: transmittedID}
+		},
+	)
 }
 
 // Render renders the given image within the specified dimensions using the
@@ -361,79 +663,40 @@ func (e Encoding) Render(id string, cols, rows int) string {
 
 	switch e {
 	case EncodingBlocks:
-		canvas := paintbrush.New()
-		canvas.SetImage(img)
-		canvas.SetWidth(cols)
-		canvas.SetHeight(rows)
-		canvas.Weights = map[rune]float64{
-			'': .95,
-			'': .95,
-			'▁': .9,
-			'▂': .9,
-			'▃': .9,
-			'▄': .9,
-			'▅': .9,
-			'▆': .85,
-			'█': .85,
-			'▊': .95,
-			'▋': .95,
-			'▌': .95,
-			'▍': .95,
-			'▎': .95,
-			'▏': .95,
-			'●': .95,
-			'◀': .95,
-			'▲': .95,
-			'▶': .95,
-			'▼': .9,
-			'○': .8,
-			'◉': .95,
-			'◧': .9,
-			'◨': .9,
-			'◩': .9,
-			'◪': .9,
-		}
-		canvas.Paint()
-		return strings.TrimSpace(canvas.GetResult())
+		return renderHalfBlocks(img, cols, rows)
 	case EncodingKitty:
-		// Build Kitty graphics unicode place holders
-		var fg color.Color
-		var extra int
-		var r, g, b int
-		hashedID := key.Hash()
-		id := int(hashedID)
-		extra, r, g, b = id>>24&0xff, id>>16&0xff, id>>8&0xff, id&0xff
-
-		if id <= 255 {
-			fg = ansi.IndexedColor(b)
-		} else {
-			fg = color.RGBA{
-				R: uint8(r), //nolint:gosec
-				G: uint8(g), //nolint:gosec
-				B: uint8(b), //nolint:gosec
-				A: 0xff,
-			}
+		drawCols, drawRows := cols, rows
+		if cached.kittyCols > 0 && cached.kittyRows > 0 {
+			drawCols = min(cols, cached.kittyCols)
+			drawRows = min(rows, cached.kittyRows)
+		}
+		drawCols = min(drawCols, maxKittyDiacriticCoord)
+		drawRows = min(drawRows, maxKittyDiacriticCoord)
+		if drawCols <= 0 || drawRows <= 0 {
+			return ""
 		}
 
+		imgID := kittyImageID(key)
+		fg := color.RGBA{
+			R: uint8((imgID >> 16) & 0xff), //nolint:gosec
+			G: uint8((imgID >> 8) & 0xff),  //nolint:gosec
+			B: uint8(imgID & 0xff),         //nolint:gosec
+			A: 0xff,
+		}
 		fgStyle := ansi.NewStyle().ForegroundColor(fg).String()
 
 		var buf bytes.Buffer
-		for y := range rows {
-			// As an optimization, we only write the fg color sequence id, and
-			// column-row data once on the first cell. The terminal will handle
-			// the rest.
+		for y := range drawRows {
 			buf.WriteString(fgStyle)
-			buf.WriteRune(kitty.Placeholder)
-			buf.WriteRune(kitty.Diacritic(y))
-			buf.WriteRune(kitty.Diacritic(0))
-			if extra > 0 {
-				buf.WriteRune(kitty.Diacritic(extra))
-			}
-			for x := 1; x < cols; x++ {
-				buf.WriteString(fgStyle)
+			rowDiacritic := kitty.Diacritic(y)
+			for x := range drawCols {
 				buf.WriteRune(kitty.Placeholder)
+				buf.WriteRune(rowDiacritic)
+				buf.WriteRune(kitty.Diacritic(x))
 			}
-			if y < rows-1 {
+			// Reset foreground color only so surrounding panel background is preserved.
+			buf.WriteString("\x1b[39m")
+			if y < drawRows-1 {
 				buf.WriteByte('\n')
 			}
 		}
