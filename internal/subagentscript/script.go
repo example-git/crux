@@ -67,13 +67,13 @@ func Run(ctx context.Context, service Caller, sessionID, parentSessionID, source
 		}
 	}
 	methods := map[string]any{}
-	for _, action := range []string{"list", "types", "output", "wait", "stop"} {
+	for _, action := range []string{"list", "types", "output", "wait", "stop", "cleanup_worktree"} {
 		methods[action] = func(call goja.FunctionCall) goja.Value {
 			arguments := 1
 			if action == "list" || action == "types" {
 				arguments = 0
 			}
-			if len(call.Arguments) != arguments && !(action == "wait" && len(call.Arguments) == 2) {
+			if len(call.Arguments) != arguments && (action != "wait" || len(call.Arguments) != 2) {
 				panic(vm.NewTypeError("invalid arguments for subagents." + action))
 			}
 			request := Request{Action: action}
@@ -94,6 +94,32 @@ func Run(ctx context.Context, service Caller, sessionID, parentSessionID, source
 			return invoke(request)
 		}
 	}
+	methods["wait_any"] = func(call goja.FunctionCall) goja.Value {
+		if len(call.Arguments) != 1 && len(call.Arguments) != 2 {
+			panic(vm.NewTypeError("invalid arguments for subagents.wait_any"))
+		}
+		rawIDs, ok := call.Argument(0).Export().([]any)
+		if !ok {
+			panic(vm.NewTypeError("wait_any requires an array of task IDs"))
+		}
+		ids := make([]string, 0, len(rawIDs))
+		for _, item := range rawIDs {
+			id, ok := item.(string)
+			if !ok {
+				panic(vm.NewTypeError("wait_any task IDs must be strings"))
+			}
+			ids = append(ids, id)
+		}
+		request := Request{Action: "wait_any", TaskIDs: ids}
+		if len(call.Arguments) == 2 && !goja.IsUndefined(call.Argument(1)) {
+			var options struct {
+				TimeoutMS *int64 `json:"timeout_ms,omitempty"`
+			}
+			decode(call.Argument(1), &options)
+			request.TimeoutMS = options.TimeoutMS
+		}
+		return invoke(request)
+	}
 	methods["start"] = func(call goja.FunctionCall) goja.Value {
 		if len(call.Arguments) != 1 {
 			panic(vm.NewTypeError("start requires one options object"))
@@ -101,9 +127,15 @@ func Run(ctx context.Context, service Caller, sessionID, parentSessionID, source
 		var options struct {
 			Prompt       string `json:"prompt"`
 			SubagentType string `json:"subagent_type,omitempty"`
+			Worktree     bool   `json:"worktree,omitempty"`
 		}
 		decode(call.Argument(0), &options)
-		return invoke(Request{Action: "start", Prompt: options.Prompt, SubagentType: options.SubagentType})
+		return invoke(Request{
+			Action:       "start",
+			Prompt:       options.Prompt,
+			SubagentType: options.SubagentType,
+			Worktree:     options.Worktree,
+		})
 	}
 	methods["continue"] = func(call goja.FunctionCall) goja.Value {
 		if len(call.Arguments) != 2 {
@@ -115,6 +147,17 @@ func Run(ctx context.Context, service Caller, sessionID, parentSessionID, source
 			panic(vm.NewTypeError("continue requires a task ID and prompt string"))
 		}
 		return invoke(Request{Action: "continue", TaskID: id, Prompt: prompt})
+	}
+	methods["steer"] = func(call goja.FunctionCall) goja.Value {
+		if len(call.Arguments) != 2 {
+			panic(vm.NewTypeError("steer requires a task ID and prompt"))
+		}
+		id, idOK := call.Argument(0).Export().(string)
+		prompt, promptOK := call.Argument(1).Export().(string)
+		if !idOK || !promptOK {
+			panic(vm.NewTypeError("steer requires a task ID and prompt string"))
+		}
+		return invoke(Request{Action: "steer", TaskID: id, Prompt: prompt})
 	}
 	api := vm.NewObject()
 	for name, method := range methods {

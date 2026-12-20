@@ -65,3 +65,42 @@ func TestSubagentCommandRejectsSessionOverride(t *testing.T) {
 	command.SetArgs([]string{"start", "--session", "other", "work"})
 	require.ErrorContains(t, command.ExecuteContext(t.Context()), "unknown flag: --session")
 }
+
+func TestSubagentNewCommands(t *testing.T) {
+	service := &subagentCommandService{}
+	bridge, err := subagentscript.NewBridge(service, "parent", "")
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, bridge.Close()) })
+	for _, entry := range bridge.Environment() {
+		key, value, _ := strings.Cut(entry, "=")
+		t.Setenv(key, value)
+	}
+	for _, args := range [][]string{
+		{"start", "--worktree", "isolated work"},
+		{"wait-any", "a11111111", "a22222222", "--timeout", "25ms"},
+		{"steer", "a11111111", "new direction"},
+		{"cleanup-worktree", "a11111111"},
+	} {
+		command := newSubagentCommand()
+		var output bytes.Buffer
+		command.SetOut(&output)
+		command.SetArgs(args)
+		require.NoError(t, command.ExecuteContext(t.Context()))
+		require.True(t, json.Valid(output.Bytes()))
+	}
+	service.mu.Lock()
+	defer service.mu.Unlock()
+	require.Len(t, service.requests, 4)
+	require.Equal(t, "start", service.requests[0].Action)
+	require.True(t, service.requests[0].Worktree)
+	require.Equal(t, "isolated work", service.requests[0].Prompt)
+	require.Equal(t, "wait_any", service.requests[1].Action)
+	require.Equal(t, []string{"a11111111", "a22222222"}, service.requests[1].TaskIDs)
+	require.NotNil(t, service.requests[1].TimeoutMS)
+	require.EqualValues(t, 25, *service.requests[1].TimeoutMS)
+	require.Equal(t, "steer", service.requests[2].Action)
+	require.Equal(t, "a11111111", service.requests[2].TaskID)
+	require.Equal(t, "new direction", service.requests[2].Prompt)
+	require.Equal(t, "cleanup_worktree", service.requests[3].Action)
+	require.Equal(t, "a11111111", service.requests[3].TaskID)
+}

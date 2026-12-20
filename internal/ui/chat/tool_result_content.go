@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"bytes"
 	"encoding/json"
 	"strings"
 
@@ -37,11 +38,15 @@ func looksLikeMarkdown(content string) bool {
 
 func renderToolResultTextContent(sty *styles.Styles, content string, width int, expanded bool) string {
 	bodyWidth := toolBodyWidth(sty, width)
-	var result json.RawMessage
-	if err := json.Unmarshal([]byte(content), &result); err == nil {
-		prettyResult, err := json.MarshalIndent(result, "", "  ")
-		if err == nil {
-			return toolOutputCodeContent(sty, "result.json", string(prettyResult), 0, width, expanded)
+	rawBytes := []byte(content)
+	if json.Valid(rawBytes) {
+		var pretty bytes.Buffer
+		if err := json.Indent(&pretty, rawBytes, "", "  "); err == nil {
+			prettyStr := pretty.String()
+			if !expanded && len(prettyStr) > 16*1024 {
+				prettyStr, _ = preSliceCollapsedLines(prettyStr, responseContextHeight+2)
+			}
+			return toolOutputCodeContent(sty, "result.json", prettyStr, 0, width, expanded)
 		}
 		return sty.Tool.Body.Render(toolOutputPlainContent(sty, content, bodyWidth, expanded))
 	}

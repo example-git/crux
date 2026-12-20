@@ -118,6 +118,41 @@ func discoverAgentDefinitions(workingDir string, cfg *config.Config) ([]agentDef
 	)
 }
 
+func agentDefinitionsSignature(workingDir string) string {
+	var builder strings.Builder
+	for _, dir := range []string{
+		filepath.Join(home.Dir(), ".ai-cli", "agents"),
+		filepath.Join(workingDir, ".ai-cli", "agents"),
+	} {
+		builder.WriteString(dir)
+		builder.WriteByte('\x00')
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			builder.WriteString("err:")
+			builder.WriteString(err.Error())
+			builder.WriteByte('\x00')
+			continue
+		}
+		slices.SortFunc(entries, func(a, b os.DirEntry) int {
+			return strings.Compare(a.Name(), b.Name())
+		})
+		for _, entry := range entries {
+			if entry.IsDir() || filepath.Ext(entry.Name()) != ".md" {
+				continue
+			}
+			builder.WriteString(entry.Name())
+			builder.WriteByte(':')
+			if info, infoErr := entry.Info(); infoErr == nil {
+				fmt.Fprintf(&builder, "%d:%d", info.Size(), info.ModTime().UnixNano())
+			} else {
+				builder.WriteString("err")
+			}
+			builder.WriteByte('\x00')
+		}
+	}
+	return builder.String()
+}
+
 func loadAgentDefinitionsFromDirs(userDir, projectDir string, cfg *config.Config) ([]agentDefinition, error) {
 	userDefinitions, err := loadAgentDefinitionsDir(userDir, agentDefinitionSourceUser, cfg)
 	if err != nil {

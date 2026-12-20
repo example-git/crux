@@ -29,6 +29,7 @@ import (
 	"github.com/example-git/crux/foundation/bubbles/key"
 	"github.com/example-git/crux/foundation/bubbles/spinner"
 	"github.com/example-git/crux/foundation/bubbles/textarea"
+	"github.com/example-git/crux/foundation/bubbles/textinput"
 	tea "github.com/example-git/crux/foundation/bubbletea"
 	uv "github.com/example-git/crux/foundation/ultraviolet"
 	"github.com/example-git/crux/foundation/ultraviolet/layout"
@@ -348,6 +349,7 @@ type UI struct {
 	foregroundWaitCount      int
 	foregroundWaitSessionID  string
 	taskRefreshInFlight      bool
+	taskRefreshLoopActive    bool
 	// commandCompletionActions maps command completion IDs to their
 	// dialog actions for the inline slash-command completions.
 	commandCompletionActions map[string]dialog.Action
@@ -403,13 +405,26 @@ type UI struct {
 	sidebarBrandLogoHeight  int
 	sidebarFilesHeaderLine  int
 	sidebarFilesCollapsed   bool
+	sidebarFileLineToIndex  map[int]int
+	sidebarSelectedFileIdx  int
 	sidebarCollapsed        map[string]bool
 	sidebarSectionHeaders   map[string]int
 	sidebarSession          sidebarSessionState
 
+	// In-transcript search state (uiFocusMain).
+	chatSearchActive  bool
+	chatSearchInput   textinput.Model
+	chatSearchQuery   string
+	chatSearchMatches []chatSearchMatch
+	chatSearchIdx     int
+
+	// Subagent transcript drill-in breadcrumb stack.
+	parentSessionStack []sessionBreadcrumb
+
 	// Notification state
 	notifyBackend       notification.Backend
 	notifyWindowFocused bool
+	terminalBlurred     bool
 	// custom commands & mcp commands
 	customCommands []commands.CustomCommand
 	mcpPrompts     []commands.MCPPrompt
@@ -991,8 +1006,11 @@ func (m *UI) Update(msg tea.Msg) (updatedModel tea.Model, updateCommand tea.Cmd)
 		m.updateNotificationBackend()
 	case tea.FocusMsg:
 		m.notifyWindowFocused = true
+		m.terminalBlurred = false
+		cmds = append(cmds, m.staleWorkspaceRefreshCmds()...)
 	case tea.BlurMsg:
 		m.notifyWindowFocused = false
+		m.terminalBlurred = true
 	case pubsub.Event[notify.Notification]:
 		if msg.Payload.SessionID != "" && (m.session == nil || msg.Payload.SessionID != m.session.ID) {
 			break
@@ -1000,8 +1018,16 @@ func (m *UI) Update(msg tea.Msg) (updatedModel tea.Model, updateCommand tea.Cmd)
 		if cmd := m.handleAgentNotification(msg.Payload); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
+		if cmd := m.ensureTaskStatusRefresh(); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
 	case busyStateMsg:
 		cmds = append(cmds, m.applyBusyState(msg)...)
+		if m.isAgentBusy() {
+			if cmd := m.ensureTaskStatusRefresh(); cmd != nil {
+				cmds = append(cmds, cmd)
+			}
+		}
 	case promptQueueMsg:
 		cmds = append(cmds, m.applyPromptQueue(msg)...)
 	case planModeToggledMsg:
@@ -1096,6 +1122,9 @@ func (m *UI) Update(msg tea.Msg) (updatedModel tea.Model, updateCommand tea.Cmd)
 		if cmd := m.dispatchPromptQueueRefresh(); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
+		if cmd := m.ensureTaskStatusRefresh(); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
 	case loadSessionMsg:
 		if msg.source == nil || msg.source != m.com.Workspace || msg.workspaceID != m.com.Workspace.AuthenticationWorkspaceID() || msg.generation != m.sessionLoadGeneration {
 			break
@@ -1130,6 +1159,9 @@ func (m *UI) Update(msg tea.Msg) (updatedModel tea.Model, updateCommand tea.Cmd)
 			cmds = append(cmds, cmd)
 		}
 		if cmd := m.dispatchPromptQueueRefresh(); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
+		if cmd := m.ensureTaskStatusRefresh(); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
 		cmds = append(cmds, m.startLSPs(msg.lspFilePaths()))
@@ -1535,6 +1567,12 @@ func (m *UI) Update(msg tea.Msg) (updatedModel tea.Model, updateCommand tea.Cmd)
 			m.updateSidebarScrollState()
 			return m, tea.Batch(cmds...)
 		}
+		if handled, cmd := m.handleSidebarFileRowClick(msg); handled {
+			if cmd != nil {
+				cmds = append(cmds, cmd)
+			}
+			return m, tea.Batch(cmds...)
+		}
 
 		if cmd := m.handleClickFocus(msg); cmd != nil {
 			cmds = append(cmds, cmd)
@@ -1706,6 +1744,18 @@ func (m *UI) Update(msg tea.Msg) (updatedModel tea.Model, updateCommand tea.Cmd)
 					cmds = append(cmds, cmd)
 				}
 			}
+		}
+	case fimage.TransmittedMsg:
+		if m.state == uiChat {
+			m.chat.InvalidateRenderCaches()
+		}
+	case branchSessionMsg:
+		if msg.err != nil {
+			cmds = append(cmds, util.ReportError(msg.err))
+		} else {
+			m.parentSessionStack = nil
+			m.clearChatSearch()
+			cmds = append(cmds, m.loadSession(msg.session.ID), util.ReportInfo("Branched session from selected turn"))
 		}
 	case anim.StepMsg:
 		if cmd := m.animationClock.Add(msg); cmd != nil {
@@ -2204,6 +2254,11 @@ func (m *UI) appendSessionMessage(msg message.Message) tea.Cmd {
 			}
 			if toolMsgItem, ok := toolItem.(chat.ToolMessageItem); ok {
 				toolMsgItem.SetResult(&tr)
+				if toolMsgItem.ToolCall().Name == agenttools.ImagegenToolName {
+					if cmd := m.preloadImagegenPreviews(tr.Content, tr.Metadata); cmd != nil {
+						cmds = append(cmds, cmd)
+					}
+				}
 				if m.chat.Follow() {
 					if cmd := m.chat.ScrollToBottomAndAnimate(); cmd != nil {
 						cmds = append(cmds, cmd)
@@ -2213,6 +2268,22 @@ func (m *UI) appendSessionMessage(msg message.Message) tea.Cmd {
 		}
 	}
 	return tea.Sequence(cmds...)
+}
+
+func (m *UI) preloadImagegenPreviews(content, metadata string) tea.Cmd {
+	paths := chat.ImagegenPreviewPaths(content, metadata)
+	if len(paths) == 0 {
+		return nil
+	}
+	bodyWidth := max(20, m.layout.main.Dx()-4)
+	cols := max(12, min(48, bodyWidth-4))
+	var cmds []tea.Cmd
+	for _, p := range paths {
+		if cmd := fimage.PreloadFilePreviewCmd(p, [2]int{cols, 8}, [2]int{cols, 16}); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
+	}
+	return tea.Batch(cmds...)
 }
 
 func (m *UI) handleClickFocus(msg tea.MouseClickMsg) (cmd tea.Cmd) {
@@ -3567,16 +3638,64 @@ func (m *UI) handleKeyPressMsg(msg tea.KeyPressMsg) tea.Cmd {
 				}
 			}
 		case uiFocusMain:
+			if m.chatSearchActive {
+				switch msg.String() {
+				case "esc":
+					m.clearChatSearch()
+				case "enter":
+					m.chatSearchActive = false
+					m.chatSearchInput.Blur()
+				default:
+					var cmd tea.Cmd
+					m.chatSearchInput, cmd = m.chatSearchInput.Update(msg)
+					if cmd != nil {
+						cmds = append(cmds, cmd)
+					}
+					if cmd := m.updateChatSearch(m.chatSearchInput.Value()); cmd != nil {
+						cmds = append(cmds, cmd)
+					}
+				}
+				break
+			}
 			switch {
+			case msg.String() == "/":
+				m.openChatSearch()
+			case msg.String() == "n" && len(m.chatSearchMatches) > 0:
+				if cmd := m.stepChatSearch(1); cmd != nil {
+					cmds = append(cmds, cmd)
+				}
+			case msg.String() == "N" && len(m.chatSearchMatches) > 0:
+				if cmd := m.stepChatSearch(-1); cmd != nil {
+					cmds = append(cmds, cmd)
+				}
+			case msg.String() == "esc" && m.chatSearchQuery != "":
+				m.clearChatSearch()
+			case (msg.String() == "esc" || msg.String() == "backspace") && len(m.parentSessionStack) > 0 && !m.chat.HasHighlight():
+				if cmd := m.popSubagentDrillIn(); cmd != nil {
+					cmds = append(cmds, cmd)
+				}
+			case msg.String() == "b":
+				if cmd := m.branchFromSelectedTurn(); cmd != nil {
+					cmds = append(cmds, cmd)
+				}
+			case msg.String() == "enter":
+				if agentItem := m.chat.SelectedAgentToolItem(); agentItem != nil {
+					if cmd := m.drillIntoSubagent(agentItem); cmd != nil {
+						cmds = append(cmds, cmd)
+					}
+				} else if ok, cmd := m.chat.HandleKeyMsg(msg); ok {
+					cmds = append(cmds, cmd)
+				}
 			case key.Matches(msg, m.keyMap.Tab):
 				m.focus = uiFocusEditor
 				m.sidebarScrollbarVisible = false
 				cmds = append(cmds, m.textarea.Focus())
 				m.chat.Blur()
 			case key.Matches(msg, m.keyMap.Chat.FocusSidebar):
-				if m.state == uiChat && !m.isCompact && m.hasSession() && m.sidebarScrollable {
+				if m.state == uiChat && !m.isCompact && m.hasSession() && (m.sidebarScrollable || (fileChangeCount(m.sessionFiles) > 0 && !m.sidebarFilesCollapsed)) {
 					m.focus = uiFocusSidebar
 					m.chat.Blur()
+					m.updateSidebarScrollState()
 				}
 			case key.Matches(msg, m.keyMap.Chat.NewSession):
 				if !m.hasSession() {
@@ -3662,31 +3781,56 @@ func (m *UI) handleKeyPressMsg(msg tea.KeyPressMsg) tea.Cmd {
 			if m.state != uiChat || m.isCompact || !m.hasSession() {
 				break
 			}
+			fileCount := fileChangeCount(m.sessionFiles)
 			switch {
+			case msg.String() == "enter" || msg.String() == " ":
+				if fileCount > 0 && !m.sidebarFilesCollapsed {
+					if cmd := m.openDiffDialog(m.sidebarSelectedFileIdx); cmd != nil {
+						cmds = append(cmds, cmd)
+					}
+				}
 			case key.Matches(msg, m.keyMap.Chat.Up):
-				m.sidebarOffset = max(0, m.sidebarOffset-4)
-				m.sidebarScrollbarSeq++
-			case key.Matches(msg, m.keyMap.Chat.Down):
-				maxOffset := m.sidebarMaxOffsetVal
-				if m.sidebarOffset < maxOffset {
-					m.sidebarOffset = min(m.sidebarOffset+4, maxOffset)
+				if fileCount > 0 && !m.sidebarFilesCollapsed {
+					m.sidebarSelectedFileIdx = max(0, m.sidebarSelectedFileIdx-1)
+					m.updateSidebarScrollState()
+				} else {
+					m.sidebarOffset = max(0, m.sidebarOffset-4)
 					m.sidebarScrollbarSeq++
 				}
+			case key.Matches(msg, m.keyMap.Chat.Down):
+				if fileCount > 0 && !m.sidebarFilesCollapsed {
+					m.sidebarSelectedFileIdx = min(fileCount-1, m.sidebarSelectedFileIdx+1)
+					m.updateSidebarScrollState()
+				} else {
+					maxOffset := m.sidebarMaxOffsetVal
+					if m.sidebarOffset < maxOffset {
+						m.sidebarOffset = min(m.sidebarOffset+4, maxOffset)
+						m.sidebarScrollbarSeq++
+					}
+				}
 			case key.Matches(msg, m.keyMap.Chat.Home):
+				m.sidebarSelectedFileIdx = 0
 				m.sidebarOffset = 0
 				m.sidebarScrollbarSeq++
+				m.updateSidebarScrollState()
 			case key.Matches(msg, m.keyMap.Chat.End):
+				if fileCount > 0 {
+					m.sidebarSelectedFileIdx = fileCount - 1
+				}
 				m.sidebarOffset = m.sidebarMaxOffsetVal
 				m.sidebarScrollbarSeq++
+				m.updateSidebarScrollState()
 			case key.Matches(msg, m.keyMap.Chat.FocusChat):
 				m.focus = uiFocusMain
 				m.sidebarScrollbarVisible = false
 				m.chat.Focus()
+				m.updateSidebarScrollState()
 			case key.Matches(msg, m.keyMap.Tab):
 				m.focus = uiFocusEditor
 				m.sidebarScrollbarVisible = false
 				cmds = append(cmds, m.textarea.Focus())
 				m.chat.Blur()
+				m.updateSidebarScrollState()
 			default:
 				handleGlobalKeys(msg)
 			}
@@ -3702,6 +3846,11 @@ func (m *UI) handleKeyPressMsg(msg tea.KeyPressMsg) tea.Cmd {
 
 // drawHeader draws the header section of the UI.
 func (m *UI) drawHeader(scr uv.Screen, area uv.Rectangle) {
+	parentTitle := ""
+	if len(m.parentSessionStack) > 0 {
+		parentTitle = m.parentSessionStack[len(m.parentSessionStack)-1].title
+	}
+	m.header.setParentBreadcrumb(parentTitle)
 	m.header.drawHeader(
 		scr,
 		area,
@@ -3786,7 +3935,20 @@ func (m *UI) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 			m.drawSidebar(scr, layout.sidebar)
 		}
 
-		m.chat.Draw(scr, layout.main)
+		chatArea := layout.main
+		if !m.isCompact && len(m.parentSessionStack) > 0 && chatArea.Dy() > 2 {
+			crumbArea := image.Rect(chatArea.Min.X, chatArea.Min.Y, chatArea.Max.X, chatArea.Min.Y+1)
+			m.drawSubagentBreadcrumbBar(scr, crumbArea)
+			chatArea.Min.Y++
+		}
+		if (m.chatSearchActive || m.chatSearchQuery != "") && chatArea.Dy() > 2 {
+			searchArea := image.Rect(chatArea.Min.X, chatArea.Max.Y-1, chatArea.Max.X, chatArea.Max.Y)
+			chatArea.Max.Y--
+			m.chat.Draw(scr, chatArea)
+			m.drawChatSearchBar(scr, searchArea)
+		} else {
+			m.chat.Draw(scr, chatArea)
+		}
 		if layout.pills.Dy() > 0 && m.pillsView != "" {
 			uv.NewStyledString(m.pillsView).Draw(scr, layout.pills)
 			if !m.taskPanelVisible() && m.pillsExpanded && m.hasSession() && hasIncompleteTodos(m.session.Todos) && m.effectiveFocusedSection() == pillSectionTodos && layout.pills.Dx() >= 4 {
@@ -3904,8 +4066,10 @@ func (m *UI) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 	return nil
 }
 
-// View renders the UI model's view.
-func (m *UI) View() tea.View {
+// ViewBuffer renders the UI model directly into an Ultraviolet ScreenBuffer so
+// Bubble Tea's cursed renderer can consume cells without string flattening and
+// re-parsing.
+func (m *UI) ViewBuffer() tea.View {
 	var v tea.View
 	v.AltScreen = true
 	if !m.isTransparent {
@@ -3923,22 +4087,31 @@ func (m *UI) View() tea.View {
 		v.MouseMode = tea.MouseModeAllMotion
 	}
 
-	content := strings.ReplaceAll(canvas.Render(), "\r\n", "\n") // normalize newlines
-	contentLines := strings.Split(content, "\n")
-	for i, line := range contentLines {
-		// Trim trailing spaces for concise rendering
-		contentLines[i] = strings.TrimRight(line, " ")
-	}
-
-	content = strings.Join(contentLines, "\n")
-
-	v.Content = content
+	v.Screen = &canvas
 	if m.progressBarEnabled && m.sendProgressBar && m.isAgentBusy() {
-		// HACK: use a random percentage to prevent ghostty from hiding it
-		// after a timeout.
-		v.ProgressBar = tea.NewProgressBar(tea.ProgressBarIndeterminate, rand.Intn(100))
+		// Step the keepalive value once every 2 seconds instead of every frame
+		// so Ghostty keeps the indeterminate progress bar alive while allowing
+		// viewEquals to skip unchanged intermediate frames.
+		v.ProgressBar = tea.NewProgressBar(tea.ProgressBarIndeterminate, int((time.Now().UnixNano()/int64(2*time.Second))%100))
 	}
 
+	return v
+}
+
+// View renders the UI model's view as a normalized string for callers and tests
+// that inspect View().Content directly.
+func (m *UI) View() tea.View {
+	v := m.ViewBuffer()
+	if v.Screen != nil {
+		content := strings.ReplaceAll(v.Screen.Render(), "\r\n", "\n") // normalize newlines
+		contentLines := strings.Split(content, "\n")
+		for i, line := range contentLines {
+			// Trim trailing spaces for concise rendering
+			contentLines[i] = strings.TrimRight(line, " ")
+		}
+		v.Content = strings.Join(contentLines, "\n")
+		v.Screen = nil
+	}
 	return v
 }
 
@@ -5451,6 +5624,43 @@ func (m *UI) openRewindDialog() tea.Cmd {
 	return nil
 }
 
+func (m *UI) changedSessionDiffFiles() []dialog.DiffFile {
+	var files []dialog.DiffFile
+	for _, f := range m.sessionFiles {
+		if !f.Created && f.Additions == 0 && f.Deletions == 0 {
+			continue
+		}
+		path := f.LatestVersion.Path
+		if path == "" {
+			path = f.FirstVersion.Path
+		}
+		files = append(files, dialog.DiffFile{
+			Path:      path,
+			Before:    f.FirstVersion.Content,
+			After:     f.LatestVersion.Content,
+			Created:   f.Created,
+			Additions: f.Additions,
+			Deletions: f.Deletions,
+		})
+	}
+	return files
+}
+
+func (m *UI) openDiffDialog(index int) tea.Cmd {
+	if !m.hasSession() {
+		return nil
+	}
+	files := m.changedSessionDiffFiles()
+	if len(files) == 0 {
+		return util.ReportInfo("No modified files in this session")
+	}
+	if m.dialog.ContainsDialog(dialog.DiffID) {
+		m.dialog.CloseDialog(dialog.DiffID)
+	}
+	m.dialog.OpenDialog(dialog.NewDiff(m.com, files, index))
+	return nil
+}
+
 func validateQueuedPromptAttachments(items []message.Attachment, maxImageSourceBytes int64) error {
 	if len(items) > queuedPromptMaxAttachments {
 		return fmt.Errorf("queued prompts support at most %d attachments", queuedPromptMaxAttachments)
@@ -5600,6 +5810,10 @@ func (m *UI) openDialog(id string) tea.Cmd {
 		}
 	case dialog.RewindID:
 		if cmd := m.openRewindDialog(); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
+	case dialog.DiffID:
+		if cmd := m.openDiffDialog(0); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
 	case dialog.NotificationsID:

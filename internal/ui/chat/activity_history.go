@@ -2,7 +2,9 @@ package chat
 
 import (
 	"fmt"
+	"strings"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/example-git/crux/internal/agent"
 	"github.com/example-git/crux/internal/agent/tools"
 	"github.com/example-git/crux/internal/ui/list"
@@ -15,8 +17,29 @@ const activityHistoryStubID = "activity-history-stub"
 
 type activityHistoryStubItem struct {
 	*list.Versioned
-	count int
-	sty   *styles.Styles
+	*focusableMessageItem
+	count    int
+	hidden   []MessageItem
+	expanded bool
+	sty      *styles.Styles
+}
+
+var (
+	_ Expandable          = (*activityHistoryStubItem)(nil)
+	_ list.Focusable      = (*activityHistoryStubItem)(nil)
+	_ list.MouseClickable = (*activityHistoryStubItem)(nil)
+)
+
+func newActivityHistoryStubItem(sty *styles.Styles, count int, hidden []MessageItem, expanded bool) *activityHistoryStubItem {
+	v := list.NewVersioned()
+	return &activityHistoryStubItem{
+		Versioned:            v,
+		focusableMessageItem: newFocusableMessageItem(v),
+		count:                count,
+		hidden:               hidden,
+		expanded:             expanded,
+		sty:                  sty,
+	}
 }
 
 func (a *activityHistoryStubItem) ID() string {
@@ -27,12 +50,42 @@ func (a *activityHistoryStubItem) Finished() bool {
 	return true
 }
 
-func (a *activityHistoryStubItem) RawRender(int) string {
-	return a.sty.Resource.AdditionalText.Render(fmt.Sprintf("… %d older agent/task activities hidden", a.count))
+func (a *activityHistoryStubItem) ToggleExpanded() bool {
+	if len(a.hidden) == 0 {
+		return false
+	}
+	a.expanded = !a.expanded
+	a.Bump()
+	return a.expanded
+}
+
+func (a *activityHistoryStubItem) HandleMouseClick(btn ansi.MouseButton, _, _ int) bool {
+	return btn == ansi.MouseLeft && len(a.hidden) > 0
+}
+
+func (a *activityHistoryStubItem) RawRender(width int) string {
+	if !a.expanded || len(a.hidden) == 0 {
+		suffix := ""
+		if len(a.hidden) > 0 {
+			suffix = " [click or space to expand]"
+		}
+		return a.sty.Resource.AdditionalText.Render(fmt.Sprintf("… %d older agent/task activities hidden%s", a.count, suffix))
+	}
+	parts := make([]string, 0, len(a.hidden)+1)
+	parts = append(parts, a.sty.Resource.AdditionalText.Render(fmt.Sprintf("▾ %d older agent/task activities [click or space to collapse]", a.count)))
+	childWidth := max(1, width-MessageLeftPaddingTotal)
+	for _, item := range a.hidden {
+		parts = append(parts, item.Render(childWidth))
+	}
+	return strings.Join(parts, "\n\n")
 }
 
 func (a *activityHistoryStubItem) Render(width int) string {
-	return a.sty.Messages.ToolCallBlurred.Render(a.RawRender(width))
+	style := a.sty.Messages.ToolCallBlurred
+	if a.focused {
+		style = a.sty.Messages.ToolCallFocused
+	}
+	return style.Render(a.RawRender(width))
 }
 
 func CompactActivityHistory(sty *styles.Styles, items []MessageItem, limit int) []MessageItem {
@@ -40,12 +93,16 @@ func CompactActivityHistory(sty *styles.Styles, items []MessageItem, limit int) 
 		limit = 0
 	}
 
-	hidden := 0
+	hiddenCount := 0
+	var priorHidden []MessageItem
+	priorExpanded := false
 	activityCount := 0
 	stubIndex := -1
 	for i, item := range items {
 		if stub, ok := item.(*activityHistoryStubItem); ok {
-			hidden += stub.count
+			hiddenCount += stub.count
+			priorHidden = append(priorHidden, stub.hidden...)
+			priorExpanded = priorExpanded || stub.expanded
 			if stubIndex < 0 {
 				stubIndex = i
 			}
@@ -57,24 +114,35 @@ func CompactActivityHistory(sty *styles.Styles, items []MessageItem, limit int) 
 	}
 
 	pruneCount := max(0, activityCount-limit)
-	if pruneCount == 0 && hidden == 0 {
+	if pruneCount == 0 && hiddenCount == 0 {
 		return items
 	}
 
-	result := make([]MessageItem, 0, len(items)-pruneCount)
+	pruned := make([]MessageItem, 0, len(priorHidden)+pruneCount)
+	pruned = append(pruned, priorHidden...)
 	remaining := pruneCount
+	for _, item := range items {
+		if remaining > 0 && IsAgentTaskActivity(item) && item.Finished() {
+			pruned = append(pruned, item)
+			remaining--
+		}
+	}
+
+	stub := newActivityHistoryStubItem(sty, hiddenCount+pruneCount, pruned, priorExpanded)
+	result := make([]MessageItem, 0, len(items)-pruneCount)
+	remaining = pruneCount
 	stubAdded := false
 	for i, item := range items {
 		if _, ok := item.(*activityHistoryStubItem); ok {
 			if !stubAdded && i == stubIndex {
-				result = append(result, &activityHistoryStubItem{Versioned: list.NewVersioned(), count: hidden + pruneCount, sty: sty})
+				result = append(result, stub)
 				stubAdded = true
 			}
 			continue
 		}
 		if remaining > 0 && IsAgentTaskActivity(item) && item.Finished() {
 			if !stubAdded && stubIndex < 0 {
-				result = append(result, &activityHistoryStubItem{Versioned: list.NewVersioned(), count: hidden + pruneCount, sty: sty})
+				result = append(result, stub)
 				stubAdded = true
 			}
 			remaining--

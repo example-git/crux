@@ -16,9 +16,11 @@ var errInstructionFileChanged = instructionhttp.ErrFileChanged
 
 type instructionDocument = instructionhttp.Document
 
-var readInstructionFile = instructionhttp.ReadFile
-var saveInstructionFile = instructionhttp.SaveFile
-var readRootedInstruction = instructionhttp.ReadRooted
+var (
+	readInstructionFile   = instructionhttp.ReadFile
+	saveInstructionFile   = instructionhttp.SaveFile
+	readRootedInstruction = instructionhttp.ReadRooted
+)
 
 func instructionFiles(native *backend.Backend) http.HandlerFunc {
 	handler := instructionhttp.Handler(func(_ context.Context, id string) ([]prompt.InstructionFile, error) {

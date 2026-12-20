@@ -29,7 +29,7 @@ import (
 // value exists. These should be bumped when the corresponding clients
 // meaningfully change.
 const (
-	staticGeminiVersion = "1.0.9"
+	staticGeminiVersion = "1.5.21"
 
 	// staticCopilotCLIVersion is the GitHub Copilot CLI release advertised
 	// when live detection fails.
@@ -69,7 +69,7 @@ var (
 )
 
 // Gemini returns the Antigravity CLI user agent, e.g.
-// "antigravity/cli/1.0.9 darwin/arm64".
+// "antigravity/cli/1.5.21 darwin/arm64".
 func Gemini() string {
 	return fmt.Sprintf("antigravity/cli/%s %s/%s", GeminiVersion(), runtime.GOOS, runtime.GOARCH)
 }

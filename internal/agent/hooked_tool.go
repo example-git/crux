@@ -13,12 +13,14 @@ import (
 	"github.com/tidwall/sjson"
 )
 
-// hookedTool wraps a fantasy.AgentTool to run PreToolUse hooks before
-// delegating to the inner tool.
+// hookedTool wraps a fantasy.AgentTool to run PreToolUse, PostToolUse, and
+// PostToolUseFailure hooks around the inner tool.
 type hookedTool struct {
-	inner        fantasy.AgentTool
-	runner       *hooks.Runner
-	detachedOnly bool
+	inner             fantasy.AgentTool
+	runner            *hooks.Runner
+	postRunner        *hooks.Runner
+	postFailureRunner *hooks.Runner
+	detachedOnly      bool
 }
 
 func newHookedTool(inner fantasy.AgentTool, runner *hooks.Runner) *hookedTool {
@@ -30,17 +32,24 @@ func newDetachedHookedTool(inner fantasy.AgentTool, runner *hooks.Runner) *hooke
 }
 
 // wrapToolsWithHooks returns a tool slice with each entry wrapped in a
-// hookedTool. Sub-agent wrappers activate only for detached execution.
+// hookedTool. Sub-agent wrappers enforce policy/deny hooks even in foreground
+// execution while restricting allow-based permission bypass to detached runs.
 func wrapToolsWithHooks(tools []fantasy.AgentTool, runner *hooks.Runner, isSubAgent bool) []fantasy.AgentTool {
-	if runner == nil {
+	return wrapToolsWithLifecycleHooks(tools, runner, nil, nil, isSubAgent)
+}
+
+func wrapToolsWithLifecycleHooks(tools []fantasy.AgentTool, preRunner, postRunner, postFailureRunner *hooks.Runner, isSubAgent bool) []fantasy.AgentTool {
+	if preRunner == nil && postRunner == nil && postFailureRunner == nil {
 		return tools
 	}
 	out := make([]fantasy.AgentTool, len(tools))
 	for i, tool := range tools {
-		if isSubAgent {
-			out[i] = newDetachedHookedTool(tool, runner)
-		} else {
-			out[i] = newHookedTool(tool, runner)
+		out[i] = &hookedTool{
+			inner:             tool,
+			runner:            preRunner,
+			postRunner:        postRunner,
+			postFailureRunner: postFailureRunner,
+			detachedOnly:      isSubAgent,
 		}
 	}
 	return out
@@ -59,53 +68,112 @@ func (h *hookedTool) SetProviderOptions(opts fantasy.ProviderOptions) {
 }
 
 func (h *hookedTool) Run(ctx context.Context, call fantasy.ToolCall) (fantasy.ToolResponse, error) {
-	if h.detachedOnly && !permission.IsDetachedAgent(ctx) {
-		return h.inner.Run(ctx, call)
-	}
 	sessionID := tools.GetSessionFromContext(ctx)
-	result, err := h.runner.Run(ctx, hooks.EventPreToolUse, sessionID, call.Name, call.Input)
-	if err != nil {
-		slog.Warn("Hook execution error, proceeding with tool call",
-			"tool", call.Name, "error", err)
-	}
-
-	if result.Decision == hooks.DecisionDeny || result.Halt {
-		reason := fmt.Sprintf("Tool call blocked by hook. Reason: %s", result.Reason)
-		if result.Halt {
-			reason = fmt.Sprintf("Turn halted by hook. Reason: %s", result.Reason)
+	var preResult hooks.AggregateResult
+	if h.runner != nil {
+		var err error
+		preResult, err = h.runner.Run(ctx, hooks.EventPreToolUse, sessionID, call.Name, call.Input)
+		if err != nil {
+			slog.Warn("Hook execution error, proceeding with tool call",
+				"tool", call.Name, "error", err)
 		}
-		resp := fantasy.NewTextErrorResponse(reason)
-		// Halt ends the whole turn; a plain deny only blocks this tool
-		// call so the model can see the error and try something else.
-		resp.StopTurn = result.Halt
-		resp.Metadata = hookMetadataJSON(result)
-		return resp, nil
-	}
 
-	if result.UpdatedInput != "" {
-		call.Input = result.UpdatedInput
-	}
+		if preResult.Decision == hooks.DecisionDeny || preResult.Halt {
+			reason := fmt.Sprintf("Tool call blocked by hook. Reason: %s", preResult.Reason)
+			if preResult.Halt {
+				reason = fmt.Sprintf("Turn halted by hook. Reason: %s", preResult.Reason)
+			}
+			resp := fantasy.NewTextErrorResponse(reason)
+			// Halt ends the whole turn; a plain deny only blocks this tool
+			// call so the model can see the error and try something else.
+			resp.StopTurn = preResult.Halt
+			resp.Metadata = hookMetadataJSON(preResult)
+			return resp, nil
+		}
 
-	// An explicit allow from a hook pre-approves the permission prompt for
-	// this tool call. Deny is already handled above; silence falls through
-	// to the normal permission flow.
-	if result.Decision == hooks.DecisionAllow {
-		ctx = permission.WithHookApproval(ctx, call.ID)
+		if preResult.UpdatedInput != "" {
+			call.Input = preResult.UpdatedInput
+		}
+
+		// An explicit allow from a hook pre-approves the permission prompt for
+		// top-level and detached runs. Foreground subagents still enforce deny
+		// and halt policies above without silently bypassing parent permission
+		// prompts via DecisionAllow.
+		if preResult.Decision == hooks.DecisionAllow && (!h.detachedOnly || permission.IsDetachedAgent(ctx)) {
+			ctx = permission.WithHookApproval(ctx, call.ID)
+		}
 	}
 
 	resp, err := h.inner.Run(ctx, call)
+
+	isFailure := err != nil || resp.IsError
+	var postRunner *hooks.Runner
+	postEvent := hooks.EventPostToolUse
+	if isFailure {
+		postRunner = h.postFailureRunner
+		postEvent = hooks.EventPostToolUseFailure
+	} else {
+		postRunner = h.postRunner
+	}
+
+	if postRunner != nil {
+		respContent := resp.Content
+		if err != nil && respContent == "" {
+			respContent = err.Error()
+		}
+		encodedResp, _ := json.Marshal(struct {
+			Content string `json:"content"`
+			IsError bool   `json:"is_error"`
+		}{
+			Content: respContent,
+			IsError: isFailure,
+		})
+		postResult, postErr := postRunner.RunWithOptions(ctx, postEvent, sessionID, hooks.RunOptions{
+			ToolName:         call.Name,
+			ToolInputJSON:    call.Input,
+			ToolResponseJSON: string(encodedResp),
+		})
+		if postErr != nil {
+			slog.Warn("Post-tool hook execution error",
+				"event", postEvent, "tool", call.Name, "error", postErr)
+		} else {
+			if postResult.Halt {
+				reason := fmt.Sprintf("Turn halted by hook. Reason: %s", postResult.Reason)
+				halted := fantasy.NewTextErrorResponse(reason)
+				halted.StopTurn = true
+				halted.Metadata = hookMetadataJSON(postResult)
+				return halted, nil
+			}
+			if err == nil {
+				if postResult.Decision == hooks.DecisionDeny && postResult.Reason != "" {
+					if resp.Content != "" {
+						resp.Content += "\n"
+					}
+					resp.Content += fmt.Sprintf("<post_tool_use_hook>\n%s\n</post_tool_use_hook>", postResult.Reason)
+				}
+				if postResult.Context != "" {
+					if resp.Content != "" {
+						resp.Content += "\n"
+					}
+					resp.Content += postResult.Context
+				}
+				resp.Metadata = mergeHookMetadata(resp.Metadata, postResult)
+			}
+		}
+	}
+
 	if err != nil {
 		return resp, err
 	}
 
-	if result.Context != "" {
+	if preResult.Context != "" {
 		if resp.Content != "" {
 			resp.Content += "\n"
 		}
-		resp.Content += result.Context
+		resp.Content += preResult.Context
 	}
 
-	resp.Metadata = mergeHookMetadata(resp.Metadata, result)
+	resp.Metadata = mergeHookMetadata(resp.Metadata, preResult)
 	return resp, nil
 }
 

@@ -94,7 +94,7 @@ func NewProjectCreateTool(service *projects.Service, workingDir string) fantasy.
 }
 
 func NewProjectStatusTool(service *projects.Service, workingDir string) fantasy.AgentTool {
-	return fantasy.NewAgentTool(
+	return fantasy.NewParallelAgentTool(
 		ProjectStatusToolName,
 		projectStatusDescription,
 		func(_ context.Context, _ struct{}, _ fantasy.ToolCall) (fantasy.ToolResponse, error) {

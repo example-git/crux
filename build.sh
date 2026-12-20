@@ -17,10 +17,15 @@ run_step() {
 }
 
 embedded_mitmproxy=0
+debug_build=0
 go_tag_args=()
 
 build_crux() {
-  CGO_ENABLED=0 GOEXPERIMENT=greenteagc go build -v ${go_tag_args[@]+"${go_tag_args[@]}"} -o crux .
+  if (( ! debug_build )); then
+    CGO_ENABLED=0 GOEXPERIMENT=greenteagc go build -v -ldflags="-s -w" ${go_tag_args[@]+"${go_tag_args[@]}"} -o crux .
+  else
+    CGO_ENABLED=0 GOEXPERIMENT=greenteagc go build -v ${go_tag_args[@]+"${go_tag_args[@]}"} -o crux .
+  fi
 }
 
 backup_crux() {
@@ -66,13 +71,14 @@ run_checks() {
 }
 
 usage() {
-  printf 'Usage: %s [MODE] [--embedded-mitmproxy]\n' "$0"
+  printf 'Usage: %s [MODE] [--embedded-mitmproxy] [--debug]\n' "$0"
   printf '  --build               Build ./crux without installing it\n'
   printf '  --install             Build and install Crux (default)\n'
   printf '  --test                Run the full race test suite\n'
   printf '  --check               Run the race build and log capitalization check\n'
   printf '  --all                 Run tests, checks, build, and install\n'
   printf '  --embedded-mitmproxy  Embed the in-process mitmproxy runtime\n'
+  printf '  --debug               Keep DWARF debug symbols in the built binary\n'
 }
 
 mode=
@@ -80,6 +86,9 @@ for argument in "$@"; do
   case "$argument" in
     --embedded-mitmproxy)
       embedded_mitmproxy=1
+      ;;
+    --debug)
+      debug_build=1
       ;;
     --build|--install|--test|--check|--all|--help|-h)
       if [[ -n $mode ]]; then

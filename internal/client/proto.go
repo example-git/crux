@@ -777,6 +777,17 @@ func (c *Client) ForkSessionWithOrigin(ctx context.Context, id, sessionID string
 	return c.forkSession(ctx, id, sessionID, url.Values{"record_origin": {"true"}})
 }
 
+func (c *Client) ForkSessionAt(ctx context.Context, id, sessionID, upToMessageID string, recordOrigin bool) (*proto.Session, error) {
+	query := url.Values{}
+	if recordOrigin {
+		query.Set("record_origin", "true")
+	}
+	if upToMessageID != "" {
+		query.Set("up_to_message_id", upToMessageID)
+	}
+	return c.forkSession(ctx, id, sessionID, query)
+}
+
 func (c *Client) forkSession(ctx context.Context, id, sessionID string, query url.Values) (*proto.Session, error) {
 	rsp, err := c.post(ctx, fmt.Sprintf("/workspaces/%s/sessions/%s/fork", id, sessionID), query, nil, nil)
 	if err != nil {

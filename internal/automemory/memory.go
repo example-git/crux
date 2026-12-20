@@ -13,6 +13,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 	"unicode/utf8"
 
 	"github.com/example-git/crux/internal/config"
@@ -223,31 +225,69 @@ func disabled() (bool, error) {
 	return disabled, nil
 }
 
+type projectRootCacheKey struct {
+	root      string
+	hasDotGit bool
+}
+
+type projectRootCacheEntry struct {
+	canonical string
+	expiresAt time.Time
+}
+
+const (
+	projectRootCacheTTL     = 10 * time.Second
+	projectRootCacheMaxSize = 128
+)
+
+var (
+	projectRootCacheMu sync.RWMutex
+	projectRootCache   = make(map[projectRootCacheKey]projectRootCacheEntry)
+)
+
 func canonicalProjectRoot(ctx context.Context, workingDir string) (string, error) {
 	root, err := filepath.Abs(workingDir)
 	if err != nil {
 		return "", fmt.Errorf("resolving project directory %q: %w", workingDir, err)
 	}
 	root = filepath.Clean(root)
+	_, dotGitErr := os.Lstat(filepath.Join(root, ".git"))
+	key := projectRootCacheKey{root: root, hasDotGit: dotGitErr == nil}
+	now := time.Now()
+	projectRootCacheMu.RLock()
+	if entry, ok := projectRootCache[key]; ok && now.Before(entry.expiresAt) {
+		projectRootCacheMu.RUnlock()
+		return entry.canonical, nil
+	}
+	projectRootCacheMu.RUnlock()
 
+	canonical := root
 	command := exec.CommandContext(ctx, "git", "rev-parse", "--path-format=absolute", "--git-common-dir")
 	command.Dir = root
-	output, commandErr := command.Output()
-	if commandErr != nil {
-		return root, nil
+	if output, commandErr := command.Output(); commandErr == nil {
+		commonDirectory := filepath.Clean(strings.TrimSpace(string(output)))
+		if commonDirectory != "" {
+			if !filepath.IsAbs(commonDirectory) {
+				commonDirectory = filepath.Join(root, commonDirectory)
+			}
+			if filepath.Base(commonDirectory) == ".git" {
+				canonical = filepath.Dir(commonDirectory)
+			}
+		}
 	}
 
-	commonDirectory := filepath.Clean(strings.TrimSpace(string(output)))
-	if commonDirectory == "" {
-		return root, nil
+	if ctx.Err() == nil {
+		projectRootCacheMu.Lock()
+		if len(projectRootCache) >= projectRootCacheMaxSize {
+			clear(projectRootCache)
+		}
+		projectRootCache[key] = projectRootCacheEntry{
+			canonical: canonical,
+			expiresAt: now.Add(projectRootCacheTTL),
+		}
+		projectRootCacheMu.Unlock()
 	}
-	if !filepath.IsAbs(commonDirectory) {
-		commonDirectory = filepath.Join(root, commonDirectory)
-	}
-	if filepath.Base(commonDirectory) == ".git" {
-		return filepath.Dir(commonDirectory), nil
-	}
-	return root, nil
+	return canonical, nil
 }
 
 func sanitizePath(path string) string {

@@ -49,7 +49,7 @@ func TestShellOutputReferencesResolveEncounteredNames(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, file, resolved)
 	var count int
-	require.NoError(t, conn.QueryRow(`SELECT count(*) FROM path_translation_names`).Scan(&count))
+	require.NoError(t, conn.QueryRowContext(t.Context(), `SELECT count(*) FROM path_translation_names`).Scan(&count))
 	require.Equal(t, 2, count)
 }
 

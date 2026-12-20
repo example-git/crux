@@ -158,6 +158,9 @@ tasks:
       - go run main.go schema provider-plugin > provider-plugin.schema.json
       - go run main.go schema provider-preset-plugin > provider-preset-plugin.schema.json
       - go run main.go schema image-provider-plugin > image-provider-plugin.schema.json
+      - cp provider-plugin.schema.json internal/providerplugin/manifest/embedded/provider-plugin.schema.json
+      - cp provider-preset-plugin.schema.json internal/providerplugin/manifest/embedded/provider-preset-plugin.schema.json
+      - cp image-provider-plugin.schema.json internal/providerplugin/manifest/embedded/image-provider-plugin.schema.json
       - go run main.go schema provider-branding > provider-branding.schema.json
       - go run main.go schema remote-runtime > remote-workspace-runtime.schema.json
     generates:
@@ -192,13 +195,12 @@ tasks:
   swag:
     desc: Generate OpenAPI spec from swag annotations
     cmds:
-      - go run github.com/swaggo/swag/cmd/swag@v1.16.6 init --generalInfo main.go --dir . --output internal/swagger --packageName swagger --parseDependency --parseInternal --parseDepth 5
+      - go run github.com/swaggo/swag/cmd/swag@v1.16.6 init --generalInfo main.go --dir . --output internal/swagger --packageName swagger --outputTypes json,yaml --parseDependency --parseInternal --parseDepth 5
     sources:
       - internal/server/*.go
       - internal/proto/*.go
       - main.go
     generates:
-      - internal/swagger/docs.go
       - internal/swagger/swagger.json
       - internal/swagger/swagger.yaml
 

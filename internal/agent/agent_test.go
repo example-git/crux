@@ -1693,3 +1693,83 @@ func TestProviderRetryLogFields(t *testing.T) {
 		}, fields)
 	})
 }
+
+func TestTurnLocalRetrievalPreservesSystemPromptAndHistoryPrefix(t *testing.T) {
+	for _, policy := range []fantasy.InstructionPolicy{
+		fantasy.InstructionPolicyAnthropic,
+		fantasy.InstructionPolicyCodex,
+	} {
+		t.Run(string(policy), func(t *testing.T) {
+			env := testEnv(t)
+			current, err := env.sessions.Create(t.Context(), "cache-stable")
+			require.NoError(t, err)
+
+			var captured []fantasy.Prompt
+			model := &capturePromptsModel{
+				onStream: func(prompt fantasy.Prompt) {
+					captured = append(captured, cloneFantasyMessages(prompt))
+				},
+			}
+			configured := Model{
+				Model:             model,
+				InstructionPolicy: policy,
+				CatalogModel:      catalog.Model{ContextWindow: 200000, DefaultMaxTokens: 10000},
+			}
+			small := configured
+			small.Model = &finishStreamModel{text: "title"}
+
+			a := NewSessionAgent(SessionAgentOptions{
+				LargeModel:   configured,
+				SmallModel:   small,
+				Sessions:     env.sessions,
+				Messages:     env.messages,
+				SystemPrompt: "Static system instructions",
+			})
+
+			_, err = a.Run(t.Context(), SessionAgentCall{
+				SessionID:            current.ID,
+				Prompt:               "First question",
+				CodebaseInstructions: "<retrieved-code-context>turn1 code</retrieved-code-context>",
+				MemoryInstructions:   "<relevant_memories>turn1 mem</relevant_memories>",
+			})
+			require.NoError(t, err)
+
+			_, err = a.Run(t.Context(), SessionAgentCall{
+				SessionID:            current.ID,
+				Prompt:               "Second question",
+				CodebaseInstructions: "<retrieved-code-context>turn2 code</retrieved-code-context>",
+				MemoryInstructions:   "<relevant_memories>turn2 mem</relevant_memories>",
+			})
+			require.NoError(t, err)
+
+			require.Len(t, captured, 2)
+			// System message must be byte-identical across turns (no per-turn retrieval churn).
+			require.Equal(t, captured[0][0], captured[1][0])
+			require.NotContains(t, promptRoleText(captured[0], fantasy.MessageRoleSystem), "turn1 code")
+			require.NotContains(t, promptRoleText(captured[1], fantasy.MessageRoleSystem), "turn2 code")
+			// Turn 1's user message prefix must stay identical when replayed on Turn 2.
+			// (Turn 1 may carry a transient empty-todo reminder ahead of its user message.)
+			require.Equal(t, captured[0][len(captured[0])-1], captured[1][1])
+			// Turn 2's user message carries Turn 2's retrieval context.
+			lastUser := captured[1][len(captured[1])-1]
+			require.Equal(t, fantasy.MessageRoleUser, lastUser.Role)
+			turn2UserText := promptRoleText(fantasy.Prompt{lastUser}, fantasy.MessageRoleUser)
+			require.Contains(t, turn2UserText, "turn2 code")
+			require.Contains(t, turn2UserText, "turn2 mem")
+			require.Contains(t, turn2UserText, "Second question")
+		})
+	}
+}
+
+type capturePromptsModel struct {
+	finishStreamModel
+	onStream func(fantasy.Prompt)
+}
+
+func (m *capturePromptsModel) Stream(ctx context.Context, call fantasy.Call) (fantasy.StreamResponse, error) {
+	if m.onStream != nil {
+		m.onStream(call.Prompt)
+	}
+	m.finishStreamModel.text = "answer"
+	return m.finishStreamModel.Stream(ctx, call)
+}

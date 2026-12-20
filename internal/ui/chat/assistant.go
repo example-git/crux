@@ -186,6 +186,7 @@ type AssistantMessageItem struct {
 	summaryExpanded   bool
 	thinkingViewMode  thinkingViewMode
 	thinkingBoxHeight int // Tracks the rendered thinking box height for click detection.
+	yankFenceIdx      int
 
 	// Incremental FNV-64a hash of the thinking text. Avoids
 	// re-hashing the entire accumulated text on every streaming
@@ -937,9 +938,67 @@ func (a *AssistantMessageItem) HandleMouseClick(btn ansi.MouseButton, x, y int) 
 
 // HandleKeyEvent implements KeyEventHandler.
 func (a *AssistantMessageItem) HandleKeyEvent(key tea.KeyMsg) (bool, tea.Cmd) {
-	if k := key.String(); k == "c" || k == "y" {
+	switch key.String() {
+	case "c", "Y":
 		text := a.message.Content().Text
 		return true, common.CopyToClipboard(text, "Message copied to clipboard")
+	case "y":
+		text := a.message.Content().Text
+		fences := extractMarkdownCodeFences(text)
+		if len(fences) == 0 {
+			return true, common.CopyToClipboard(text, "Message copied to clipboard")
+		}
+		idx := a.yankFenceIdx % len(fences)
+		a.yankFenceIdx++
+		label := "Copied code block to clipboard"
+		if len(fences) > 1 {
+			label = fmt.Sprintf("Copied code block %d/%d to clipboard", idx+1, len(fences))
+		}
+		return true, common.CopyToClipboard(fences[idx], label)
 	}
 	return false, nil
+}
+
+// extractMarkdownCodeFences returns the body of each fenced markdown code block
+// (``` or ~~~) in document order.
+func extractMarkdownCodeFences(md string) []string {
+	var blocks []string
+	var current []string
+	inFence := false
+	fenceChar := byte(0)
+	fenceLen := 0
+	for line := range strings.SplitSeq(md, "\n") {
+		trimmed := strings.TrimLeft(line, " \t")
+		if !inFence {
+			if len(trimmed) >= 3 && (trimmed[0] == '`' || trimmed[0] == '~') {
+				ch := trimmed[0]
+				n := 0
+				for n < len(trimmed) && trimmed[n] == ch {
+					n++
+				}
+				if n >= 3 {
+					inFence = true
+					fenceChar = ch
+					fenceLen = n
+					current = current[:0]
+					continue
+				}
+			}
+			continue
+		}
+		// Closing fence: same character, at least fenceLen occurrences, trailing spaces only.
+		if len(trimmed) >= fenceLen && trimmed[0] == fenceChar {
+			n := 0
+			for n < len(trimmed) && trimmed[n] == fenceChar {
+				n++
+			}
+			if n >= fenceLen && strings.TrimSpace(trimmed[n:]) == "" {
+				blocks = append(blocks, strings.Join(current, "\n"))
+				inFence = false
+				continue
+			}
+		}
+		current = append(current, line)
+	}
+	return blocks
 }

@@ -189,6 +189,7 @@ type Workspace interface {
 	// and the summary message is kept.
 	SessionRewind(ctx context.Context, sessionID, messageID string, summarize, restoreFiles bool) error
 	SessionRollback(ctx context.Context, sessionID, messageID string) (message.RollbackResult, error)
+	BranchSession(ctx context.Context, sessionID, upToMessageID string) (session.Session, error)
 	UpdateAgentModel(ctx context.Context, expected config.AgentModelState) error
 	CreateAgentDefinition(ctx context.Context, request proto.CreateAgentDefinitionRequest) (string, error)
 	InitCoderAgent(ctx context.Context) error

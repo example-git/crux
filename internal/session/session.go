@@ -146,6 +146,7 @@ type Service interface {
 	GetLast(ctx context.Context) (Session, error)
 	List(ctx context.Context) ([]Session, error)
 	ListArchived(ctx context.Context) ([]Session, error)
+	ListActiveGoals(ctx context.Context) ([]Session, error)
 	Subtree(ctx context.Context, id string) ([]Session, error)
 	Archive(ctx context.Context, id string) ([]Session, error)
 	Unarchive(ctx context.Context, id string) (Session, error)
@@ -661,6 +662,50 @@ func (s *service) ListArchived(ctx context.Context) ([]Session, error) {
 	return s.withGoals(ctx, s.fromDBItems(dbSessions))
 }
 
+func (s *service) ListActiveGoals(ctx context.Context) ([]Session, error) {
+	rows, err := db.ReaderFor(s.db).QueryContext(ctx, `
+SELECT s.id
+FROM sessions s
+INNER JOIN session_goals g ON g.session_id = s.id
+WHERE s.archived = 0
+  AND s.mode NOT IN ('plan', 'plan_revision', 'plan_execution')
+  AND g.status = ?
+  AND g.objective != ''`, string(GoalStatusActive))
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	sessions := make([]Session, 0, len(ids))
+	for _, id := range ids {
+		current, err := s.Get(ctx, id)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		sessions = append(sessions, current)
+	}
+	return sessions, nil
+}
+
 func (s *service) Subtree(ctx context.Context, id string) ([]Session, error) {
 	root, err := s.q.GetSessionByID(ctx, id)
 	if err != nil {
@@ -768,43 +813,174 @@ func (s *service) publishSessionUpdate(ctx context.Context, sessionID string) {
 }
 
 func (s *service) withGoal(ctx context.Context, current Session) (Session, error) {
-	current, err := s.withModels(ctx, current)
-	if err != nil {
-		return Session{}, err
-	}
-	current, err = s.withInstructions(ctx, current)
-	if err != nil {
-		return Session{}, err
-	}
-	row := s.db.QueryRowContext(ctx, `
-SELECT objective, status, generation, error, updated_at
-FROM session_goals
-WHERE session_id = ?`, current.ID)
-	var status string
-	err = row.Scan(
-		&current.Goal.Objective,
-		&status,
-		&current.Goal.Generation,
-		&current.Goal.Error,
-		&current.Goal.UpdatedAt,
+	current.Instructions.Mode = "inherit"
+	var (
+		modelsJSON          sql.NullString
+		modelRevision       sql.NullInt64
+		instructionMode     sql.NullString
+		instructionText     sql.NullString
+		instructionRevision sql.NullInt64
+		goalObjective       sql.NullString
+		goalStatus          sql.NullString
+		goalGeneration      sql.NullInt64
+		goalError           sql.NullString
+		goalUpdatedAt       sql.NullInt64
 	)
-	if errors.Is(err, sql.ErrNoRows) {
-		return current, nil
-	}
+	err := db.ReaderFor(s.db).QueryRowContext(ctx, `
+SELECT
+	m.models, m.revision,
+	i.mode, i.text, i.revision,
+	g.objective, g.status, g.generation, g.error, g.updated_at
+FROM (SELECT ? AS session_id) base
+LEFT JOIN session_model_selections m ON m.session_id = base.session_id
+LEFT JOIN session_instructions i ON i.session_id = base.session_id
+LEFT JOIN session_goals g ON g.session_id = base.session_id`, current.ID).Scan(
+		&modelsJSON,
+		&modelRevision,
+		&instructionMode,
+		&instructionText,
+		&instructionRevision,
+		&goalObjective,
+		&goalStatus,
+		&goalGeneration,
+		&goalError,
+		&goalUpdatedAt,
+	)
 	if err != nil {
 		return Session{}, err
 	}
-	current.Goal.Status = GoalStatus(status)
+	return applySessionMetadata(current, modelsJSON, modelRevision, instructionMode, instructionText, instructionRevision, goalObjective, goalStatus, goalGeneration, goalError, goalUpdatedAt)
+}
+
+func applySessionMetadata(
+	current Session,
+	modelsJSON sql.NullString,
+	modelRevision sql.NullInt64,
+	instructionMode sql.NullString,
+	instructionText sql.NullString,
+	instructionRevision sql.NullInt64,
+	goalObjective sql.NullString,
+	goalStatus sql.NullString,
+	goalGeneration sql.NullInt64,
+	goalError sql.NullString,
+	goalUpdatedAt sql.NullInt64,
+) (Session, error) {
+	if modelsJSON.Valid {
+		models, identity, err := sessionModelsJSON(json.RawMessage(modelsJSON.String))
+		if err != nil {
+			return Session{}, err
+		}
+		current.Models = json.RawMessage(models)
+		current.ModelRevision = modelRevision.Int64
+		applyModelIdentity(&current, identity)
+	}
+	if instructionMode.Valid {
+		current.Instructions = Instructions{
+			Mode:     instructionMode.String,
+			Text:     instructionText.String,
+			Revision: instructionRevision.Int64,
+		}
+	}
+	if goalStatus.Valid {
+		current.Goal = Goal{
+			Objective:  goalObjective.String,
+			Status:     GoalStatus(goalStatus.String),
+			Generation: goalGeneration.Int64,
+			Error:      goalError.String,
+			UpdatedAt:  goalUpdatedAt.Int64,
+		}
+	}
 	return current, nil
 }
 
 func (s *service) withGoals(ctx context.Context, sessions []Session) ([]Session, error) {
-	for index := range sessions {
-		current, err := s.withGoal(ctx, sessions[index])
+	if len(sessions) == 0 {
+		return sessions, nil
+	}
+	if len(sessions) == 1 {
+		current, err := s.withGoal(ctx, sessions[0])
 		if err != nil {
 			return nil, err
 		}
-		sessions[index] = current
+		sessions[0] = current
+		return sessions, nil
+	}
+	const batchSize = 200
+	reader := db.ReaderFor(s.db)
+	for start := 0; start < len(sessions); start += batchSize {
+		end := min(start+batchSize, len(sessions))
+		batch := sessions[start:end]
+		indexByID := make(map[string]int, len(batch))
+		placeholders := make([]string, len(batch))
+		args := make([]any, len(batch))
+		for i := range batch {
+			batch[i].Instructions.Mode = "inherit"
+			indexByID[batch[i].ID] = start + i
+			placeholders[i] = "?"
+			args[i] = batch[i].ID
+		}
+		query := fmt.Sprintf(`
+SELECT
+	s.id,
+	m.models, m.revision,
+	i.mode, i.text, i.revision,
+	g.objective, g.status, g.generation, g.error, g.updated_at
+FROM sessions s
+LEFT JOIN session_model_selections m ON m.session_id = s.id
+LEFT JOIN session_instructions i ON i.session_id = s.id
+LEFT JOIN session_goals g ON g.session_id = s.id
+WHERE s.id IN (%s)`, strings.Join(placeholders, ","))
+		rows, err := reader.QueryContext(ctx, query, args...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var (
+				sessionID           string
+				modelsJSON          sql.NullString
+				modelRevision       sql.NullInt64
+				instructionMode     sql.NullString
+				instructionText     sql.NullString
+				instructionRevision sql.NullInt64
+				goalObjective       sql.NullString
+				goalStatus          sql.NullString
+				goalGeneration      sql.NullInt64
+				goalError           sql.NullString
+				goalUpdatedAt       sql.NullInt64
+			)
+			if err := rows.Scan(
+				&sessionID,
+				&modelsJSON,
+				&modelRevision,
+				&instructionMode,
+				&instructionText,
+				&instructionRevision,
+				&goalObjective,
+				&goalStatus,
+				&goalGeneration,
+				&goalError,
+				&goalUpdatedAt,
+			); err != nil {
+				_ = rows.Close()
+				return nil, err
+			}
+			idx, ok := indexByID[sessionID]
+			if !ok {
+				continue
+			}
+			hydrated, err := applySessionMetadata(sessions[idx], modelsJSON, modelRevision, instructionMode, instructionText, instructionRevision, goalObjective, goalStatus, goalGeneration, goalError, goalUpdatedAt)
+			if err != nil {
+				_ = rows.Close()
+				return nil, err
+			}
+			sessions[idx] = hydrated
+		}
+		if err := rows.Close(); err != nil {
+			return nil, err
+		}
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
 	}
 	return sessions, nil
 }

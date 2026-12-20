@@ -22,9 +22,7 @@ import (
 	"github.com/example-git/crux/internal/connection"
 	"github.com/example-git/crux/internal/fsext"
 	cruxlog "github.com/example-git/crux/internal/log"
-	_ "github.com/example-git/crux/internal/swagger"
 	"github.com/example-git/crux/internal/terminalhttp"
-	httpswagger "github.com/swaggo/http-swagger/v2"
 )
 
 // maxUnixSocketPathLen is the maximum length of a Unix domain socket
@@ -412,7 +410,7 @@ func (s *Server) installHandler() {
 	route("POST /v1/workspaces/{id}/mcp/refresh-resources", c.handlePostWorkspaceMCPRefreshResources)
 	route("POST /v1/workspaces/{id}/mcp/docker/enable", c.handlePostWorkspaceMCPEnableDocker)
 	route("POST /v1/workspaces/{id}/mcp/docker/disable", c.handlePostWorkspaceMCPDisableDocker)
-	mux.Handle("/v1/docs/", httpswagger.WrapHandler)
+	mux.Handle("/v1/docs/", swaggerDocsHandler())
 	s.h = &http.Server{
 		ConnContext: func(ctx context.Context, conn net.Conn) context.Context {
 			return context.WithValue(ctx, authenticatedConnectionKey{}, conn)

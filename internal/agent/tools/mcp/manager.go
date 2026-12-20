@@ -46,6 +46,14 @@ type Manager struct {
 	allTools      *csync.Map[string, []*Tool]
 	allPrompts    *csync.Map[string, []*Prompt]
 	allResources  *csync.Map[string, []*Resource]
+	lastHealthy   *csync.Map[string, healthySession]
+}
+
+const mcpHealthyTTL = 15 * time.Second
+
+type healthySession struct {
+	session *ClientSession
+	at      time.Time
 }
 
 // For returns only the supplied store's MCP runtime. There is no global fallback.
@@ -64,6 +72,7 @@ func newManager() *Manager {
 		authURLs: csync.NewMap[string, *mcpoauth.Handler](), broker: pubsub.NewBroker[Event](),
 		renewMus: map[string]*sync.Mutex{}, gens: csync.NewMap[string, uint64](), suppressMus: csync.NewMap[string, *sync.Mutex](),
 		allTools: csync.NewMap[string, []*Tool](), allPrompts: csync.NewMap[string, []*Prompt](), allResources: csync.NewMap[string, []*Resource](),
+		lastHealthy: csync.NewMap[string, healthySession](),
 	}
 	r.newSession = r.createSession
 	return r

@@ -32,7 +32,7 @@ type DefinitionResponseMetadata struct {
 }
 
 func NewDefinitionTool(lspManager *lsp.Manager) fantasy.AgentTool {
-	return fantasy.NewAgentTool(
+	return fantasy.NewParallelAgentTool(
 		DefinitionToolName,
 		definitionDescription,
 		func(ctx context.Context, params DefinitionParams, call fantasy.ToolCall) (fantasy.ToolResponse, error) {

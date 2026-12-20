@@ -1,7 +1,9 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"os"
@@ -16,21 +18,27 @@ type Manager string
 
 const (
 	ManagerAuto    Manager = "auto"
+	ManagerLaunchd Manager = "launchd"
 	ManagerSystemd Manager = "systemd"
 	ManagerOpenRC  Manager = "openrc"
 	ManagerRunit   Manager = "runit"
 )
+
+const launchdServiceLabel = "com.crux.server"
 
 type Result struct {
 	Manager Manager
 	Path    string
 }
 
-var runManagerCommand = run
+var (
+	runManagerCommand = run
+	currentGOOS       = runtime.GOOS
+)
 
 func Install(ctx context.Context, manager Manager, executable, host string, workspaceRoots []string) (Result, error) {
-	if runtime.GOOS != "linux" {
-		return Result{}, errors.New("server daemon installation is only supported on Linux")
+	if currentGOOS != "linux" && currentGOOS != "darwin" {
+		return Result{}, errors.New("server daemon installation is only supported on Linux and macOS")
 	}
 	if _, err := loadServiceMetadata(); err == nil {
 		return Result{}, errors.New("Crux server service is already installed")
@@ -43,6 +51,8 @@ func Install(ctx context.Context, manager Manager, executable, host string, work
 	}
 	var result Result
 	switch resolvedManager {
+	case ManagerLaunchd:
+		result, err = installLaunchd(ctx, executable, host, workspaceRoots)
 	case ManagerSystemd:
 		result, err = installSystemd(ctx, executable, host, workspaceRoots)
 	case ManagerOpenRC:
@@ -63,10 +73,22 @@ func Install(ctx context.Context, manager Manager, executable, host string, work
 
 func detectManager(requested Manager) (Manager, error) {
 	if requested != ManagerAuto {
-		if !slicesContains([]Manager{ManagerSystemd, ManagerOpenRC, ManagerRunit}, requested) {
+		if !slicesContains([]Manager{ManagerLaunchd, ManagerSystemd, ManagerOpenRC, ManagerRunit}, requested) {
 			return "", fmt.Errorf("unsupported service manager: %s", requested)
 		}
+		if requested == ManagerLaunchd && currentGOOS != "darwin" {
+			return "", errors.New("launchd is only supported on macOS")
+		}
+		if requested != ManagerLaunchd && currentGOOS == "darwin" {
+			return "", fmt.Errorf("service manager %s is not supported on macOS", requested)
+		}
 		return requested, nil
+	}
+	if currentGOOS == "darwin" {
+		if commandExists("launchctl") {
+			return ManagerLaunchd, nil
+		}
+		return "", errors.New("launchctl not found; cannot install macOS launchd user agent")
 	}
 	if _, err := os.Stat("/run/systemd/system"); err == nil && commandExists("systemctl") {
 		return ManagerSystemd, nil
@@ -78,6 +100,60 @@ func detectManager(requested Manager) (Manager, error) {
 		return ManagerRunit, nil
 	}
 	return "", errors.New("no supported service manager found; expected systemd, OpenRC, or runit")
+}
+
+func launchdDomain() string {
+	return fmt.Sprintf("gui/%d", os.Getuid())
+}
+
+func launchdTarget() string {
+	return launchdDomain() + "/" + launchdServiceLabel
+}
+
+func xmlEscape(value string) string {
+	var buf bytes.Buffer
+	_ = xml.EscapeText(&buf, []byte(value))
+	return buf.String()
+}
+
+func installLaunchd(ctx context.Context, executable, host string, workspaceRoots []string) (Result, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return Result{}, fmt.Errorf("resolve home directory: %w", err)
+	}
+	servicePath := filepath.Join(home, "Library", "LaunchAgents", launchdServiceLabel+".plist")
+	logPath := serviceLogPath(host)
+	if err := os.MkdirAll(filepath.Dir(logPath), 0o700); err != nil {
+		return Result{}, fmt.Errorf("create server log directory: %w", err)
+	}
+	args := append([]string{executable}, serverArguments(host, workspaceRoots)...)
+	var b strings.Builder
+	b.WriteString("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
+	b.WriteString("<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n")
+	b.WriteString("<plist version=\"1.0\">\n<dict>\n")
+	b.WriteString("  <key>Label</key>\n  <string>" + xmlEscape(launchdServiceLabel) + "</string>\n")
+	b.WriteString("  <key>ProgramArguments</key>\n  <array>\n")
+	for _, arg := range args {
+		b.WriteString("    <string>" + xmlEscape(arg) + "</string>\n")
+	}
+	b.WriteString("  </array>\n")
+	b.WriteString("  <key>RunAtLoad</key>\n  <true/>\n")
+	b.WriteString("  <key>KeepAlive</key>\n  <dict>\n    <key>SuccessfulExit</key>\n    <false/>\n  </dict>\n")
+	b.WriteString("  <key>ThrottleInterval</key>\n  <integer>2</integer>\n")
+	b.WriteString("  <key>StandardOutPath</key>\n  <string>" + xmlEscape(logPath) + "</string>\n")
+	b.WriteString("  <key>StandardErrorPath</key>\n  <string>" + xmlEscape(logPath) + "</string>\n")
+	b.WriteString("</dict>\n</plist>\n")
+
+	if err := writeFile(servicePath, []byte(b.String()), 0o600); err != nil {
+		return Result{}, err
+	}
+	if err := runManagerCommand(ctx, "launchctl", "bootstrap", launchdDomain(), servicePath); err != nil {
+		return Result{}, err
+	}
+	if err := runManagerCommand(ctx, "launchctl", "kickstart", "-k", launchdTarget()); err != nil {
+		return Result{}, err
+	}
+	return Result{Manager: ManagerLaunchd, Path: servicePath}, nil
 }
 
 func installSystemd(ctx context.Context, executable, host string, workspaceRoots []string) (Result, error) {

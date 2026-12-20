@@ -22,18 +22,10 @@ var (
 	providerSchemaValidationMu sync.Mutex
 	presetSchemaValidationMu   sync.Mutex
 	compiledProviderSchema     = sync.OnceValues(func() (*validator.Schema, error) {
-		data, err := SchemaJSON()
-		if err != nil {
-			return nil, err
-		}
-		return compileLocalSchema(data)
+		return compileLocalSchema(embeddedProviderSchemaJSON)
 	})
 	compiledPresetSchema = sync.OnceValues(func() (*validator.Schema, error) {
-		data, err := PresetSchemaJSON()
-		if err != nil {
-			return nil, err
-		}
-		return compileLocalSchema(data)
+		return compileLocalSchema(embeddedPresetSchemaJSON)
 	})
 )
 

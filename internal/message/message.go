@@ -750,6 +750,18 @@ func (s *service) flushOne(ctx context.Context, id string, syncCaller bool) erro
 			s.Publish(pubsub.UpdatedEvent, snap)
 		}
 
+		// Finished messages no longer need an in-memory debounce baseline. Only
+		// remove the same clean state we flushed; a concurrent update or flush
+		// keeps the entry alive and will release it after its own final write.
+		if snap.IsFinished() {
+			s.mu.Lock()
+			current, ok := s.pending[id]
+			if ok && current == p && !current.dirty && !current.flushing && current.latest.IsFinished() {
+				delete(s.pending, id)
+			}
+			s.mu.Unlock()
+		}
+
 		if wasDirty && syncCaller {
 			continue
 		}

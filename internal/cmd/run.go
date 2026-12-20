@@ -376,15 +376,13 @@ func runNonInteractiveWithWorkspace(
 // It is split out so the state machine can be exercised in unit tests
 // without spinning up the full server/client harness.
 //
-// runID, when non-empty, is the authoritative correlator for the
-// terminal RunComplete event: the stream suppresses live message
-// events and only exits on a RunComplete whose RunID matches, so a
-// turn that finishes first on the same session (e.g. when our prompt
-// was queued behind a busy session) cannot contaminate stdout or
-// terminate us prematurely. When empty (older servers, tests that
-// don't supply one) the stream falls back to SessionID-only matching
-// and live message streaming, which is still correct for the
-// single-turn case.
+// runID, when non-empty, is the authoritative correlator for both live
+// message deltas and the terminal RunComplete event: the stream prints
+// live assistant messages whose RunID matches ours, ignores foreign or
+// untagged messages on the same session (e.g. when our prompt was queued
+// behind a busy session), and only exits on a RunComplete whose RunID
+// matches. When empty (tests that don't supply one) the stream falls
+// back to SessionID-only matching.
 type runStream struct {
 	sessionID string
 	runID     string
@@ -411,7 +409,7 @@ func (s *runStream) handle(ev any, stopSpinner func()) (done bool, err error) {
 		if msg.SessionID != s.sessionID || msg.Role != proto.Assistant || len(msg.Parts) == 0 {
 			return false, nil
 		}
-		if s.runID != "" {
+		if s.runID != "" && msg.RunID != s.runID {
 			return false, nil
 		}
 		stop()

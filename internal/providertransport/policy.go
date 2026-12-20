@@ -8,6 +8,7 @@ import (
 	"math/big"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -482,9 +483,14 @@ func deleteJSONPointer(document any, path string) error {
 	return nil
 }
 
+var pointerSegmentsCache sync.Map
+
 func pointerSegments(path string) ([]string, error) {
 	if path == "" {
 		return nil, nil
+	}
+	if cached, ok := pointerSegmentsCache.Load(path); ok {
+		return cached.([]string), nil
 	}
 	if !strings.HasPrefix(path, "/") {
 		return nil, fmt.Errorf("invalid JSON pointer %q", path)
@@ -493,6 +499,7 @@ func pointerSegments(path string) ([]string, error) {
 	for i := range raw {
 		raw[i] = strings.ReplaceAll(strings.ReplaceAll(raw[i], "~1", "/"), "~0", "~")
 	}
+	pointerSegmentsCache.Store(path, raw)
 	return raw, nil
 }
 

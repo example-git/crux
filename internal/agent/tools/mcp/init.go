@@ -675,6 +675,21 @@ func (runtime *Manager) teardown(name string) {
 	runtime.clearMCPData(name)
 }
 
+func (runtime *Manager) recordHealthy(name string, s *ClientSession) {
+	if s == nil {
+		return
+	}
+	runtime.lastHealthy.Set(name, healthySession{session: s, at: time.Now()})
+}
+
+func (runtime *Manager) isRecentlyHealthy(name string, s *ClientSession) bool {
+	if s == nil {
+		return false
+	}
+	entry, ok := runtime.lastHealthy.Get(name)
+	return ok && entry.session == s && time.Since(entry.at) < mcpHealthyTTL
+}
+
 func (runtime *Manager) getOrRenewClient(ctx context.Context, cfg *config.ConfigStore, name string) (*ClientSession, error) {
 	m := cfg.Config().MCP[name]
 	timeout := mcpTimeout(m)
@@ -698,10 +713,15 @@ func (runtime *Manager) getOrRenewClient(ctx context.Context, cfg *config.Config
 		return nil, fmt.Errorf("mcp '%s' not available", name)
 	}
 
+	if runtime.isRecentlyHealthy(name, sess) {
+		return sess, nil
+	}
+
 	// A concurrent goroutine may have already renewed the session while we
 	// waited for the lock. Reuse it if it is now healthy.
 	pingErr := pingSession(ctx, sess, timeout)
 	if pingErr == nil {
+		runtime.recordHealthy(name, sess)
 		return sess, nil
 	}
 
@@ -777,6 +797,7 @@ func (runtime *Manager) getOrRenewClient(ctx context.Context, cfg *config.Config
 	}
 
 	runtime.sessions.Set(name, newSess)
+	runtime.recordHealthy(name, newSess)
 	runtime.updateState(name, StateConnected, nil, newSess, counts, withConfig(m))
 	return newSess, nil
 }
@@ -849,7 +870,9 @@ func (runtime *Manager) updateState(name string, state State, err error, client 
 	case StateDisabled:
 		info.Config = config.MCPConfig{}
 		info.PendingConfig = nil
+		runtime.lastHealthy.Del(name)
 	case StateError:
+		runtime.lastHealthy.Del(name)
 		// A session that has errored is dead to us. Atomically remove it and
 		// close it so the child process and its stdio pipes are released — the
 		// bare map delete this used to do leaked both. Clearing the tool
@@ -1334,6 +1357,7 @@ func clearOAuthToken(cfg *config.ConfigStore, name string) {
 // resources, and auth handlers from workspace state so they are not
 // served to the agent.
 func (runtime *Manager) clearMCPData(name string) {
+	runtime.lastHealthy.Del(name)
 	runtime.allTools.Del(name)
 	runtime.allPrompts.Del(name)
 	runtime.allResources.Del(name)

@@ -10,6 +10,16 @@ function cssValue(name: string, fallback: string) {
   return value || fallback;
 }
 
+function terminalTheme(cursor: boolean) {
+  return { background: cssValue('--surface', '#151619'), foreground: cssValue('--text', '#e6e6e6'), ...(cursor ? { cursor: cssValue('--accent', '#7aa2ff') } : {}) };
+}
+
+function followTheme(terminal: { options: { theme?: object } }, cursor: boolean) {
+  const observer = new MutationObserver(() => { terminal.options.theme = terminalTheme(cursor); });
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class'] });
+  return () => observer.disconnect();
+}
+
 export function TerminalView(props: { client: CruxState; workspaceID: string; connection: string; target: TerminalTarget; active: boolean }) {
   let host!: HTMLDivElement;
   let handle: TerminalHandle | undefined;
@@ -27,14 +37,15 @@ export function TerminalView(props: { client: CruxState; workspaceID: string; co
         const terminal = new Terminal({
           cursorBlink: true, scrollback: 5000, fontSize: 13, allowProposedApi: false,
           fontFamily: cssValue('--mono', 'ui-monospace, SFMono-Regular, Menlo, monospace'),
-          theme: { background: cssValue('--surface', '#151619'), foreground: cssValue('--text', '#e6e6e6'), cursor: cssValue('--accent', '#7aa2ff') },
+          theme: terminalTheme(true),
         });
         const fit = new FitAddon();
         terminal.loadAddon(fit);
         terminal.open(host);
         if (host.offsetParent) fit.fit();
         handle = { fit: () => { if (host.offsetParent) fit.fit(); }, focus: () => terminal.focus() };
-        dispose = () => terminal.dispose();
+        const unfollow = followTheme(terminal, true);
+        dispose = () => { unfollow(); terminal.dispose(); };
         setStatus('connecting');
         const url = new URL(terminalURL(location.origin, props.workspaceID, props.target, terminal.cols, terminal.rows));
         url.pathname = props.client.api.endpoint(url.pathname, props.connection);
@@ -90,7 +101,7 @@ export function TaskLogTerminal(props: { ready: (handle: TaskTerminalHandle | un
         const terminal = new Terminal({
           disableStdin: true, cursorBlink: false, scrollback: 100000, fontSize: 13, convertEol: true,
           fontFamily: cssValue('--mono', 'ui-monospace, SFMono-Regular, Menlo, monospace'),
-          theme: { background: cssValue('--surface', '#151619'), foreground: cssValue('--text', '#e6e6e6') },
+          theme: terminalTheme(false),
         });
         const fit = new FitAddon();
         terminal.loadAddon(fit);
@@ -99,7 +110,8 @@ export function TaskLogTerminal(props: { ready: (handle: TaskTerminalHandle | un
         resize();
         observer = new ResizeObserver(resize);
         observer.observe(host);
-        dispose = () => terminal.dispose();
+        const unfollow = followTheme(terminal, false);
+        dispose = () => { unfollow(); terminal.dispose(); };
         props.ready({ write: (data, reset) => {
           const buffer = terminal.buffer.active;
           const following = buffer.viewportY >= buffer.baseY;

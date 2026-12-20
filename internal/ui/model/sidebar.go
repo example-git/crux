@@ -138,6 +138,27 @@ func (m *UI) handleSidebarFilesClick(msg tea.MouseClickMsg) bool {
 	return true
 }
 
+func (m *UI) handleSidebarFileRowClick(msg tea.MouseClickMsg) (bool, tea.Cmd) {
+	if m.state != uiChat || m.isCompact || msg.Button != uv.MouseLeft || m.sidebarContent == "" || len(m.sidebarFileLineToIndex) == 0 {
+		return false, nil
+	}
+	if !image.Pt(msg.X, msg.Y).In(m.layout.sidebar.Inset(1)) {
+		return false, nil
+	}
+	logoHeight := 0
+	if m.sidebarDrawLogo != "" {
+		logoHeight = lipgloss.Height(m.sidebarDrawLogo)
+	}
+	contentTop := m.layout.sidebar.Min.Y + 1 + logoHeight
+	contentLine := msg.Y - contentTop + m.sidebarOffset
+	idx, ok := m.sidebarFileLineToIndex[contentLine]
+	if !ok {
+		return false, nil
+	}
+	m.sidebarSelectedFileIdx = idx
+	return true, m.openDiffDialog(idx)
+}
+
 func (m *UI) handleSidebarSectionClick(msg tea.MouseClickMsg) bool {
 	if m.state != uiChat || m.isCompact || msg.Button != uv.MouseLeft || m.sidebarContent == "" {
 		return false
@@ -314,6 +335,7 @@ func (m *UI) updateSidebarScrollState() {
 	}
 	m.sidebarSectionHeaders = make(map[string]int)
 	m.sidebarFilesHeaderLine = -1
+	m.sidebarFileLineToIndex = make(map[int]int)
 	directoryLine, idLine := -1, -1
 	var lines []string
 	for _, section := range sections {
@@ -348,9 +370,23 @@ func (m *UI) updateSidebarScrollState() {
 				idLine = len(lines) + section.idLine
 			}
 		}
-		for _, line := range visible {
+		fileIdx := 0
+		for rowIdx, line := range visible {
+			lineNum := len(lines)
 			lines = append(lines, ansi.Truncate(line, contentWidth, "…"))
+			if section.id == "files" && !m.sidebarFilesCollapsed && rowIdx > 0 {
+				plain := strings.TrimSpace(ansi.Strip(line))
+				if plain != "" && !strings.HasPrefix(plain, "…") && plain != "None" {
+					m.sidebarFileLineToIndex[lineNum] = fileIdx
+					fileIdx++
+				}
+			}
 		}
+	}
+	if fileCount := fileChangeCount(m.sessionFiles); fileCount > 0 {
+		m.sidebarSelectedFileIdx = max(0, min(m.sidebarSelectedFileIdx, fileCount-1))
+	} else {
+		m.sidebarSelectedFileIdx = 0
 	}
 	m.sidebarContent = strings.Join(lines, "\n")
 	m.sidebarTotalLines = len(lines)
@@ -373,7 +409,7 @@ func (m *UI) updateSidebarScrollState() {
 	}
 	overflow := ansi.StringWidth(sidebarSingleLine(m.com.Workspace.WorkingDir())) > max(0, contentWidth-2)
 	m.sidebarSession.setGeometry(sessionID, idRect, directoryRect, overflow)
-	if m.focus == uiFocusSidebar {
+	if m.focus == uiFocusSidebar && !m.sidebarScrollable && (fileChangeCount(m.sessionFiles) == 0 || m.sidebarFilesCollapsed) {
 		m.focus = uiFocusMain
 		m.chat.Focus()
 	}

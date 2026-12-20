@@ -45,7 +45,7 @@ func TestWorkspaceCustomCommands(t *testing.T) {
 	read := func(id string) *httptest.ResponseRecorder {
 		t.Helper()
 		response := httptest.NewRecorder()
-		mux.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/ui/workspaces/"+id+"/commands", nil))
+		mux.ServeHTTP(response, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/ui/workspaces/"+id+"/commands", nil))
 		return response
 	}
 	if response := read("missing"); response.Code != http.StatusNotFound {
@@ -58,9 +58,9 @@ func TestWorkspaceCustomCommands(t *testing.T) {
 	projectContent := "# Review\n\nCompare $TARGET with $BASE, then revisit $TARGET. Keep $lower literal.\n"
 	files := map[string]string{
 		filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "crux", "commands", "global.md"): "Global command\n",
-		filepath.Join(os.Getenv("HOME"), ".crux", "commands", "home.md"):          "Home command\n",
-		filepath.Join(directory, "commands", "review", "changes.md"):             projectContent,
-		filepath.Join(directory, "commands", "ignored.txt"):                      "Not a command\n",
+		filepath.Join(os.Getenv("HOME"), ".crux", "commands", "home.md"):             "Home command\n",
+		filepath.Join(directory, "commands", "review", "changes.md"):                 projectContent,
+		filepath.Join(directory, "commands", "ignored.txt"):                          "Not a command\n",
 	}
 	for path, content := range files {
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {

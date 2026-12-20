@@ -96,7 +96,7 @@ func NewViewTool(
 	workingDir string,
 	skillsPaths ...string,
 ) fantasy.AgentTool {
-	return fantasy.NewAgentTool(
+	return fantasy.NewParallelAgentTool(
 		ViewToolName,
 		viewDescription(),
 		func(ctx context.Context, params ViewParams, call fantasy.ToolCall) (fantasy.ToolResponse, error) {
@@ -249,6 +249,9 @@ func NewViewTool(
 			}
 			output += "\n</file>\n"
 			filetracker.RecordRead(ctx, sessionID, filePath)
+			if !isSkillFile {
+				warmLSPAsync(lspManager, filePath)
+			}
 
 			meta := ViewResponseMetadata{
 				FilePath: filePath,

@@ -127,9 +127,12 @@ func NewEditTool(
 				return response, nil
 			}
 
-			queueLSPChange(lspManager, params.FilePath)
+			diagText := notifyAndCollectFastFileErrors(ctx, lspManager, params.FilePath)
 
 			text := fmt.Sprintf("<result>\n%s\n</result>\n", response.Content)
+			if diagText != "" {
+				text += diagText
+			}
 			response.Content = text
 			return response, nil
 		},
@@ -181,9 +184,10 @@ func createNewFile(edit editContext, filePath, content string, call fantasy.Tool
 	}
 	if !p {
 		resp := NewPermissionDeniedResponse()
+		metaOld, metaNew := slimEditMetadataContent("", content)
 		resp = fantasy.WithResponseMetadata(resp, EditResponseMetadata{
-			OldContent: "",
-			NewContent: content,
+			OldContent: metaOld,
+			NewContent: metaNew,
 			Additions:  additions,
 			Removals:   removals,
 		})
@@ -214,11 +218,12 @@ func createNewFile(edit editContext, filePath, content string, call fantasy.Tool
 
 	edit.filetracker.RecordRead(edit.ctx, sessionID, filePath)
 
+	metaOld, metaNew := slimEditMetadataContent("", content)
 	return fantasy.WithResponseMetadata(
 		fantasy.NewTextResponse("File created: "+filePath),
 		EditResponseMetadata{
-			OldContent: "",
-			NewContent: content,
+			OldContent: metaOld,
+			NewContent: metaNew,
 			Additions:  additions,
 			Removals:   removals,
 		},
@@ -330,7 +335,10 @@ func loadExistingFile(edit editContext, filePath, sessionError string) (sessionI
 		return "", "", false, fantasy.NewTextErrorResponse("you must read the file before editing it. Use the View tool first"), nil
 	}
 
-	modTime := fileInfo.ModTime().Truncate(time.Second)
+	modTime := fileInfo.ModTime()
+	if lastRead.Nanosecond() == 0 {
+		modTime = modTime.Truncate(time.Second)
+	}
 	if modTime.After(lastRead) {
 		return "", "", false, fantasy.NewTextErrorResponse(
 			fmt.Sprintf(
@@ -396,9 +404,10 @@ func deleteContent(edit editContext, filePath, oldString string, replaceAll bool
 	}
 	if !p {
 		resp := NewPermissionDeniedResponse()
+		metaOld, metaNew := slimEditMetadataContent(oldContent, newContent)
 		resp = fantasy.WithResponseMetadata(resp, EditResponseMetadata{
-			OldContent: oldContent,
-			NewContent: newContent,
+			OldContent: metaOld,
+			NewContent: metaNew,
 			Additions:  additions,
 			Removals:   removals,
 		})
@@ -414,11 +423,12 @@ func deleteContent(edit editContext, filePath, oldString string, replaceAll bool
 		return fantasy.ToolResponse{}, err
 	}
 
+	metaOld, metaNew := slimEditMetadataContent(oldContent, writeContent)
 	return fantasy.WithResponseMetadata(
 		fantasy.NewTextResponse(withWhitespaceNote("Content deleted from file: "+filePath, whitespaceCorrected)),
 		EditResponseMetadata{
-			OldContent: oldContent,
-			NewContent: writeContent,
+			OldContent: metaOld,
+			NewContent: metaNew,
 			Additions:  additions,
 			Removals:   removals,
 		},
@@ -475,9 +485,10 @@ func replaceContent(edit editContext, filePath, oldString, newString string, rep
 	}
 	if !p {
 		resp := NewPermissionDeniedResponse()
+		metaOld, metaNew := slimEditMetadataContent(oldContent, result)
 		resp = fantasy.WithResponseMetadata(resp, EditResponseMetadata{
-			OldContent: oldContent,
-			NewContent: result,
+			OldContent: metaOld,
+			NewContent: metaNew,
 			Additions:  additions,
 			Removals:   removals,
 		})
@@ -493,13 +504,44 @@ func replaceContent(edit editContext, filePath, oldString, newString string, rep
 		return fantasy.ToolResponse{}, err
 	}
 
+	metaOld, metaNew := slimEditMetadataContent(oldContent, writeContent)
 	return fantasy.WithResponseMetadata(
 		fantasy.NewTextResponse(withWhitespaceNote("Content replaced in file: "+filePath, whitespaceCorrected)),
 		EditResponseMetadata{
-			OldContent: oldContent,
-			NewContent: writeContent,
+			OldContent: metaOld,
+			NewContent: metaNew,
 			Additions:  additions,
 			Removals:   removals,
 		},
 	), nil
+}
+
+const (
+	editMetadataFullThresholdBytes = 64 * 1024
+	editMetadataContextLines       = 40
+)
+
+// slimEditMetadataContent preserves full before/after file bodies for normal
+// files (<= 64 KiB combined) and windows large edits to the changed line span
+// plus context lines so messages.parts does not store multi-MB duplicates.
+func slimEditMetadataContent(oldContent, newContent string) (string, string) {
+	if len(oldContent)+len(newContent) <= editMetadataFullThresholdBytes {
+		return oldContent, newContent
+	}
+	oldLines := strings.SplitAfter(oldContent, "\n")
+	newLines := strings.SplitAfter(newContent, "\n")
+	prefix := 0
+	minLen := min(len(oldLines), len(newLines))
+	for prefix < minLen && oldLines[prefix] == newLines[prefix] {
+		prefix++
+	}
+	suffix := 0
+	for suffix < len(oldLines)-prefix && suffix < len(newLines)-prefix &&
+		oldLines[len(oldLines)-1-suffix] == newLines[len(newLines)-1-suffix] {
+		suffix++
+	}
+	start := max(0, prefix-editMetadataContextLines)
+	oldEnd := min(len(oldLines), len(oldLines)-suffix+editMetadataContextLines)
+	newEnd := min(len(newLines), len(newLines)-suffix+editMetadataContextLines)
+	return strings.Join(oldLines[start:oldEnd], ""), strings.Join(newLines[start:newEnd], "")
 }

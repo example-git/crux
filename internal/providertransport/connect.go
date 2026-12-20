@@ -159,10 +159,14 @@ func newStreamIdleState(timeout time.Duration, cancel context.CancelCauseFunc, t
 }
 
 func (state *streamIdleState) scheduleLocked(delay time.Duration) {
-	if state.timer != nil {
-		state.timer.Stop()
+	if delay < 0 {
+		delay = 0
 	}
-	state.timer = time.AfterFunc(delay, state.expire)
+	if state.timer == nil {
+		state.timer = time.AfterFunc(delay, state.expire)
+		return
+	}
+	state.timer.Reset(delay)
 }
 
 func (state *streamIdleState) expire() {

@@ -23,7 +23,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/example-git/crux/internal/redact"
-	_ "modernc.org/sqlite"
+	"github.com/example-git/crux/internal/sqlitedriver"
 )
 
 const (
@@ -193,16 +193,23 @@ func openTrafficDatabase(path string, readOnly bool) (*sql.DB, error) {
 			return nil, fmt.Errorf("create traffic directory: %w", err)
 		}
 	}
-	mode := "rwc"
-	if readOnly {
-		mode = "ro"
+	pragmas := []sqlitedriver.Pragma{
+		{Name: "busy_timeout", Value: "5000"},
 	}
-	fileURL := trafficDatabaseFileURL(path)
-	dsn := fileURL + "?mode=" + mode + "&_pragma=busy_timeout(5000)"
 	if !readOnly {
-		dsn += "&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(ON)&_pragma=journal_size_limit(10485760)&_pragma=wal_autocheckpoint(1000)"
+		pragmas = append(pragmas,
+			sqlitedriver.Pragma{Name: "journal_mode", Value: "WAL"},
+			sqlitedriver.Pragma{Name: "synchronous", Value: "NORMAL"},
+			sqlitedriver.Pragma{Name: "foreign_keys", Value: "ON"},
+			sqlitedriver.Pragma{Name: "journal_size_limit", Value: "10485760"},
+			sqlitedriver.Pragma{Name: "wal_autocheckpoint", Value: "1000"},
+		)
 	}
-	database, err := sql.Open("sqlite", dsn)
+	database, err := sqlitedriver.Open(trafficDatabaseFileURL(path), sqlitedriver.Options{
+		ReadOnly:        readOnly,
+		CreateIfMissing: !readOnly,
+		Pragmas:         pragmas,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("open traffic database: %w", err)
 	}

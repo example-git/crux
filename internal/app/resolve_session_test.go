@@ -77,6 +77,10 @@ func (m *mockSessionService) ListArchived(context.Context) ([]session.Session, e
 	return nil, nil
 }
 
+func (m *mockSessionService) ListActiveGoals(context.Context) ([]session.Session, error) {
+	return nil, nil
+}
+
 func (m *mockSessionService) Subtree(context.Context, string) ([]session.Session, error) {
 	return nil, nil
 }

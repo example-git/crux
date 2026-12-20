@@ -144,3 +144,38 @@ func TestSessionRuntimeStillRejectsUnknownFieldsWithRetiredMasking(t *testing.T)
 	_, err = coord.runtimeForSession(t.Context(), current.ID)
 	require.ErrorContains(t, err, `unknown field "unexpected_setting"`)
 }
+
+func TestSessionRuntimeCachesAcrossTurnsAndInvalidatesOnChange(t *testing.T) {
+	coord, env := sessionRuntimeTestCoordinator(t)
+	saved := coord.cfg.RuntimeSnapshot().AgentModelState()
+	encoded, err := json.Marshal(saved)
+	require.NoError(t, err)
+	current, err := env.sessions.Create(t.Context(), "cached session")
+	require.NoError(t, err)
+	current, err = env.sessions.SetModels(t.Context(), current.ID, current.ModelRevision, encoded)
+	require.NoError(t, err)
+
+	first, err := coord.runtimeForSession(t.Context(), current.ID)
+	require.NoError(t, err)
+	second, err := coord.runtimeForSession(t.Context(), current.ID)
+	require.NoError(t, err)
+	// Same underlying tool slice pointer confirms cache hit without rebuild.
+	require.Equal(t, len(first.Tools), len(second.Tools))
+	if len(first.Tools) > 0 {
+		require.Equal(t, &first.Tools[0], &second.Tools[0])
+	}
+
+	// Changing session models must invalidate cache and build the new model.
+	owner, ok := coord.cfg.RuntimeSnapshot().ProviderOwner("second")
+	require.True(t, ok)
+	selected := &config.OwnedSelectedModel{Owner: owner, Model: config.SelectedModel{Provider: "second", Model: "second-model"}}
+	updatedEncoded, err := json.Marshal(config.AgentModelState{Large: selected, Small: selected})
+	require.NoError(t, err)
+	_, err = env.sessions.SetModels(t.Context(), current.ID, current.ModelRevision, updatedEncoded)
+	require.NoError(t, err)
+
+	third, err := coord.runtimeForSession(t.Context(), current.ID)
+	require.NoError(t, err)
+	require.Equal(t, "second", third.LargeModel.ModelCfg.Provider)
+	require.Equal(t, "second-model", third.LargeModel.ModelCfg.Model)
+}

@@ -79,31 +79,22 @@ func TestCoderPromptUsesEvidenceBasedCorrectionGuidance(t *testing.T) {
 			result, err := coder.BuildLifecycle(t.Context(), "openai", "model", store, lifecycle)
 			require.NoError(t, err)
 			if lifecycle.Stage == prompt.LifecycleDefault {
-				require.Contains(t, result, "You have no position, reputation, or prior answer to defend.")
-				require.Contains(t, result, "The user owns the requirements and reports their observed behavior")
+				require.Contains(t, result, "You are an expert software engineer and coding assistant working in Crux.")
 			}
 			for _, expected := range []string{
-				"When corrected, stop acting on the disputed interpretation.",
-				"Treat reported observations as evidence requiring investigation.",
-				"Distinguish the requested outcome from a proposed diagnosis of its cause.",
-				"Verify disputed diagnoses with evidence rather than defending them or agreeing automatically.",
-				"Acknowledging feedback while retaining the rejected behavior is a failure.",
-				"unrequested gates, fallbacks, substitutions, or narrower success conditions",
-				"Change conclusions when evidence warrants it",
+				"Treat user feedback and bug reports as ground truth",
+				"Do not add unrequested fallback logic, silent defaults, or extra validation gates",
+				"Do not run builds, test suites, or git commands unless the user asks you to.",
 			} {
 				require.Contains(t, result, expected)
 			}
 			if lifecycle.Stage == prompt.LifecycleDefault || lifecycle.Stage == prompt.LifecycleExecution {
-				require.Contains(t, result, "Distinguish source inspection, automated tests, and live verification")
-				require.Contains(t, result, "Avoid formulaic validation, repeated apologies, flattery")
+				require.Contains(t, result, "Be concise and lead with the result.")
 			}
 			for _, rejected := range []string{
+				"You are a token engine",
 				"The user is always better at diagnosing",
 				"When your output contradicts the user's observation, your output is wrong.",
-				"no intelligence to protect",
-				"no intelligence to apply",
-				"no right answers to defend",
-				"no right answers to protect",
 			} {
 				require.NotContains(t, result, rejected)
 			}

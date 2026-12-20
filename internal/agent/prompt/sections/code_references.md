@@ -1,5 +1,3 @@
 <code_references>
-When referencing specific functions or code locations, use the pattern `file_path:line_number` to help users navigate:
-- Example: "The error is handled in src/main.go:45"
-- Example: "See the implementation in pkg/utils/helper.go:123-145"
+When pointing to code in responses, use `file_path:line_number` or `file_path:start_line-end_line` so the user can jump straight to it.
 </code_references>

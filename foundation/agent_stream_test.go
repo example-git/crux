@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -761,4 +763,137 @@ func TestStreamingAgent_StopTurn(t *testing.T) {
 	responseResults := result.Response.Content.ToolResults()
 	require.Len(t, responseResults, 1)
 	require.True(t, responseResults[0].StopTurn)
+}
+
+func TestStreamingAgentParallelToolOrderAndRWBarrier(t *testing.T) {
+	t.Parallel()
+
+	t.Run("parallel tools overlap and preserve dispatch result order", func(t *testing.T) {
+		t.Parallel()
+		type input struct {
+			ID string `json:"id"`
+		}
+		var step int
+		mockModel := &mockLanguageModel{
+			streamFunc: func(ctx context.Context, call Call) (StreamResponse, error) {
+				step++
+				if step == 1 {
+					return func(yield func(StreamPart) bool) {
+						for i := range 4 {
+							id := fmt.Sprintf("call-%d", i)
+							if !yield(StreamPart{Type: StreamPartTypeToolCall, ID: id, ToolCallName: "read_tool", ToolCallInput: fmt.Sprintf(`{"id":"%d"}`, i)}) {
+								return
+							}
+						}
+						yield(StreamPart{Type: StreamPartTypeFinish, FinishReason: FinishReasonToolCalls})
+					}, nil
+				}
+				return func(yield func(StreamPart) bool) {
+					yield(StreamPart{Type: StreamPartTypeTextStart, ID: "t1"})
+					yield(StreamPart{Type: StreamPartTypeTextDelta, ID: "t1", Delta: "done"})
+					yield(StreamPart{Type: StreamPartTypeTextEnd, ID: "t1"})
+					yield(StreamPart{Type: StreamPartTypeFinish, FinishReason: FinishReasonStop})
+				}, nil
+			},
+		}
+
+		var active, maxActive atomic.Int32
+		readTool := NewParallelAgentTool("read_tool", "Read tool", func(ctx context.Context, in input, _ ToolCall) (ToolResponse, error) {
+			cur := active.Add(1)
+			defer active.Add(-1)
+			for {
+				prev := maxActive.Load()
+				if cur <= prev || maxActive.CompareAndSwap(prev, cur) {
+					break
+				}
+			}
+			// Reverse sleep duration so call-3 finishes before call-0.
+			switch in.ID {
+			case "0":
+				time.Sleep(60 * time.Millisecond)
+			case "1":
+				time.Sleep(45 * time.Millisecond)
+			case "2":
+				time.Sleep(30 * time.Millisecond)
+			case "3":
+				time.Sleep(15 * time.Millisecond)
+			}
+			return NewTextResponse("result-" + in.ID), nil
+		})
+
+		agent := NewAgent(mockModel, WithTools(readTool))
+		res, err := agent.Stream(context.Background(), AgentStreamCall{Prompt: "read 4 files"})
+		require.NoError(t, err)
+		require.GreaterOrEqual(t, maxActive.Load(), int32(2), "parallel tools should execute concurrently")
+
+		results := res.Steps[0].Content.ToolResults()
+		require.Len(t, results, 4)
+		for i := range 4 {
+			require.Equal(t, fmt.Sprintf("call-%d", i), results[i].ToolCallID)
+			textOut, ok := results[i].Result.(ToolResultOutputContentText)
+			require.True(t, ok)
+			require.Equal(t, fmt.Sprintf("result-%d", i), textOut.Text)
+		}
+	})
+
+	t.Run("mixed batch enforces RW barrier around sequential tool", func(t *testing.T) {
+		t.Parallel()
+		type input struct {
+			Tag string `json:"tag"`
+		}
+		var step int
+		mockModel := &mockLanguageModel{
+			streamFunc: func(ctx context.Context, call Call) (StreamResponse, error) {
+				step++
+				if step == 1 {
+					return func(yield func(StreamPart) bool) {
+						yield(StreamPart{Type: StreamPartTypeToolCall, ID: "p0", ToolCallName: "par_tool", ToolCallInput: `{"tag":"p0"}`})
+						yield(StreamPart{Type: StreamPartTypeToolCall, ID: "s1", ToolCallName: "seq_tool", ToolCallInput: `{"tag":"s1"}`})
+						yield(StreamPart{Type: StreamPartTypeToolCall, ID: "p2", ToolCallName: "par_tool", ToolCallInput: `{"tag":"p2"}`})
+						yield(StreamPart{Type: StreamPartTypeFinish, FinishReason: FinishReasonToolCalls})
+					}, nil
+				}
+				return func(yield func(StreamPart) bool) {
+					yield(StreamPart{Type: StreamPartTypeTextStart, ID: "t1"})
+					yield(StreamPart{Type: StreamPartTypeTextDelta, ID: "t1", Delta: "ok"})
+					yield(StreamPart{Type: StreamPartTypeTextEnd, ID: "t1"})
+					yield(StreamPart{Type: StreamPartTypeFinish, FinishReason: FinishReasonStop})
+				}, nil
+			},
+		}
+
+		var mu sync.Mutex
+		var trace []string
+		record := func(ev string) {
+			mu.Lock()
+			trace = append(trace, ev)
+			mu.Unlock()
+		}
+
+		parTool := NewParallelAgentTool("par_tool", "Parallel", func(ctx context.Context, in input, _ ToolCall) (ToolResponse, error) {
+			record("start:" + in.Tag)
+			if in.Tag == "p0" {
+				time.Sleep(40 * time.Millisecond)
+			}
+			record("end:" + in.Tag)
+			return NewTextResponse(in.Tag), nil
+		})
+		seqTool := NewAgentTool("seq_tool", "Sequential", func(ctx context.Context, in input, _ ToolCall) (ToolResponse, error) {
+			record("start:" + in.Tag)
+			time.Sleep(25 * time.Millisecond)
+			record("end:" + in.Tag)
+			return NewTextResponse(in.Tag), nil
+		})
+
+		agent := NewAgent(mockModel, WithTools(parTool, seqTool))
+		res, err := agent.Stream(context.Background(), AgentStreamCall{Prompt: "mixed"})
+		require.NoError(t, err)
+		require.Equal(t, []string{"start:p0", "end:p0", "start:s1", "end:s1", "start:p2", "end:p2"}, trace)
+
+		results := res.Steps[0].Content.ToolResults()
+		require.Len(t, results, 3)
+		require.Equal(t, "p0", results[0].ToolCallID)
+		require.Equal(t, "s1", results[1].ToolCallID)
+		require.Equal(t, "p2", results[2].ToolCallID)
+	})
 }

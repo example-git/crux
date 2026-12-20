@@ -1,98 +1,46 @@
 package model
 
 import (
-	"time"
-
 	tea "github.com/example-git/crux/foundation/bubbletea"
 	"github.com/example-git/crux/internal/ui/common"
 )
 
-// inputFilterInterval targets roughly one filtered sample per 60 Hz frame.
-// This keeps continuous mouse input responsive while bounding how many
-// terminal escape samples can queue ahead of later key presses.
-const inputFilterInterval = 16 * time.Millisecond
+type Filter struct{}
 
-// Filter coalesces high-frequency terminal mouse input before it reaches the
-// Bubble Tea update loop. It is safe for use with tea.WithFilter.
-type Filter struct {
-	now func() time.Time
-
-	lastMotion time.Time
-	lastWheel  time.Time
-	wheelDX    float64
-	wheelDY    float64
-}
-
-// NewFilter returns a Bubble Tea input filter that coalesces high-frequency
-// terminal mouse input before it reaches the update queue.
 func NewFilter() *Filter {
-	return &Filter{now: time.Now}
+	return &Filter{}
 }
 
-// Filter is passed to tea.WithFilter and runs before Bubble Tea dispatches a
-// message to the model. Returning nil drops noisy samples at the input
-// boundary, which is early enough to keep later key presses from waiting
-// behind a mouse flood in the update queue.
 func (f *Filter) Filter(_ tea.Model, msg tea.Msg) tea.Msg {
-	switch typed := msg.(type) {
-	case tea.MouseWheelMsg:
-		mouse := typed.Mouse()
-		dx, dy := wheelDeltas(mouse)
-		if oppositeSign(f.wheelDX, dx) {
-			f.wheelDX = 0
-		}
-		if oppositeSign(f.wheelDY, dy) {
-			f.wheelDY = 0
-		}
-		f.wheelDX += dx
-		f.wheelDY += dy
-		if !f.allow(&f.lastWheel) {
-			return nil
-		}
-		aggregated := common.CoalescedWheelMsg{
-			Mouse:  mouse,
-			DeltaX: f.wheelDX,
-			DeltaY: f.wheelDY,
-		}
-		f.wheelDX = 0
-		f.wheelDY = 0
-		return aggregated
-
-	case tea.MouseMotionMsg:
-		// A hover's final position must reach the UI, even in a burst: dropping
-		// a leave event can strand a hover-driven animation indefinitely.
-		if typed.Button == tea.MouseNone {
-			return msg
-		}
-		if !f.allow(&f.lastMotion) {
-			return nil
-		}
-		return msg
+	if wheel, ok := msg.(tea.MouseWheelMsg); ok {
+		dx, dy := wheelDeltas(wheel.Mouse())
+		return common.CoalescedWheelMsg{Mouse: wheel.Mouse(), DeltaX: dx, DeltaY: dy}
 	}
-
 	return msg
 }
 
-// allow reports whether enough time has elapsed for the next sample in one
-// coalescing stream. Each stream owns a separate last timestamp so wheel and
-// motion events can be throttled independently.
-func (f *Filter) allow(last *time.Time) bool {
-	now := f.now
-	if now == nil {
-		now = time.Now
+func (f *Filter) Coalesce(previous, next tea.Msg) (tea.Msg, bool) {
+	if motion, ok := next.(tea.MouseMotionMsg); ok {
+		prior, ok := previous.(tea.MouseMotionMsg)
+		if ok && prior.Button == motion.Button && prior.Mod == motion.Mod {
+			return motion, true
+		}
+		return nil, false
 	}
-	at := now()
-	if !last.IsZero() && at.Sub(*last) < inputFilterInterval {
-		return false
+	wheel, ok := next.(tea.MouseWheelMsg)
+	if !ok {
+		return nil, false
 	}
-	*last = at
-	return true
+	prior, ok := f.Filter(nil, previous).(common.CoalescedWheelMsg)
+	if !ok || prior.Mouse != wheel.Mouse() {
+		return nil, false
+	}
+	dx, dy := wheelDeltas(wheel.Mouse())
+	prior.DeltaX += dx
+	prior.DeltaY += dy
+	return prior, true
 }
 
-// wheelDeltas converts Bubble Tea's wheel button direction into signed scroll
-// deltas. Bubble Tea represents wheel movement as button presses, so we
-// synthesize a unit delta for each sample and let Filter aggregate the units
-// when events are coalesced.
 func wheelDeltas(mouse tea.Mouse) (float64, float64) {
 	switch mouse.Button {
 	case tea.MouseWheelUp:
@@ -106,8 +54,4 @@ func wheelDeltas(mouse tea.Mouse) (float64, float64) {
 	default:
 		return 0, 0
 	}
-}
-
-func oppositeSign(a, b float64) bool {
-	return (a < 0 && b > 0) || (a > 0 && b < 0)
 }

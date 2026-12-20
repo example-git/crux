@@ -28,11 +28,11 @@ var daemonCmd = &cobra.Command{
 
 var daemonInstallCmd = &cobra.Command{
 	Use:   "install",
-	Short: "Install and start a Linux user service for the Crux server",
+	Short: "Install and start a user service for the Crux server (macOS launchd or Linux)",
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
-		if runtime.GOOS != "linux" {
-			return errors.New("server daemon installation is only supported on Linux")
+		if err := requireSupportedDaemonOS(); err != nil {
+			return err
 		}
 		hostURL, err := server.ParseHostURL(daemonHost)
 		if err != nil {
@@ -65,7 +65,7 @@ var daemonStatusCmd = &cobra.Command{
 	Short: "Show the installed Crux server service status",
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
-		if err := requireLinuxDaemon(); err != nil {
+		if err := requireSupportedDaemonOS(); err != nil {
 			return err
 		}
 		status, err := daemon.Status(cmd.Context())
@@ -98,7 +98,7 @@ var daemonUninstallCmd = &cobra.Command{
 	Short: "Stop and remove the installed Crux server service",
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
-		if err := requireLinuxDaemon(); err != nil {
+		if err := requireSupportedDaemonOS(); err != nil {
 			return err
 		}
 		if err := daemon.Uninstall(cmd.Context()); err != nil {
@@ -114,7 +114,7 @@ var daemonLogsCmd = &cobra.Command{
 	Short: "Show recent Crux server service logs",
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
-		if err := requireLinuxDaemon(); err != nil {
+		if err := requireSupportedDaemonOS(); err != nil {
 			return err
 		}
 		logs, err := daemon.ReadLogs(daemonLogLines)
@@ -134,7 +134,7 @@ func daemonActionCommand(use, short string, action func(context.Context) error) 
 		Short: short,
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if err := requireLinuxDaemon(); err != nil {
+			if err := requireSupportedDaemonOS(); err != nil {
 				return err
 			}
 			if err := action(cmd.Context()); err != nil {
@@ -146,16 +146,16 @@ func daemonActionCommand(use, short string, action func(context.Context) error) 
 	}
 }
 
-func requireLinuxDaemon() error {
-	if runtime.GOOS != "linux" {
-		return errors.New("server daemon management is only supported on Linux")
+func requireSupportedDaemonOS() error {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		return errors.New("server daemon management is only supported on Linux and macOS")
 	}
 	return nil
 }
 
 func init() {
 	daemonInstallCmd.Flags().StringVar(&daemonHost, "host", "tcp://0.0.0.0:9090", "Authenticated TCP listen address")
-	daemonInstallCmd.Flags().StringVar(&daemonManager, "manager", string(daemon.ManagerAuto), "Service manager: auto, systemd, openrc, or runit")
+	daemonInstallCmd.Flags().StringVar(&daemonManager, "manager", string(daemon.ManagerAuto), "Service manager: auto, launchd, systemd, openrc, or runit")
 	daemonInstallCmd.Flags().StringArrayVar(&daemonWorkspaceRoots, "workspace-root", nil, "Additional server workspace root (repeatable)")
 	daemonLogsCmd.Flags().IntVar(&daemonLogLines, "lines", 100, "Number of recent log lines")
 	daemonCmd.AddCommand(daemonInstallCmd, daemonStatusCmd, daemonStartCmd, daemonStopCmd, daemonRestartCmd, daemonUninstallCmd, daemonLogsCmd)

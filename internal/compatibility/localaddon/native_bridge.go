@@ -292,7 +292,7 @@ func runInteractiveCodexFork(ctx context.Context, invocation compatibility.Invoc
 }
 
 func codexAttachments(request compatibility.Request) ([]message.Attachment, error) {
-	if request.Source != "codex" {
+	if request.Source != "codex" && request.Source != "copilot" {
 		return nil, nil
 	}
 	return codexAttachmentPaths(request.WorkingDir, request.Attachments)
@@ -532,15 +532,18 @@ func (b *nativeCompatBridge) runTurnWithInstructions(ctx context.Context, sessio
 		drainTimer = time.NewTimer(codexServerReadyTimeout)
 		drainDone = drainTimer.C
 	}
+	var textBuilder strings.Builder
 	for {
 		select {
 		case <-ctxDone:
 			cancelAndDrain(nil, true)
 		case <-drainDone:
+			result.Text = textBuilder.String()
 			result.Err = errors.Join(result.Err, errors.New("timed out waiting for canceled native run to finish"))
 			return result
 		case event, ok := <-events:
 			if !ok {
+				result.Text = textBuilder.String()
 				result.Err = errors.Join(result.Err, errors.New("Crux event stream closed"))
 				return result
 			}
@@ -558,7 +561,7 @@ func (b *nativeCompatBridge) runTurnWithInstructions(ctx context.Context, sessio
 				delta := text[offset:]
 				read[msg.ID] = len(text)
 				if delta != "" {
-					result.Text += delta
+					textBuilder.WriteString(delta)
 					if onChunk != nil {
 						if err := onChunk(delta); err != nil {
 							cancelAndDrain(err, false)
@@ -570,15 +573,17 @@ func (b *nativeCompatBridge) runTurnWithInstructions(ctx context.Context, sessio
 				if complete.RunID != runID {
 					continue
 				}
-				if len(result.Text) < len(complete.Text) {
-					delta := complete.Text[len(result.Text):]
-					result.Text = complete.Text
+				if textBuilder.Len() < len(complete.Text) {
+					delta := complete.Text[textBuilder.Len():]
+					textBuilder.Reset()
+					textBuilder.WriteString(complete.Text)
 					if delta != "" && onChunk != nil {
 						if err := onChunk(delta); err != nil {
 							result.Err = errors.Join(result.Err, err)
 						}
 					}
 				}
+				result.Text = textBuilder.String()
 				if result.Err == nil {
 					result.Cancelled = complete.Cancelled
 					if complete.Error != "" && !complete.Cancelled {

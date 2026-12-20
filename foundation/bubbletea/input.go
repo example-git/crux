@@ -4,6 +4,43 @@ import (
 	uv "github.com/example-git/crux/foundation/ultraviolet"
 )
 
+func (p *Program) forwardInput(events <-chan uv.Event) {
+	pending := make([]Msg, 0, 256)
+	for events != nil || len(pending) > 0 {
+		input := events
+		if len(pending) == cap(pending) {
+			input = nil
+		}
+		var output chan Msg
+		var next Msg
+		if len(pending) > 0 {
+			output, next = p.msgs, pending[0]
+		}
+		select {
+		case <-p.ctx.Done():
+			return
+		case event, ok := <-input:
+			if !ok {
+				events = nil
+				continue
+			}
+			msg := p.translateInputEvent(event)
+			if len(pending) > 0 {
+				last := len(pending) - 1
+				if merged, ok := p.inputCoalescer(pending[last], msg); ok {
+					pending[last] = merged
+					continue
+				}
+			}
+			pending = append(pending, msg)
+		case output <- next:
+			copy(pending, pending[1:])
+			pending[len(pending)-1] = nil
+			pending = pending[:len(pending)-1]
+		}
+	}
+}
+
 // translateInputEvent translates an input event into a Bubble Tea Msg.
 func (p *Program) translateInputEvent(e uv.Event) Msg {
 	switch e := e.(type) {

@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"text/template"
 	"time"
 
@@ -35,6 +36,9 @@ type Prompt struct {
 	projectService          *projects.Service
 	activeSkills            []*skills.Skill
 	activeSkillsSet         bool
+	parsedOnce              sync.Once
+	parsedTpl               *template.Template
+	parsedErr               error
 }
 
 type LifecycleStage string
@@ -200,10 +204,13 @@ func (p *Prompt) buildLifecycleInstructions(ctx context.Context, provider, model
 	if lifecycle.Stage != LifecycleDefault && p.name != "coder" {
 		return fantasy.Instructions{}, fmt.Errorf("prompt %q does not support lifecycle stage %q", p.name, lifecycle.Stage)
 	}
-	t, err := template.New(p.name).Parse(p.template)
-	if err != nil {
-		return fantasy.Instructions{}, fmt.Errorf("parsing template: %w", err)
+	p.parsedOnce.Do(func() {
+		p.parsedTpl, p.parsedErr = template.New(p.name).Parse(p.template)
+	})
+	if p.parsedErr != nil {
+		return fantasy.Instructions{}, fmt.Errorf("parsing template: %w", p.parsedErr)
 	}
+	t := p.parsedTpl
 	data, err := p.promptData(ctx, provider, model, store, cfg, resolve, lifecycle)
 	if err != nil {
 		return fantasy.Instructions{}, err
@@ -458,16 +465,19 @@ func expandPath(path string, resolve func(string) (string, error)) string {
 	return path
 }
 
-// loadContextFiles loads and deduplicates context files from a list of paths.
-func loadContextFiles(paths []string, store *config.ConfigStore, resolve func(string) (string, error)) map[string][]ContextFile {
-	files := map[string][]ContextFile{}
+// loadContextFiles loads and deduplicates context files from a list of paths
+// while preserving the deterministic input order of paths.
+func loadContextFiles(paths []string, store *config.ConfigStore, resolve func(string) (string, error)) []ContextFile {
+	seen := make(map[string]struct{}, len(paths))
+	var files []ContextFile
 	for _, pth := range paths {
 		expanded := expandPath(pth, resolve)
 		pathKey := strings.ToLower(expanded)
-		if _, ok := files[pathKey]; ok {
+		if _, ok := seen[pathKey]; ok {
 			continue
 		}
-		files[pathKey] = processContextPath(expanded, store)
+		seen[pathKey] = struct{}{}
+		files = append(files, processContextPath(expanded, store)...)
 	}
 	return files
 }
@@ -526,12 +536,8 @@ func (p *Prompt) promptData(ctx context.Context, provider, model string, store *
 	}
 	// In "native" mode, skip project/global context files.
 	if mode != "native" {
-		for _, files := range contextFiles {
-			data.ContextFiles = append(data.ContextFiles, files...)
-		}
-		for _, files := range globalContextFiles {
-			data.GlobalContextFiles = append(data.GlobalContextFiles, files...)
-		}
+		data.ContextFiles = append(data.ContextFiles, contextFiles...)
+		data.GlobalContextFiles = append(data.GlobalContextFiles, globalContextFiles...)
 	}
 	return data, nil
 }

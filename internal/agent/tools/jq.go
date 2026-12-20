@@ -71,7 +71,7 @@ func NewJQTool(permissions permission.Service, workingDir string, environments .
 	if len(environments) > 0 {
 		environment = slices.Clone(environments[0])
 	}
-	return fantasy.NewAgentTool(
+	return fantasy.NewParallelAgentTool(
 		JQToolName,
 		jqToolDescription,
 		func(ctx context.Context, params JQParams, call fantasy.ToolCall) (fantasy.ToolResponse, error) {

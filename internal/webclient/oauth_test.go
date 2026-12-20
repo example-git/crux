@@ -66,7 +66,9 @@ func TestWebOAuthLoopbackOriginalIdentityAndListenerLifetime(t *testing.T) {
 			if cancel {
 				stop()
 			} else {
-				r, err := http.Get("http://" + address + "/callback?code=fixture-code&state=fixture-state")
+				callbackRequest, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+address+"/callback?code=fixture-code&state=fixture-state", nil)
+				require.NoError(t, err)
+				r, err := http.DefaultClient.Do(callbackRequest)
 				require.NoError(t, err)
 				_, _ = io.Copy(io.Discard, r.Body)
 				require.NoError(t, r.Body.Close())
@@ -90,7 +92,7 @@ func TestWebOAuthLoopbackOriginalIdentityAndListenerLifetime(t *testing.T) {
 				require.NoError(t, err)
 				require.NotContains(t, response.Body.String(), "fixture-code")
 			}
-			connection, err := net.DialTimeout("tcp", address, time.Second)
+			connection, err := (&net.Dialer{Timeout: time.Second}).DialContext(t.Context(), "tcp", address)
 			if connection != nil {
 				_ = connection.Close()
 			}

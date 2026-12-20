@@ -94,7 +94,19 @@ func (r *Runner) Hooks() []config.HookConfig {
 // Run executes all matching hooks for the given event and tool, returning
 // an aggregated result.
 func (r *Runner) Run(ctx context.Context, eventName, sessionID, toolName, toolInputJSON string) (AggregateResult, error) {
-	matching := r.matchingHooks(toolName)
+	return r.RunWithOptions(ctx, eventName, sessionID, RunOptions{
+		ToolName:      toolName,
+		ToolInputJSON: toolInputJSON,
+	})
+}
+
+// RunWithOptions executes all matching hooks for any lifecycle event using the
+// provided RunOptions, returning an aggregated result.
+func (r *Runner) RunWithOptions(ctx context.Context, eventName, sessionID string, opts RunOptions) (AggregateResult, error) {
+	if r == nil {
+		return AggregateResult{Decision: DecisionNone}, nil
+	}
+	matching := r.matchingHooks(opts.ToolName)
 	if len(matching) == 0 {
 		return AggregateResult{Decision: DecisionNone}, nil
 	}
@@ -110,13 +122,8 @@ func (r *Runner) Run(ctx context.Context, eventName, sessionID, toolName, toolIn
 		deduped = append(deduped, h)
 	}
 
-	var envVars []string
-	if r.environment == nil {
-		envVars = BuildEnv(eventName, toolName, sessionID, r.cwd, r.projectDir, toolInputJSON)
-	} else {
-		envVars = BuildEnvFrom(r.environment, eventName, toolName, sessionID, r.cwd, r.projectDir, toolInputJSON)
-	}
-	payload := BuildPayload(eventName, sessionID, r.cwd, toolName, toolInputJSON)
+	envVars := buildEnvWithOptions(r.environment, eventName, sessionID, r.cwd, r.projectDir, opts)
+	payload := BuildPayloadWithOptions(eventName, sessionID, r.cwd, opts)
 
 	results := make([]HookResult, len(deduped))
 	var wg sync.WaitGroup
@@ -130,7 +137,7 @@ func (r *Runner) Run(ctx context.Context, eventName, sessionID, toolName, toolIn
 	}
 	wg.Wait()
 
-	agg := aggregate(results, toolInputJSON)
+	agg := aggregate(results, opts.ToolInputJSON)
 	agg.Hooks = make([]HookInfo, len(deduped))
 	for i, h := range deduped {
 		agg.Hooks[i] = HookInfo{
@@ -145,7 +152,7 @@ func (r *Runner) Run(ctx context.Context, eventName, sessionID, toolName, toolIn
 	slog.Info(
 		"Hook completed",
 		"event", eventName,
-		"tool", toolName,
+		"tool", opts.ToolName,
 		"hooks", len(deduped),
 		"decision", agg.Decision.String(),
 	)

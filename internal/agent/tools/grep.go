@@ -106,6 +106,8 @@ func searchFiles(ctx context.Context, pattern, rootPath, include string, limit i
 	return matches, truncated, nil
 }
 
+const maxRipgrepCandidateMatches = 5000
+
 func searchWithRipgrep(ctx context.Context, pattern, path, include string) ([]grepMatch, error) {
 	cmd := getRgSearchCmd(ctx, pattern, path, include)
 	if cmd == nil {
@@ -120,16 +122,25 @@ func searchWithRipgrep(ctx context.Context, pattern, path, include string) ([]gr
 		}
 	}
 
-	output, err := cmd.Output()
+	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		if exitErr, ok := err.(*exec.ExitError); ok && exitErr.ExitCode() == 1 {
-			return []grepMatch{}, nil
-		}
+		return nil, err
+	}
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+
+	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
 
 	var matches []grepMatch
-	for line := range bytes.SplitSeq(bytes.TrimSpace(output), []byte{'\n'}) {
+	modTimes := make(map[string]time.Time)
+	statFailed := make(map[string]bool)
+	scanner := bufio.NewScanner(stdout)
+	scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
+	capped := false
+	for scanner.Scan() {
+		line := bytes.TrimSpace(scanner.Bytes())
 		if len(line) == 0 {
 			continue
 		}
@@ -141,13 +152,23 @@ func searchWithRipgrep(ctx context.Context, pattern, path, include string) ([]gr
 			continue
 		}
 		for _, m := range match.Data.Submatches {
-			fi, err := os.Stat(match.Data.Path.Text)
-			if err != nil {
-				continue // Skip files we can't access
+			filePath := match.Data.Path.Text
+			if statFailed[filePath] {
+				break
+			}
+			modTime, ok := modTimes[filePath]
+			if !ok {
+				fi, statErr := os.Stat(filePath)
+				if statErr != nil {
+					statFailed[filePath] = true
+					break
+				}
+				modTime = fi.ModTime()
+				modTimes[filePath] = modTime
 			}
 			matches = append(matches, grepMatch{
-				path:     match.Data.Path.Text,
-				modTime:  fi.ModTime(),
+				path:     filePath,
+				modTime:  modTime,
 				lineNum:  match.Data.LineNumber,
 				charNum:  m.Start + 1, // ensure 1-based
 				lineText: strings.TrimSpace(match.Data.Lines.Text),
@@ -155,6 +176,25 @@ func searchWithRipgrep(ctx context.Context, pattern, path, include string) ([]gr
 			// only get the first match of each line
 			break
 		}
+		if len(matches) >= maxRipgrepCandidateMatches {
+			capped = true
+			break
+		}
+	}
+	scanErr := scanner.Err()
+	_ = stdout.Close()
+	waitErr := cmd.Wait()
+	if capped {
+		return matches, nil
+	}
+	if waitErr != nil && len(matches) == 0 {
+		if exitErr, ok := waitErr.(*exec.ExitError); ok && exitErr.ExitCode() == 1 {
+			return []grepMatch{}, nil
+		}
+		return nil, waitErr
+	}
+	if scanErr != nil && len(matches) == 0 {
+		return nil, scanErr
 	}
 	return matches, nil
 }

@@ -2,9 +2,12 @@ package agent
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"log/slog"
 	"net/http"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -15,12 +18,14 @@ import (
 )
 
 const (
-	goalContinuationPrompt = "Continue working toward the active goal from the current conversation and workspace state."
-	goalIdleRetryDelay     = 250 * time.Millisecond
-	goalSuccessDelay       = 100 * time.Millisecond
-	goalErrorInitialDelay  = 500 * time.Millisecond
-	goalErrorMaxDelay      = 30 * time.Second
-	goalReconcileInterval  = 2 * time.Second
+	goalContinuationPrompt  = "Continue working toward the active goal from the current conversation and workspace state."
+	goalIdleRetryDelay      = 250 * time.Millisecond
+	goalSuccessDelay        = 100 * time.Millisecond
+	goalErrorInitialDelay   = 500 * time.Millisecond
+	goalErrorMaxDelay       = 30 * time.Second
+	goalReconcileInterval   = 2 * time.Second
+	goalMaxRateLimitRetries = 3
+	goalRateLimitMaxWait    = 5 * time.Minute
 )
 
 type goalWorker struct {
@@ -33,11 +38,13 @@ type goalScheduler struct {
 	coordinator *coordinator
 	runTurn     func(context.Context, string) (*fantasy.AgentResult, bool, error)
 
-	idleRetryDelay    time.Duration
-	successDelay      time.Duration
-	errorInitialDelay time.Duration
-	errorMaxDelay     time.Duration
-	reconcileInterval time.Duration
+	idleRetryDelay      time.Duration
+	successDelay        time.Duration
+	errorInitialDelay   time.Duration
+	errorMaxDelay       time.Duration
+	reconcileInterval   time.Duration
+	maxRateLimitRetries int
+	rateLimitMaxWait    time.Duration
 
 	mu      sync.Mutex
 	ctx     context.Context
@@ -49,13 +56,15 @@ type goalScheduler struct {
 
 func newGoalScheduler(coordinator *coordinator) *goalScheduler {
 	scheduler := &goalScheduler{
-		coordinator:       coordinator,
-		idleRetryDelay:    goalIdleRetryDelay,
-		successDelay:      goalSuccessDelay,
-		errorInitialDelay: goalErrorInitialDelay,
-		errorMaxDelay:     goalErrorMaxDelay,
-		reconcileInterval: goalReconcileInterval,
-		workers:           make(map[string]*goalWorker),
+		coordinator:         coordinator,
+		idleRetryDelay:      goalIdleRetryDelay,
+		successDelay:        goalSuccessDelay,
+		errorInitialDelay:   goalErrorInitialDelay,
+		errorMaxDelay:       goalErrorMaxDelay,
+		reconcileInterval:   goalReconcileInterval,
+		maxRateLimitRetries: goalMaxRateLimitRetries,
+		rateLimitMaxWait:    goalRateLimitMaxWait,
+		workers:             make(map[string]*goalWorker),
 	}
 	scheduler.runTurn = func(ctx context.Context, sessionID string) (*fantasy.AgentResult, bool, error) {
 		accepted, ok := coordinator.currentAgent.BeginIdleAccepted(sessionID)
@@ -107,14 +116,34 @@ func (s *goalScheduler) loop(ctx context.Context, done chan struct{}, events <-c
 }
 
 func (s *goalScheduler) reconcileAll(ctx context.Context) {
-	sessions, err := s.coordinator.sessions.List(ctx)
+	sessions, err := s.coordinator.sessions.ListActiveGoals(ctx)
 	if err != nil {
 		if ctx.Err() == nil {
 			slog.Error("Failed to reconcile active goals", "error", err)
 		}
 		return
 	}
+	activeIDs := make(map[string]struct{}, len(sessions))
 	for _, current := range sessions {
+		activeIDs[current.ID] = struct{}{}
+		s.reconcile(ctx, current)
+	}
+	s.mu.Lock()
+	var staleWorkerIDs []string
+	for id := range s.workers {
+		if _, ok := activeIDs[id]; !ok {
+			staleWorkerIDs = append(staleWorkerIDs, id)
+		}
+	}
+	s.mu.Unlock()
+	for _, id := range staleWorkerIDs {
+		current, getErr := s.coordinator.sessions.Get(ctx, id)
+		if getErr != nil {
+			if errors.Is(getErr, sql.ErrNoRows) {
+				s.reconcile(ctx, session.Session{ID: id})
+			}
+			continue
+		}
 		s.reconcile(ctx, current)
 	}
 }
@@ -187,6 +216,7 @@ func (s *goalScheduler) run(ctx context.Context, sessionID string, worker *goalW
 		}
 	}
 	errorDelay := s.errorInitialDelay
+	rateLimitRetries := 0
 	for {
 		current, err := s.coordinator.sessions.Get(ctx, sessionID)
 		if err != nil {
@@ -204,6 +234,16 @@ func (s *goalScheduler) run(ctx context.Context, sessionID string, worker *goalW
 			return
 		}
 		if admitted {
+			if runErr != nil && rateLimitRetries < s.maxRateLimitRetries {
+				if waitDelay, ok := goalRateLimitRetryDelay(runErr, s.rateLimitMaxWait); ok {
+					rateLimitRetries++
+					slog.Warn("Goal continuation hit rate limit; waiting for Retry-After", "sessionID", sessionID, "attempt", rateLimitRetries, "retryIn", waitDelay)
+					if !s.wait(ctx, worker.wake, waitDelay) {
+						return
+					}
+					continue
+				}
+			}
 			if reason := goalBlockingReason(result, runErr); reason != "" {
 				s.blockGoal(ctx, sessionID, worker.generation, reason)
 				return
@@ -213,6 +253,7 @@ func (s *goalScheduler) run(ctx context.Context, sessionID string, worker *goalW
 		if admitted && runErr == nil {
 			delay = s.successDelay
 			errorDelay = s.errorInitialDelay
+			rateLimitRetries = 0
 		} else if admitted {
 			delay = errorDelay
 			errorDelay = min(errorDelay*2, s.errorMaxDelay)
@@ -224,6 +265,45 @@ func (s *goalScheduler) run(ctx context.Context, sessionID string, worker *goalW
 			return
 		}
 	}
+}
+
+func goalRateLimitRetryDelay(runErr error, maxWait time.Duration) (time.Duration, bool) {
+	if runErr == nil || maxWait <= 0 {
+		return 0, false
+	}
+	var providerErr *fantasy.ProviderError
+	if !errors.As(runErr, &providerErr) || len(providerErr.ResponseHeaders) == 0 {
+		return 0, false
+	}
+	if providerErr.Class != fantasy.ProviderErrorClassRateLimit && providerErr.StatusCode != http.StatusTooManyRequests {
+		return 0, false
+	}
+	var msHeader, secHeader string
+	for k, v := range providerErr.ResponseHeaders {
+		switch strings.ToLower(strings.TrimSpace(k)) {
+		case "retry-after-ms":
+			msHeader = strings.TrimSpace(v)
+		case "retry-after":
+			secHeader = strings.TrimSpace(v)
+		}
+	}
+	var delay time.Duration
+	if msHeader != "" {
+		if ms, err := strconv.ParseFloat(msHeader, 64); err == nil && ms > 0 {
+			delay = time.Duration(ms * float64(time.Millisecond))
+		}
+	}
+	if delay <= 0 && secHeader != "" {
+		if secs, err := strconv.ParseFloat(secHeader, 64); err == nil && secs > 0 {
+			delay = time.Duration(secs * float64(time.Second))
+		} else if t, err := http.ParseTime(secHeader); err == nil {
+			delay = time.Until(t)
+		}
+	}
+	if delay <= 0 || delay > maxWait {
+		return 0, false
+	}
+	return delay, true
 }
 
 func goalBlockingReason(result *fantasy.AgentResult, runErr error) string {

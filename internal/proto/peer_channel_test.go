@@ -27,7 +27,7 @@ func TestPeerMessageRegistryComplete(t *testing.T) {
 		PeerTypeRuntimeTransaction, PeerTypeRuntimeReplace, PeerTypeAcknowledgement, PeerTypeError,
 		PeerTypeEventLSP, PeerTypeEventMCP, PeerTypeEventPermissionRequest,
 		PeerTypeEventPermissionResult, PeerTypeEventQuestionRequest,
-		PeerTypeEventQuestionResult, PeerTypeEventMessage, PeerTypeEventSession,
+		PeerTypeEventQuestionResult, PeerTypeEventMessage, PeerTypeEventMessageDelta, PeerTypeEventSession,
 		PeerTypeEventFile, PeerTypeEventAgent, PeerTypeEventConfigChanged,
 		PeerTypeEventSkills, PeerTypeEventTask, PeerTypeRunCompleted,
 		PeerTypeRunFailed, PeerTypeRunCancelled,

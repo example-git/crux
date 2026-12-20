@@ -40,9 +40,10 @@ func remoteAuthError(err error) *proto.ProviderAuthenticationError {
 func remoteAuthOperation[T, R any](decode func([]byte) (T, error), call func(context.Context, T) (R, error), response func(T, R, error) any) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		limit := int64(proto.MaxProviderAuthRequestBytes)
-		if r.URL.Path == "/auth/api-key/check" {
+		switch r.URL.Path {
+		case "/auth/api-key/check":
 			limit = proto.MaxProviderAPIKeyCheckRequestBytes
-		} else if r.URL.Path == "/auth/oauth/code" {
+		case "/auth/oauth/code":
 			limit = proto.MaxProviderOAuthCodeRequestBytes
 		}
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))

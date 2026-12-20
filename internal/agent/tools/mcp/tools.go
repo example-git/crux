@@ -58,9 +58,24 @@ func (runtime *Manager) RunTool(ctx context.Context, cfg *config.ConfigStore, na
 		Name:      toolName,
 		Arguments: args,
 	})
+	if err != nil && ctx.Err() == nil {
+		runtime.lastHealthy.Del(name)
+		renewed, renewErr := runtime.getOrRenewClient(ctx, cfg, name)
+		if renewErr != nil {
+			return ToolResult{}, renewErr
+		}
+		if renewed != c {
+			c = renewed
+			result, err = c.CallTool(ctx, &mcp.CallToolParams{
+				Name:      toolName,
+				Arguments: args,
+			})
+		}
+	}
 	if err != nil {
 		return ToolResult{}, err
 	}
+	runtime.recordHealthy(name, c)
 
 	if len(result.Content) == 0 {
 		return ToolResult{Type: "text", Content: ""}, nil

@@ -106,13 +106,25 @@ func NewAgentTool[TInput any](
 	fn func(ctx context.Context, input TInput, call ToolCall) (ToolResponse, error),
 ) AgentTool {
 	var input TInput
-	schema := schema.Generate(reflect.TypeOf(input))
+	generated := schema.Generate(reflect.TypeOf(input))
+	if generated.Required == nil {
+		generated.Required = []string{}
+	}
+	parameters := schema.ToParameters(generated)
+	inputSchema := map[string]any{
+		"type":       "object",
+		"properties": parameters,
+		"required":   generated.Required,
+	}
+	schema.Normalize(inputSchema)
 
 	return &funcToolWrapper[TInput]{
 		name:        name,
 		description: description,
 		fn:          fn,
-		schema:      schema,
+		schema:      generated,
+		parameters:  parameters,
+		inputSchema: inputSchema,
 		parallel:    false, // Default to sequential execution
 	}
 }
@@ -138,6 +150,8 @@ type funcToolWrapper[TInput any] struct {
 	description     string
 	fn              func(ctx context.Context, input TInput, call ToolCall) (ToolResponse, error)
 	schema          Schema
+	parameters      map[string]any
+	inputSchema     map[string]any
 	providerOptions ProviderOptions
 	parallel        bool
 }
@@ -154,14 +168,15 @@ func (w *funcToolWrapper[TInput]) SetParallel(parallel bool) {
 	w.parallel = parallel
 }
 
+func (w *funcToolWrapper[TInput]) PrecomputedInputSchema() map[string]any {
+	return w.inputSchema
+}
+
 func (w *funcToolWrapper[TInput]) Info() ToolInfo {
-	if w.schema.Required == nil {
-		w.schema.Required = []string{}
-	}
 	return ToolInfo{
 		Name:        w.name,
 		Description: w.description,
-		Parameters:  schema.ToParameters(w.schema),
+		Parameters:  w.parameters,
 		Required:    w.schema.Required,
 		Parallel:    w.parallel,
 	}

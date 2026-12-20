@@ -6,9 +6,9 @@ INSERT INTO read_files (
 ) VALUES (
     ?,
     ?,
-    strftime('%s', 'now')
+    ?
 ) ON CONFLICT(path, session_id) DO UPDATE SET
-    read_at = excluded.read_at;
+    read_at = MAX(read_files.read_at, excluded.read_at);
 
 -- name: GetFileRead :one
 SELECT * FROM read_files

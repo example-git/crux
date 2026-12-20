@@ -25,6 +25,10 @@ const paths: Record<string, string> = {
 
 export const pageHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
 
+export const isMac = typeof navigator !== 'undefined' && /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent);
+export const mod = (key: string) => isMac ? `⌘${key}` : `Ctrl+${key}`;
+export const alt = (key: string) => isMac ? `⌥${key}` : `Alt+${key}`;
+
 export function Icon(props: { name: string; size?: number; class?: string }) {
   return <svg class={props.class} width={props.size ?? 16} height={props.size ?? 16} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={paths[props.name] ?? paths.file} /></svg>;
 }
@@ -80,8 +84,10 @@ export function Menu(props: { open: boolean; close: () => void; children: JSX.El
   let element!: HTMLDivElement;
   onMount(() => {
     const outside = (event: MouseEvent) => { if (props.open && !element.parentElement?.contains(event.target as Node)) props.close(); };
+    const escape = (event: KeyboardEvent) => { if (props.open && event.key === 'Escape') { event.preventDefault(); props.close(); } };
     document.addEventListener('mousedown', outside);
-    onCleanup(() => document.removeEventListener('mousedown', outside));
+    document.addEventListener('keydown', escape, true);
+    onCleanup(() => { document.removeEventListener('mousedown', outside); document.removeEventListener('keydown', escape, true); });
   });
   return <div ref={element} class={`menu ${props.align ?? 'right'}`} hidden={!props.open} role="menu" onClick={props.close}>{props.children}</div>;
 }

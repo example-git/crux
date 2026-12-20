@@ -2,6 +2,8 @@ package providerplugin
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -20,9 +23,64 @@ import (
 )
 
 const (
-	MaxInstalledPlugins = 256
-	managerLockTimeout  = 10 * time.Second
+	MaxInstalledPlugins      = 256
+	managerLockTimeout       = 10 * time.Second
+	bundleSigCacheMaxEntries = 128
 )
+
+var (
+	bundleSigCacheMu sync.RWMutex
+	bundleSigCache   = map[string]validatedBundle{}
+)
+
+func bundleDirectorySignature(bundleDir string) (string, bool) {
+	rootInfo, err := os.Lstat(bundleDir)
+	if err != nil || !rootInfo.IsDir() || rootInfo.Mode()&os.ModeSymlink != 0 {
+		return "", false
+	}
+	hasher := sha256.New()
+	_, _ = io.WriteString(hasher, bundleDir)
+	_, _ = hasher.Write([]byte{0})
+	var walk func(dir, relPrefix string) bool
+	walk = func(dir, relPrefix string) bool {
+		entries, readErr := os.ReadDir(dir)
+		if readErr != nil {
+			return false
+		}
+		slices.SortFunc(entries, func(a, b os.DirEntry) int {
+			return strings.Compare(a.Name(), b.Name())
+		})
+		for _, entry := range entries {
+			name := entry.Name()
+			fullPath := filepath.Join(dir, name)
+			info, statErr := os.Lstat(fullPath)
+			if statErr != nil || info.Mode()&os.ModeSymlink != 0 {
+				return false
+			}
+			relPath := name
+			if relPrefix != "" {
+				relPath = relPrefix + "/" + name
+			}
+			mode := info.Mode()
+			if mode.IsDir() {
+				_, _ = io.WriteString(hasher, "d:"+relPath+":"+strconv.FormatUint(uint64(mode.Perm()), 8)+"\x00")
+				if !walk(fullPath, relPath) {
+					return false
+				}
+				continue
+			}
+			if !mode.IsRegular() {
+				return false
+			}
+			_, _ = io.WriteString(hasher, "f:"+relPath+":"+strconv.FormatUint(uint64(mode.Perm()), 8)+":"+strconv.FormatInt(info.Size(), 10)+":"+strconv.FormatInt(info.ModTime().UnixNano(), 10)+"\x00")
+		}
+		return true
+	}
+	if !walk(bundleDir, "") {
+		return "", false
+	}
+	return hex.EncodeToString(hasher.Sum(nil)), true
+}
 
 var (
 	ErrStaleRevision = errors.New("plugin registry revision changed")
@@ -273,29 +331,54 @@ func (m *Manager) scanLocked(ctx context.Context, trust trustStore, provenance p
 			continue
 		}
 		status.InstalledAt = info.ModTime().UTC()
-		temporary := filepath.Join(m.paths.Cache, ".scan-"+uuid.NewString())
-		snapshot, err := snapshotForValidation(filepath.Join(m.paths.Bundles, name), temporary)
-		if err != nil {
-			_ = os.RemoveAll(temporary)
-			status.State = StateInvalid
-			status.Diagnostics = []Diagnostic{safeDiagnostic("bundle-snapshot-invalid", "installed plugin bundle could not be read securely")}
-			statuses = append(statuses, status)
-			continue
-		}
-		validated, cached := m.validated[snapshot.Digest]
+		bundlePath := filepath.Join(m.paths.Bundles, name)
+		var validated validatedBundle
 		var diagnostics []Diagnostic
-		if !cached {
-			validated, diagnostics = validateSnapshot(temporary, snapshot)
+		var digest string
+		sig, sigOK := bundleDirectorySignature(bundlePath)
+		cachedBySig := false
+		if sigOK {
+			bundleSigCacheMu.RLock()
+			validated, cachedBySig = bundleSigCache[sig]
+			bundleSigCacheMu.RUnlock()
+			if cachedBySig {
+				digest = validated.digest
+			}
 		}
-		_ = os.RemoveAll(temporary)
-		if len(diagnostics) > 0 {
-			status.State = StateInvalid
-			status.Digest = snapshot.Digest
-			status.Diagnostics = diagnostics
-			statuses = append(statuses, status)
-			continue
+		if !cachedBySig {
+			temporary := filepath.Join(m.paths.Cache, ".scan-"+uuid.NewString())
+			snapshot, err := snapshotForValidation(bundlePath, temporary)
+			if err != nil {
+				_ = os.RemoveAll(temporary)
+				status.State = StateInvalid
+				status.Diagnostics = []Diagnostic{safeDiagnostic("bundle-snapshot-invalid", "installed plugin bundle could not be read securely")}
+				statuses = append(statuses, status)
+				continue
+			}
+			digest = snapshot.Digest
+			var cached bool
+			validated, cached = m.validated[snapshot.Digest]
+			if !cached {
+				validated, diagnostics = validateSnapshot(temporary, snapshot)
+			}
+			_ = os.RemoveAll(temporary)
+			if len(diagnostics) > 0 {
+				status.State = StateInvalid
+				status.Digest = snapshot.Digest
+				status.Diagnostics = diagnostics
+				statuses = append(statuses, status)
+				continue
+			}
+			if sigOK {
+				bundleSigCacheMu.Lock()
+				if len(bundleSigCache) >= bundleSigCacheMaxEntries {
+					clear(bundleSigCache)
+				}
+				bundleSigCache[sig] = validated
+				bundleSigCacheMu.Unlock()
+			}
 		}
-		validatedCache[snapshot.Digest] = validated
+		validatedCache[digest] = validated
 		status.PluginType = validated.pluginType
 		status.ID = validated.id()
 		status.ProviderID = validated.providerID()

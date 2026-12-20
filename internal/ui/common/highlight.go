@@ -3,6 +3,7 @@ package common
 import (
 	"bytes"
 	"image/color"
+	"unicode/utf8"
 
 	"github.com/alecthomas/chroma/v2"
 	"github.com/alecthomas/chroma/v2/formatters"
@@ -10,6 +11,19 @@ import (
 	"github.com/example-git/crux/internal/ui/styles"
 	"github.com/example-git/crux/internal/ui/xchroma"
 )
+
+const maxLexerAnalyseBytes = 8192
+
+func lexerAnalyseSample(source string) string {
+	if len(source) <= maxLexerAnalyseBytes {
+		return source
+	}
+	end := maxLexerAnalyseBytes
+	for end > 0 && !utf8.RuneStart(source[end]) {
+		end--
+	}
+	return source[:end]
+}
 
 // SyntaxHighlight applies syntax highlighting to the given source code based
 // on the file name and background color. It returns the highlighted code as a
@@ -19,7 +33,9 @@ func SyntaxHighlight(st *styles.Styles, source, fileName string, bg color.Color)
 	// (and already coalesced) since it is expensive and stable per name.
 	l := xchroma.MatchLexer(fileName)
 	if l == nil {
-		l = lexers.Analyse(source)
+		if analysed := lexers.Analyse(lexerAnalyseSample(source)); analysed != nil {
+			l = chroma.Coalesce(analysed)
+		}
 	}
 	if l == nil {
 		l = lexers.Fallback
@@ -35,6 +51,8 @@ func SyntaxHighlightLexerName(st *styles.Styles, source, lexerName string, bg co
 	l := lexers.Get(lexerName)
 	if l == nil {
 		l = lexers.Fallback
+	} else {
+		l = chroma.Coalesce(l)
 	}
 	return syntaxHighlight(st, source, l, bg)
 }

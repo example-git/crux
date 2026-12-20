@@ -17,8 +17,10 @@ export function ModelPopover(props: { client: CruxState; close: () => void; slot
   onMount(() => {
     search.focus();
     const outside = (event: MouseEvent) => { if (!root.parentElement?.contains(event.target as Node)) props.close(); };
+    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape' && !root.contains(event.target as Node)) { event.preventDefault(); props.close(); } };
     document.addEventListener('mousedown', outside);
-    onCleanup(() => document.removeEventListener('mousedown', outside));
+    document.addEventListener('keydown', escape, true);
+    onCleanup(() => { document.removeEventListener('mousedown', outside); document.removeEventListener('keydown', escape, true); });
   });
   const providers = () => (client.state.workspace?.provider_surfaces ?? []).filter(provider => !client.state.workspace?.config.providers?.[provider.id]?.disable);
   const selected = () => client.selectedModel(slot());

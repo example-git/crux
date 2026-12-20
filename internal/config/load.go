@@ -731,6 +731,17 @@ func (c *Config) configureProvidersWithMigration(ctx context.Context, store *Con
 
 	discoverCtx, discoverCancel := context.WithTimeout(ctx, 3*time.Second)
 	for id, pc := range c.Providers.Seq2() {
+		if knownProviderNames[id] && pc.Plugin != nil && !pc.Disable && !c.isUnavailableRegisteredProvider(id) {
+			if target := codexCatalogTarget(snapshot, pc); target != "" {
+				wg.Go(func() {
+					models := discoverCodexCatalog(discoverCtx, target, pc)
+					mu.Lock()
+					discoveryResults[id] = discoveryResult{models: models}
+					mu.Unlock()
+				})
+			}
+			continue
+		}
 		if knownProviderNames[id] || pc.Plugin != nil || c.isUnavailableRegisteredProvider(id) {
 			continue
 		}
@@ -771,6 +782,10 @@ func (c *Config) configureProvidersWithMigration(ctx context.Context, store *Con
 	// Validate the custom providers.
 	for id, providerConfig := range c.Providers.Seq2() {
 		if knownProviderNames[id] {
+			if result, ok := discoveryResults[id]; ok && len(result.models) > 0 {
+				providerConfig.Models = result.models
+				c.Providers.Set(id, providerConfig)
+			}
 			continue
 		}
 		if providerConfig.Plugin != nil || c.isUnavailableRegisteredProvider(id) {
@@ -2351,9 +2366,24 @@ func isAppleTerminalFromEnvironment(environment env.Env) bool {
 // form. Matching is case-insensitive and accepts snake_case variants
 // (e.g. "pre_tool_use" → "PreToolUse").
 func normalizeHookEvent(name string) string {
-	switch strings.ToLower(strings.ReplaceAll(name, "_", "")) {
+	normalized := strings.NewReplacer("_", "", "-", "").Replace(strings.ToLower(name))
+	switch normalized {
 	case "pretooluse":
 		return "PreToolUse"
+	case "posttooluse":
+		return "PostToolUse"
+	case "posttoolusefailure":
+		return "PostToolUseFailure"
+	case "userpromptsubmit":
+		return "UserPromptSubmit"
+	case "stop":
+		return "Stop"
+	case "subagentstop":
+		return "SubagentStop"
+	case "sessionstart":
+		return "SessionStart"
+	case "precompact":
+		return "PreCompact"
 	default:
 		return name
 	}

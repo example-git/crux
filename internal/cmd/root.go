@@ -159,6 +159,7 @@ func runWorkspaceTUIWithPrompt(ctx context.Context, ws workspace.Workspace, sess
 		tea.WithEnvironment(environment),
 		tea.WithContext(ctx),
 		tea.WithFilter(inputFilter.Filter),
+		tea.WithInputCoalescer(inputFilter.Coalesce),
 	)
 	go ws.Subscribe(program)
 	if _, err := program.Run(); err != nil {

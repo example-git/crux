@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"testing"
 
@@ -22,10 +23,19 @@ var (
 		"journal_mode":  "WAL",
 		"page_size":     "4096",
 		"temp_store":    "MEMORY",
-		"cache_size":    "-8000",
+		"cache_size":    "-32000",
+		"mmap_size":     "67108864",
 		"synchronous":   "NORMAL",
-		"secure_delete": "ON",
+		"secure_delete": "FAST",
 		"busy_timeout":  "30000",
+	}
+	readPragmas = map[string]string{
+		"foreign_keys": "ON",
+		"temp_store":   "MEMORY",
+		"cache_size":   "-16000",
+		"mmap_size":    "67108864",
+		"busy_timeout": "30000",
+		"query_only":   "ON",
 	}
 	gooseInitOnce sync.Once
 	gooseInitErr  error
@@ -50,6 +60,7 @@ func init() {
 // crux process from racing the storage.
 type connEntry struct {
 	db       *sql.DB
+	reader   *sql.DB
 	refCount int
 	lock     *dataDirLock
 }
@@ -176,7 +187,20 @@ func Connect(ctx context.Context, dataDir string, opts ...ConnectOption) (*sql.D
 		return nil, fmt.Errorf("failed to apply migrations: %w", err)
 	}
 
-	pool[absPath] = &connEntry{db: conn, refCount: 1, lock: lock}
+	var reader *sql.DB
+	if r, rErr := openDBReadOnly(dbPath); rErr == nil {
+		r.SetMaxOpenConns(max(4, runtime.NumCPU()))
+		if pingErr := r.PingContext(ctx); pingErr == nil {
+			reader = r
+		} else {
+			_ = r.Close()
+			slog.Debug("Failed to ping read-only SQLite pool; falling back to writer", "error", pingErr)
+		}
+	} else {
+		slog.Debug("Failed to open read-only SQLite pool; falling back to writer", "error", rErr)
+	}
+
+	pool[absPath] = &connEntry{db: conn, reader: reader, refCount: 1, lock: lock}
 	return conn, nil
 }
 
@@ -226,6 +250,9 @@ func releaseEntryLocked(path string, entry *connEntry) error {
 	}
 
 	delete(pool, path)
+	if entry.reader != nil {
+		_ = entry.reader.Close()
+	}
 	closeErr := entry.db.Close()
 	if entry.lock != nil {
 		entry.lock.release()
@@ -239,6 +266,9 @@ func ResetPool() {
 	poolMu.Lock()
 	defer poolMu.Unlock()
 	for path, entry := range pool {
+		if entry.reader != nil {
+			_ = entry.reader.Close()
+		}
 		entry.db.Close()
 		if entry.lock != nil {
 			entry.lock.release()

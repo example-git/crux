@@ -74,7 +74,7 @@ type CruxLogsParams struct {
 }
 
 func NewCruxLogsTool(logFile string) fantasy.AgentTool {
-	return fantasy.NewAgentTool(
+	return fantasy.NewParallelAgentTool(
 		CruxLogsToolName,
 		cruxLogsDescription(),
 		func(ctx context.Context, params CruxLogsParams, call fantasy.ToolCall) (fantasy.ToolResponse, error) {

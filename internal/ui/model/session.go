@@ -218,7 +218,8 @@ func loadSessionFiles(ctx context.Context, ws workspace.Workspace, sessionID str
 }
 
 // handleFileEvent processes file change events and updates the session file
-// list with new or updated file information.
+// list incrementally for the changed file path when possible, falling back to
+// a full reload only for unseen non-initial versions.
 func (m *UI) handleFileEvent(file history.File) tea.Cmd {
 	if m.session == nil || file.SessionID != m.session.ID {
 		return nil
@@ -229,6 +230,56 @@ func (m *UI) handleFileEvent(file history.File) tea.Cmd {
 	generation := m.sessionFilesFetchGen
 	ws := m.com.Workspace
 	id := ws.AuthenticationWorkspaceID()
+
+	existingIdx := -1
+	for i := range m.sessionFiles {
+		if m.sessionFiles[i].FirstVersion.Path == file.Path {
+			existingIdx = i
+			break
+		}
+	}
+	if existingIdx >= 0 || file.Version == history.InitialVersion {
+		snapshot := slices.Clone(m.sessionFiles)
+		return func() tea.Msg {
+			if existingIdx >= 0 {
+				entry := snapshot[existingIdx]
+				if file.Version < entry.FirstVersion.Version {
+					entry.FirstVersion = file
+				}
+				if file.Version >= entry.LatestVersion.Version {
+					entry.LatestVersion = file
+				}
+				_, additions, deletions := diff.GenerateDiff(entry.FirstVersion.Content, entry.LatestVersion.Content, entry.FirstVersion.Path)
+				entry.Created = !entry.FirstVersion.Exists && entry.LatestVersion.Exists
+				entry.Additions = additions
+				entry.Deletions = deletions
+				snapshot[existingIdx] = entry
+			} else {
+				snapshot = append(snapshot, SessionFile{
+					FirstVersion:  file,
+					LatestVersion: file,
+					Created:       false,
+				})
+			}
+			slices.SortFunc(snapshot, func(a, b SessionFile) int {
+				if a.LatestVersion.UpdatedAt > b.LatestVersion.UpdatedAt {
+					return -1
+				}
+				if a.LatestVersion.UpdatedAt < b.LatestVersion.UpdatedAt {
+					return 1
+				}
+				return 0
+			})
+			return sessionFilesUpdatesMsg{
+				source:       ws,
+				workspaceID:  id,
+				sessionID:    sessionID,
+				generation:   generation,
+				sessionFiles: snapshot,
+			}
+		}
+	}
+
 	return func() tea.Msg {
 		ctx := workspace.ContextWithSessionWorkspace(context.Background(), id)
 		sessionFiles, err := loadSessionFiles(ctx, ws, sessionID)
@@ -267,7 +318,11 @@ func (m *UI) filesInfo(cwd string, width, maxItems int, isSection bool) string {
 		filesWithChanges = append(filesWithChanges, f)
 	}
 	if len(filesWithChanges) > 0 {
-		list = fileList(t, cwd, filesWithChanges, width, maxItems)
+		selectedIdx := -1
+		if isSection && m.focus == uiFocusSidebar {
+			selectedIdx = m.sidebarSelectedFileIdx
+		}
+		list = fileListWithSelection(t, cwd, filesWithChanges, width, maxItems, selectedIdx)
 	}
 
 	return lipgloss.NewStyle().Width(width).Render(fmt.Sprintf("%s\n\n%s", title, list))
@@ -276,6 +331,10 @@ func (m *UI) filesInfo(cwd string, width, maxItems int, isSection bool) string {
 // fileList renders a list of files with their diff statistics, truncating to
 // maxItems and showing a "...and N more" message if needed.
 func fileList(t *styles.Styles, cwd string, filesWithChanges []SessionFile, width, maxItems int) string {
+	return fileListWithSelection(t, cwd, filesWithChanges, width, maxItems, -1)
+}
+
+func fileListWithSelection(t *styles.Styles, cwd string, filesWithChanges []SessionFile, width, maxItems, selectedIdx int) string {
 	if maxItems <= 0 {
 		return ""
 	}
@@ -307,14 +366,22 @@ func fileList(t *styles.Styles, cwd string, filesWithChanges []SessionFile, widt
 			filePath = rel
 		}
 		filePath = fsext.DirTrim(filePath, 2)
+		prefix := ""
+		if selectedIdx == filesShown {
+			prefix = "› "
+		}
 		suffix := ""
 		if extraContent != "" {
 			suffix = " " + extraContent
 		}
-		maxPathWidth := max(width-lipgloss.Width(suffix), 0)
+		maxPathWidth := max(width-lipgloss.Width(prefix)-lipgloss.Width(suffix), 0)
 		filePath = ansi.Truncate(filePath, maxPathWidth, "…")
 
-		line := t.Files.Path.Render(filePath)
+		pathStyle := t.Files.Path
+		if selectedIdx == filesShown {
+			pathStyle = pathStyle.Bold(true).Underline(true)
+		}
+		line := pathStyle.Render(prefix + filePath)
 		if extraContent != "" {
 			line = fmt.Sprintf("%s %s", line, extraContent)
 		}

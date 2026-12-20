@@ -50,6 +50,9 @@ type AgentRecord struct {
 	UsageBaseline       AgentUsage `json:"usage_baseline"`
 	Usage               AgentUsage `json:"usage"`
 	NotificationEmitted bool       `json:"notification_emitted,omitempty"`
+	WorktreePath        string     `json:"worktree_path,omitempty"`
+	WorktreeBranch      string     `json:"worktree_branch,omitempty"`
+	WorktreeDiffSummary string     `json:"worktree_diff_summary,omitempty"`
 }
 
 type ImageRecord struct {

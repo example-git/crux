@@ -54,7 +54,9 @@ func (RunComplete) herdrEvent() {}
 
 // PermissionRequested indicates the agent is waiting for user approval.
 // Transitions to blocked.
-type PermissionRequested struct{}
+type PermissionRequested struct {
+	SessionID string
+}
 
 func (PermissionRequested) herdrEvent() {}
 
@@ -63,6 +65,20 @@ func (PermissionRequested) herdrEvent() {}
 type PermissionResolved struct{}
 
 func (PermissionResolved) herdrEvent() {}
+
+// QuestionRequested indicates the agent is waiting for user answers.
+// Transitions to blocked.
+type QuestionRequested struct {
+	SessionID string
+}
+
+func (QuestionRequested) herdrEvent() {}
+
+// QuestionResolved indicates a question prompt was answered or cancelled.
+// Transitions back to working if a run is active, idle otherwise.
+type QuestionResolved struct{}
+
+func (QuestionResolved) herdrEvent() {}
 
 // Summarizing indicates the agent is compacting context. Transitions
 // to working if not already active.
@@ -82,11 +98,13 @@ type Client struct {
 	socketPath string
 	paneID     string
 
-	mu        sync.Mutex
-	sessionID string
-	state     string
-	runActive bool
-	seq       uint64
+	mu             sync.Mutex
+	sessionID      string
+	state          string
+	runActive      bool
+	activeSessions map[string]struct{}
+	blockedCount   int
+	seq            uint64
 
 	snd sender
 }
@@ -197,9 +215,13 @@ func (c *Client) HandleEvent(ev Event) {
 	case RunComplete:
 		c.onRunComplete(e.SessionID)
 	case PermissionRequested:
-		c.onPermissionRequest()
+		c.onBlockedRequest(e.SessionID)
 	case PermissionResolved:
-		c.onPermissionResolved()
+		c.onBlockedResolved()
+	case QuestionRequested:
+		c.onBlockedRequest(e.SessionID)
+	case QuestionResolved:
+		c.onBlockedResolved()
 	case Summarizing:
 		c.onSummarizing()
 	}
@@ -216,14 +238,38 @@ func (c *Client) SetSessionID(id string) {
 	c.sessionID = id
 }
 
+func (c *Client) isWorkingLocked() bool {
+	return c.runActive || len(c.activeSessions) > 0
+}
+
+func (c *Client) markSessionActiveLocked(sessionID string) {
+	if sessionID != "" {
+		if c.activeSessions == nil {
+			c.activeSessions = make(map[string]struct{})
+		}
+		if c.sessionID == "" || !c.isSessionActiveLocked(c.sessionID) {
+			c.sessionID = sessionID
+		}
+		c.activeSessions[sessionID] = struct{}{}
+	} else {
+		c.runActive = true
+	}
+}
+
+func (c *Client) isSessionActiveLocked(sessionID string) bool {
+	if sessionID == "" || c.activeSessions == nil {
+		return false
+	}
+	_, ok := c.activeSessions[sessionID]
+	return ok
+}
+
 func (c *Client) onAssistantMessage(sessionID string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if sessionID != "" {
-		c.sessionID = sessionID
-	}
-	if !c.runActive {
-		c.runActive = true
+	wasWorking := c.isWorkingLocked()
+	c.markSessionActiveLocked(sessionID)
+	if !wasWorking && c.blockedCount == 0 {
 		c.reportLocked(stateWorking)
 	}
 }
@@ -231,29 +277,43 @@ func (c *Client) onAssistantMessage(sessionID string) {
 func (c *Client) onRunComplete(sessionID string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if sessionID != "" && c.activeSessions != nil {
+		delete(c.activeSessions, sessionID)
+		if len(c.activeSessions) > 0 {
+			// Another session (e.g. foreground turn while a background
+			// subagent finished) is still running; do not drop to idle.
+			return
+		}
+	}
 	c.runActive = false
+	c.blockedCount = 0
 	if sessionID != "" {
 		c.sessionID = sessionID
 	}
 	c.reportLocked(stateIdle)
 }
 
-func (c *Client) onPermissionRequest() {
+func (c *Client) onBlockedRequest(sessionID string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	// A permission request implies a run is active, even if no
-	// assistant message has arrived yet (e.g. tool calls that fire
-	// before any text output).
-	if !c.runActive {
-		c.runActive = true
-	}
+	// A permission or question prompt implies a run is active, even if no
+	// assistant message has arrived yet.
+	c.markSessionActiveLocked(sessionID)
+	c.blockedCount++
 	c.reportLocked(stateBlocked)
 }
 
-func (c *Client) onPermissionResolved() {
+func (c *Client) onBlockedResolved() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.runActive {
+	if c.blockedCount > 0 {
+		c.blockedCount--
+	}
+	if c.blockedCount > 0 {
+		c.reportLocked(stateBlocked)
+		return
+	}
+	if c.isWorkingLocked() {
 		c.reportLocked(stateWorking)
 	} else {
 		c.reportLocked(stateIdle)
@@ -263,10 +323,10 @@ func (c *Client) onPermissionResolved() {
 func (c *Client) onSummarizing() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !c.runActive {
-		c.runActive = true
+	c.runActive = true
+	if c.blockedCount == 0 {
+		c.reportLocked(stateWorking)
 	}
-	c.reportLocked(stateWorking)
 }
 
 // newRequestLocked builds a seq-stamped JSON-RPC request to herdr.

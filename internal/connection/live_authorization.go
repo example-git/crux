@@ -81,19 +81,20 @@ func (a *ClientAuthorization) AdmitRequest(ctx context.Context, state tls.Connec
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.ctx.Err() != nil || a.Authorize(ctx, state) != nil {
+	if l.ctx.Err() != nil {
 		return ctx, nil, ErrClientAuthorization
 	}
-	data, err := readClientAuthorization(ctx, a.path)
-	if err != nil {
+	peer, ok := verifiedPeerCertificate(state)
+	if !ok {
 		return ctx, nil, ErrClientAuthorization
 	}
-	grants, err := a.grants(data)
-	if err != nil {
-		return ctx, nil, err
+	snap, err := a.loadCached(ctx)
+	if err != nil || !snapshotAuthorizesPeer(snap, peer) {
+		return ctx, nil, ErrClientAuthorization
 	}
+	grants := snap.grants
 	l.reconcileLocked(grants)
-	principal := certificateFingerprint(state.PeerCertificates[0])
+	principal := certificateFingerprint(peer)
 	grantID, ok := grants[principal]
 	if !ok {
 		return ctx, nil, ErrClientAuthorization
@@ -220,6 +221,7 @@ func (l *liveAuthorization) revokeLocked(entry *principalRequests) {
 
 func (l *liveAuthorization) reconcileReceipt(ctx context.Context, receipt RevocationRecord) error {
 	l.mu.Lock()
+	l.authorization.invalidateCache()
 	data, err := readClientAuthorization(ctx, l.authorization.path)
 	if err == nil {
 		stored, ok := data.Revocations[receipt.OperationID]

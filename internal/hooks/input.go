@@ -21,25 +21,61 @@ const SupportedOutputVersion = 1
 // Claude Code hooks (which expect tool_input to be an object, not a
 // string).
 type Payload struct {
-	Event     string          `json:"event"`
-	SessionID string          `json:"session_id"`
-	CWD       string          `json:"cwd"`
-	ToolName  string          `json:"tool_name"`
-	ToolInput json.RawMessage `json:"tool_input"`
+	Event        string          `json:"event"`
+	SessionID    string          `json:"session_id"`
+	CWD          string          `json:"cwd"`
+	ToolName     string          `json:"tool_name"`
+	ToolInput    json.RawMessage `json:"tool_input"`
+	ToolResponse json.RawMessage `json:"tool_response,omitempty"`
+	Prompt       string          `json:"prompt,omitempty"`
+}
+
+// RunOptions supplies optional event-specific fields for Runner.RunWithOptions.
+type RunOptions struct {
+	ToolName         string
+	ToolInputJSON    string
+	ToolResponseJSON string
+	Prompt           string
+}
+
+const maxHookEnvValueBytes = 16 * 1024
+
+func truncateHookEnvValue(s string) string {
+	if len(s) <= maxHookEnvValueBytes {
+		return s
+	}
+	return s[:maxHookEnvValueBytes]
 }
 
 // BuildPayload constructs the JSON stdin payload for a hook command.
 func BuildPayload(eventName, sessionID, cwd, toolName, toolInputJSON string) []byte {
-	toolInput := json.RawMessage(toolInputJSON)
+	return BuildPayloadWithOptions(eventName, sessionID, cwd, RunOptions{
+		ToolName:      toolName,
+		ToolInputJSON: toolInputJSON,
+	})
+}
+
+// BuildPayloadWithOptions constructs the JSON stdin payload for any lifecycle event.
+func BuildPayloadWithOptions(eventName, sessionID, cwd string, opts RunOptions) []byte {
+	toolInput := json.RawMessage(opts.ToolInputJSON)
 	if !json.Valid(toolInput) {
 		toolInput = json.RawMessage("{}")
 	}
+	var toolResponse json.RawMessage
+	if opts.ToolResponseJSON != "" {
+		raw := json.RawMessage(opts.ToolResponseJSON)
+		if json.Valid(raw) {
+			toolResponse = raw
+		}
+	}
 	p := Payload{
-		Event:     eventName,
-		SessionID: sessionID,
-		CWD:       cwd,
-		ToolName:  toolName,
-		ToolInput: toolInput,
+		Event:        eventName,
+		SessionID:    sessionID,
+		CWD:          cwd,
+		ToolName:     opts.ToolName,
+		ToolInput:    toolInput,
+		ToolResponse: toolResponse,
+		Prompt:       opts.Prompt,
 	}
 	data, err := json.Marshal(p)
 	if err != nil {
@@ -76,6 +112,22 @@ func BuildEnvFrom(base []string, eventName, toolName, sessionID, cwd, projectDir
 		}
 	}
 
+	return env
+}
+
+func buildEnvWithOptions(base []string, eventName, sessionID, cwd, projectDir string, opts RunOptions) []string {
+	var env []string
+	if base == nil {
+		env = BuildEnv(eventName, opts.ToolName, sessionID, cwd, projectDir, opts.ToolInputJSON)
+	} else {
+		env = BuildEnvFrom(base, eventName, opts.ToolName, sessionID, cwd, projectDir, opts.ToolInputJSON)
+	}
+	if opts.Prompt != "" {
+		env = append(env, fmt.Sprintf("CRUX_USER_PROMPT=%s", truncateHookEnvValue(opts.Prompt)))
+	}
+	if opts.ToolResponseJSON != "" {
+		env = append(env, fmt.Sprintf("CRUX_TOOL_RESPONSE=%s", truncateHookEnvValue(opts.ToolResponseJSON)))
+	}
 	return env
 }
 

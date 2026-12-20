@@ -22,15 +22,11 @@ func TestSectionsLoad(t *testing.T) {
 	if sections[0].ID != "identity" {
 		t.Fatalf("expected identity first, got %s", sections[0].ID)
 	}
-	// Check it contains the token engine line
-	if !contains(full, "token engine") {
-		t.Fatal("missing token engine identity")
+	if !contains(full, "You are an expert software engineer and coding assistant working in Crux.") {
+		t.Fatal("missing identity section")
 	}
-	if !contains(full, "The main agent must prefer codebase_search over search") {
-		t.Fatal("missing main-agent codebase-search preference")
-	}
-	if !contains(full, "the relevant files are indexed") {
-		t.Fatal("missing indexed-files condition")
+	if !contains(full, "Prefer `codebase_search` first") {
+		t.Fatal("missing codebase_search guidance")
 	}
 }
 

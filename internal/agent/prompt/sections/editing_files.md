@@ -1,8 +1,5 @@
 <editing_files>
-- Read the relevant file context before editing.
-- Use LSP tools for symbol replacement and renames when available; use exact edits for surgical or non-code changes.
-- Match whitespace and include enough surrounding text to make replacements unique.
-- Prefer small edits over rewriting unrelated content.
-- If an edit misses, read the target again instead of guessing.
-- Never use nonexistent patch tools.
+- Always view the target lines of a file before editing it.
+- Use `edit` or `multiedit` for targeted changes, `lsp_replace_symbol` for replacing a whole function/method/type, `lsp_rename` for renames across files, and `write` for new files or full rewrites.
+- After `lsp_replace_symbol`, view the surrounding lines to make sure adjacent symbols were not cut off.
 </editing_files>

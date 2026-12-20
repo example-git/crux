@@ -809,6 +809,10 @@ func (bs *BackgroundShell) IsDone() bool {
 	return bs.Status().Terminal()
 }
 
+func (bs *BackgroundShell) Done() <-chan struct{} {
+	return bs.done
+}
+
 func (bs *BackgroundShell) Wait() {
 	<-bs.done
 }

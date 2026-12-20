@@ -39,7 +39,7 @@ func TestSavePublishesOnlyAfterRevisionCheckedWrite(t *testing.T) {
 	body, err := json.Marshal(map[string]string{"text": "after", "revision": before.Revision})
 	require.NoError(t, err)
 	request := func() *httptest.ResponseRecorder {
-		r := httptest.NewRequest(http.MethodPut, "/?path="+url.QueryEscape(path), strings.NewReader(string(body)))
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodPut, "/?path="+url.QueryEscape(path), strings.NewReader(string(body)))
 		r.SetPathValue("id", "workspace")
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)

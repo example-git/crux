@@ -67,6 +67,7 @@ type peerChannel struct {
 	menuMu                sync.Mutex
 	listChangedSubs       map[chan struct{}]struct{}
 	progressListeners     map[string]func(string)
+	messageDeltas         *peerMessageDeltaAssembler
 }
 
 type workspaceChannel struct {
@@ -235,6 +236,7 @@ func (c *Client) openPeerChannel(ctx context.Context) (*peerChannel, error) {
 		critical: make(chan peerChannelWrite, 64), state: make(chan peerChannelWrite, 128), workspace: make(chan peerChannelWrite, 512), telemetry: make(chan peerChannelWrite, 64),
 		pending: map[string]peerChannelPending{}, serverWorkspaces: map[string]proto.PeerWorkspaceSummary{}, stateRequirements: map[string]proto.PeerStateRequirement{},
 		listChangedSubs: map[chan struct{}]struct{}{}, progressListeners: map[string]func(string){},
+		messageDeltas: newPeerMessageDeltaAssembler(),
 	}
 	peer.lastHeartbeat.Store(time.Now().UnixNano())
 	connection.SetReadLimit(proto.MaxPeerChannelEnvelopeBytes)
@@ -247,7 +249,11 @@ func (c *Client) openPeerChannel(ctx context.Context) (*peerChannel, error) {
 	})
 	go peer.runWriter()
 	go peer.runReader()
-	if _, err := peer.command(ctx, "", proto.PeerTypeHello, proto.PeerHello{ClientID: c.clientID, Workspaces: c.workspaceSummaries()}); err != nil {
+	if _, err := peer.command(ctx, "", proto.PeerTypeHello, proto.PeerHello{
+		ClientID:   c.clientID,
+		Workspaces: c.workspaceSummaries(),
+		Features:   []string{proto.PeerFeatureMessageDelta},
+	}); err != nil {
 		peer.close(err)
 		return nil, err
 	}
@@ -685,7 +691,7 @@ func (peer *peerChannel) runReader() {
 				listener(progress.Line)
 			}
 		default:
-			event, err := decodePeerEvent(message)
+			event, err := peer.decodePeerEvent(message)
 			if err != nil {
 				peer.close(err)
 				return
@@ -702,6 +708,26 @@ func (peer *peerChannel) runReader() {
 				return
 			}
 		}
+	}
+}
+
+func (peer *peerChannel) decodePeerEvent(message proto.PeerDecodedMessage) (any, error) {
+	switch message.Envelope.Type {
+	case proto.PeerTypeEventMessage:
+		value := message.Payload.(*proto.PeerResourceEvent[proto.Message])
+		eventType := pubsub.EventType(value.Type)
+		if peer.messageDeltas != nil {
+			peer.messageDeltas.recordFull(message.Envelope.WorkspaceID, eventType, value.Payload)
+		}
+		return pubsub.Event[proto.Message]{Type: eventType, Payload: value.Payload}, nil
+	case proto.PeerTypeEventMessageDelta:
+		value := message.Payload.(*proto.PeerResourceEvent[proto.MessageDelta])
+		if peer.messageDeltas == nil {
+			return nil, errors.New("peer message delta assembler is unavailable")
+		}
+		return peer.messageDeltas.applyDelta(message.Envelope.WorkspaceID, pubsub.EventType(value.Type), value.Payload)
+	default:
+		return decodePeerEvent(message)
 	}
 }
 

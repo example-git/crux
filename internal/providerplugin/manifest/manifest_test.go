@@ -263,6 +263,15 @@ func TestCheckedInSchemaIsCurrent(t *testing.T) {
 	require.NoError(t, err)
 	checkedIn := readRepoFile(t, "provider-plugin.schema.json")
 	require.Equal(t, normalizeSchemaLineEndings(generated), normalizeSchemaLineEndings(checkedIn), "run `task schema` to update provider-plugin.schema.json")
+	require.Equal(t, normalizeSchemaLineEndings(generated), normalizeSchemaLineEndings(embeddedProviderSchemaJSON), "embedded provider-plugin.schema.json is stale")
+
+	presetGen, err := PresetSchemaJSON()
+	require.NoError(t, err)
+	require.Equal(t, normalizeSchemaLineEndings(presetGen), normalizeSchemaLineEndings(embeddedPresetSchemaJSON), "embedded provider-preset-plugin.schema.json is stale")
+
+	imageGen, err := ImageSchemaJSON()
+	require.NoError(t, err)
+	require.Equal(t, normalizeSchemaLineEndings(imageGen), normalizeSchemaLineEndings(embeddedImageSchemaJSON), "embedded image-provider-plugin.schema.json is stale")
 }
 
 func TestDecodeStrictRejectsUnknownAndTrailingData(t *testing.T) {

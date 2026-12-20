@@ -61,6 +61,8 @@ func TestThirdTurnSignedThinkingOnGeminiWire(t *testing.T) {
 
 	for _, thinking := range []string{"signed thought\nwith original whitespace  ", ""} {
 		t.Run(thinking, func(t *testing.T) {
+			t.Parallel()
+
 			requests := make(chan wireEnvelope, 1)
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path != "/v1internal:streamGenerateContent" {

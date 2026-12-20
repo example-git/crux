@@ -15,6 +15,14 @@ let window;
 let quitting = false;
 
 app.setName('Crux');
+const primary = app.requestSingleInstanceLock();
+if (!primary) app.quit();
+app.on('second-instance', () => {
+  if (!window || window.isDestroyed()) return;
+  if (window.isMinimized()) window.restore();
+  window.show();
+  window.focus();
+});
 Menu.setApplicationMenu(Menu.buildFromTemplate([
   ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
   { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' },
@@ -35,7 +43,7 @@ app.on('before-quit', event => {
 });
 app.on('window-all-closed', () => app.quit());
 
-void app.whenReady().then(async () => {
+if (primary) void app.whenReady().then(async () => {
   host = startHost(binary, args, { cwd: process.env.INIT_CWD ?? (app.isPackaged ? app.getPath('home') : root) });
   const origin = await host.ready;
   host.child.on('exit', (code, signal) => {
@@ -73,7 +81,7 @@ void app.whenReady().then(async () => {
     return result.canceled ? null : result.filePaths[0];
   });
   window.webContents.setWindowOpenHandler(({ url, frameName }) => {
-    if (url === 'about:blank' && frameName === 'crux-task-panel') return { action: 'allow', overrideBrowserWindowOptions: { parent: window, title: 'Crux tasks and terminal', width: 900, height: 600, minWidth: 480, minHeight: 260, frame: true, backgroundColor: '#201f26', webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true } } };
+    if (url === 'about:blank' && frameName === 'crux-task-panel') return { action: 'allow', overrideBrowserWindowOptions: { parent: window, title: 'Crux tasks and terminal', width: 900, height: 600, minWidth: 480, minHeight: 260, frame: true, backgroundColor: '#00000000', ...translucency, webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true } } };
     openExternal(url);
     return { action: 'deny' };
   });

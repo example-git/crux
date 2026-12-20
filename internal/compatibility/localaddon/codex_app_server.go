@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -24,6 +25,8 @@ import (
 	"github.com/example-git/crux/internal/client"
 	"github.com/example-git/crux/internal/compatibility"
 	"github.com/example-git/crux/internal/config"
+	"github.com/example-git/crux/internal/connection"
+	"github.com/example-git/crux/internal/lock"
 	"github.com/example-git/crux/internal/proto"
 	"github.com/example-git/crux/internal/providerregistry"
 	"github.com/example-git/crux/internal/pubsub"
@@ -37,10 +40,14 @@ import (
 const (
 	codexServerReadyTimeout = 10 * time.Second
 	codexThreadUnloadDelay  = 30 * time.Minute
+	RemoteConnectionEnv     = "CRUX_CONNECTION"
 )
 
 var (
 	codexClientFactory              = client.DefaultClient
+	codexRemoteClientFactory        = client.NewAuthenticatedClient
+	codexRemoteConnectionLookup     = connection.Get
+	codexRemoteRuntimeCollector     = client.CollectRemoteRuntime
 	codexThreadUnloadDelayForBridge = codexThreadUnloadDelay
 )
 
@@ -258,6 +265,7 @@ type codexNativeBridge struct {
 	server             *exec.Cmd
 	serverDone         chan error
 	ready              bool
+	remoteConnection   *connection.Connection
 	defaultCWD         string
 	activeCWD          string
 	workspaces         map[string]*codexNativeWorkspace
@@ -299,8 +307,40 @@ func newCodexNativeBridge(ctx context.Context, invocation compatibility.Invocati
 	return b, nil
 }
 
+func lookupCompatibilityEnv(environment []string, key string) string {
+	for _, entry := range environment {
+		k, v, ok := strings.Cut(entry, "=")
+		if ok && k == key {
+			return v
+		}
+	}
+	return os.Getenv(key)
+}
+
 func connectCodexNativeBridge(ctx context.Context, invocation compatibility.Invocation, request compatibility.Request) (*codexNativeBridge, error) {
 	b := newCodexNativeBridgeState(ctx, invocation, request)
+	if connName := strings.TrimSpace(lookupCompatibilityEnv(invocation.Env, RemoteConnectionEnv)); connName != "" {
+		saved, exists, err := codexRemoteConnectionLookup(ctx, connName)
+		if err != nil {
+			return nil, fmt.Errorf("load saved connection %q from %s: %w", connName, RemoteConnectionEnv, err)
+		}
+		if !exists {
+			return nil, fmt.Errorf("saved connection %q from %s not found", connName, RemoteConnectionEnv)
+		}
+		b.remoteConnection = &saved
+		probe, err := codexRemoteClientFactory(request.WorkingDir, saved)
+		if err != nil {
+			return nil, fmt.Errorf("create authenticated client for %q: %w", saved.Name, err)
+		}
+		probeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		err = probe.Health(probeCtx)
+		cancel()
+		if err != nil {
+			return nil, fmt.Errorf("connect to remote Crux server %q (%s): %w", saved.Name, saved.Address, err)
+		}
+		b.ready = true
+		return b, nil
+	}
 	probe, err := codexClientFactory(request.WorkingDir)
 	if err != nil {
 		return nil, err
@@ -312,14 +352,48 @@ func connectCodexNativeBridge(ctx context.Context, invocation compatibility.Invo
 		b.ready = true
 		return b, nil
 	}
+	cacheDir := filepath.Join(config.GlobalCacheDir(), "server-compat")
+	if mkErr := os.MkdirAll(cacheDir, 0o700); mkErr == nil {
+		if release, lockErr := lock.File(ctx, filepath.Join(cacheDir, "start.lock")); lockErr == nil {
+			defer release()
+			reprobeCtx, reprobeCancel := context.WithTimeout(ctx, 250*time.Millisecond)
+			reprobeErr := probe.Health(reprobeCtx)
+			reprobeCancel()
+			if reprobeErr == nil {
+				b.ready = true
+				return b, nil
+			}
+		} else {
+			slog.Warn("Failed to acquire compatibility server spawn lock; proceeding without single-flight", "error", lockErr)
+		}
+	}
 	cmd := exec.CommandContext(context.Background(), invocation.Executable, "server")
 	cmd.Dir = request.WorkingDir
 	cmd.Env = codexNativeServerEnvironment(invocation.Env)
-	cmd.Stdout = invocation.Stderr
-	cmd.Stderr = invocation.Stderr
+	detachCompatServerProcess(cmd)
+	var logClosers []io.Closer
+	closeLogs := func() {
+		for _, closer := range logClosers {
+			_ = closer.Close()
+		}
+	}
+	if stdoutFile, openErr := os.OpenFile(filepath.Join(cacheDir, "stdout.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); openErr == nil {
+		cmd.Stdout = stdoutFile
+		logClosers = append(logClosers, stdoutFile)
+	} else {
+		cmd.Stdout = io.Discard
+	}
+	if stderrFile, openErr := os.OpenFile(filepath.Join(cacheDir, "stderr.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); openErr == nil {
+		cmd.Stderr = stderrFile
+		logClosers = append(logClosers, stderrFile)
+	} else {
+		cmd.Stderr = io.Discard
+	}
 	if err := cmd.Start(); err != nil {
+		closeLogs()
 		return nil, fmt.Errorf("start Crux server: %w", err)
 	}
+	closeLogs()
 	b.server = cmd
 	b.serverDone = make(chan error, 1)
 	go func() { b.serverDone <- cmd.Wait() }()
@@ -405,25 +479,62 @@ func (b *codexNativeBridge) Close() error {
 				cleanupErrors = append(cleanupErrors, fmt.Errorf("wait for compatibility server: %w", waitErr))
 			}
 		default:
-			killErr := b.server.Process.Kill()
-			killed := killErr == nil
-			if killErr != nil && !errors.Is(killErr, os.ErrProcessDone) {
-				cleanupErrors = append(cleanupErrors, fmt.Errorf("terminate compatibility server: %w", killErr))
-			}
-			waitTimer := time.NewTimer(codexServerReadyTimeout)
-			select {
-			case waitErr := <-b.serverDone:
-				if waitErr != nil && !killed {
-					cleanupErrors = append(cleanupErrors, fmt.Errorf("wait for compatibility server: %w", waitErr))
-				}
-				if !waitTimer.Stop() {
-					select {
-					case <-waitTimer.C:
-					default:
+			shouldKill := !b.ready
+			if b.ready {
+				probe, probeErr := codexClientFactory(b.request.WorkingDir)
+				if probeErr != nil {
+					shouldKill = true
+				} else {
+					shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), codexServerReadyTimeout)
+					shutdownErr := probe.ShutdownServerIfIdle(shutdownCtx)
+					cancelShutdown()
+					if shutdownErr == nil {
+						waitTimer := time.NewTimer(codexServerReadyTimeout)
+						select {
+						case waitErr := <-b.serverDone:
+							if !waitTimer.Stop() {
+								select {
+								case <-waitTimer.C:
+								default:
+								}
+							}
+							if waitErr != nil {
+								cleanupErrors = append(cleanupErrors, fmt.Errorf("wait for compatibility server: %w", waitErr))
+							}
+						case <-waitTimer.C:
+							shouldKill = true
+						}
+					} else {
+						healthCtx, cancelHealth := context.WithTimeout(context.Background(), 250*time.Millisecond)
+						healthErr := probe.Health(healthCtx)
+						cancelHealth()
+						if healthErr != nil {
+							shouldKill = true
+						}
 					}
 				}
-			case <-waitTimer.C:
-				cleanupErrors = append(cleanupErrors, errors.New("timed out waiting for compatibility server to exit"))
+			}
+			if shouldKill {
+				killErr := b.server.Process.Kill()
+				killed := killErr == nil
+				if killErr != nil && !errors.Is(killErr, os.ErrProcessDone) {
+					cleanupErrors = append(cleanupErrors, fmt.Errorf("terminate compatibility server: %w", killErr))
+				}
+				waitTimer := time.NewTimer(codexServerReadyTimeout)
+				select {
+				case waitErr := <-b.serverDone:
+					if waitErr != nil && !killed {
+						cleanupErrors = append(cleanupErrors, fmt.Errorf("wait for compatibility server: %w", waitErr))
+					}
+					if !waitTimer.Stop() {
+						select {
+						case <-waitTimer.C:
+						default:
+						}
+					}
+				case <-waitTimer.C:
+					cleanupErrors = append(cleanupErrors, errors.New("timed out waiting for compatibility server to exit"))
+				}
 			}
 		}
 	}
@@ -441,13 +552,41 @@ func (b *codexNativeBridge) workspace(cwd string) (*codexNativeWorkspace, error)
 	if existing := b.workspaces[cwd]; existing != nil {
 		return existing, nil
 	}
-	c, err := codexClientFactory(cwd)
-	if err != nil {
-		return nil, err
-	}
-	ws, err := c.CreateWorkspace(b.ctx, proto.Workspace{Path: cwd, Env: b.invocation.Env, Version: version.Version})
-	if err != nil {
-		return nil, err
+	var (
+		c   *client.Client
+		ws  *proto.Workspace
+		err error
+	)
+	if b.remoteConnection != nil {
+		c, err = codexRemoteClientFactory(cwd, *b.remoteConnection)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := c.NegotiateRemoteRuntime(b.ctx); err != nil {
+			return nil, err
+		}
+		proposal, err := codexRemoteRuntimeCollector(b.ctx, c, false, 1, nil, cwd)
+		if err != nil {
+			return nil, err
+		}
+		ws, err = c.CreateWorkspace(b.ctx, proto.Workspace{
+			Path:          cwd,
+			AuthorityMode: "client",
+			Runtime:       proposal,
+			Version:       version.Version,
+		})
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		c, err = codexClientFactory(cwd)
+		if err != nil {
+			return nil, err
+		}
+		ws, err = c.CreateWorkspace(b.ctx, proto.Workspace{Path: cwd, Env: b.invocation.Env, Version: version.Version})
+		if err != nil {
+			return nil, err
+		}
 	}
 	keepaliveCtx, keepaliveCancel := context.WithCancel(b.ctx)
 	events, err := c.SubscribeEvents(keepaliveCtx, ws.ID)

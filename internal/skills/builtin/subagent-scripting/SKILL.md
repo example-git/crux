@@ -48,12 +48,15 @@ The API remains available after a shell detaches, but closes with its owning coo
 | --- | --- |
 | `subagents.types()` | List available generic and named presets. |
 | `subagents.list()` | List tasks visible to the bound session. |
-| `subagents.start({prompt, subagent_type})` | Start a background task and return its task object; type is optional. |
+| `subagents.start({prompt, subagent_type, worktree})` | Start a background task and return its task object; `subagent_type` and `worktree` (bool, isolated git worktree branch) are optional. |
 | `subagents.output(id)` | Read the current task output without waiting. |
 | `subagents.wait(id)` | Wait until terminal or caller cancellation. |
 | `subagents.wait(id, {timeout_ms: 30000})` | Wait up to the explicit limit and return the current result. |
+| `subagents.wait_any(ids, {timeout_ms: 30000})` | Reactively wait until any task in `ids` reaches a terminal state (or timeout), returning `{completed, pending}`. |
 | `subagents.stop(id)` | Stop the task and return its state. |
 | `subagents.continue(id, prompt)` | Start a new task continuing a terminal task's transcript. |
+| `subagents.steer(id, prompt)` | Inject mid-turn guidance into a running subagent (or continue if already terminal). |
+| `subagents.cleanup_worktree(id)` | Remove the git worktree and branch created for a terminal worktree subagent. |
 
 Pass this JavaScript as the `code` value of `subagent_script`, or save it for the CLI's `script` command:
 
@@ -79,22 +82,26 @@ All successful CLI responses are JSON. Use actual IDs returned by `start` or `li
 crux subagent types
 crux subagent list
 crux subagent start "Review the parser"
+crux subagent start --worktree "Refactor the lexer in isolation"
 crux subagent start --prompt-file task.txt
 crux subagent output a12345678
 crux subagent wait a12345678 --timeout 30s
+crux subagent wait-any a12345678 a87654321 --timeout 30s
+crux subagent steer a12345678 "Focus on error paths first"
 crux subagent stop a12345678
 crux subagent continue a12345678 "Check the remaining edge cases"
+crux subagent cleanup-worktree a12345678
 ```
 
-Select a discovered preset with `--type <name>`. `--prompt-file -` reads the exact prompt from stdin; do not combine prompt-file input with positional prompt text.
+Select a discovered preset with `--type <name>` and enable isolated git worktree execution with `--worktree`. `--prompt-file -` reads the exact prompt from stdin; do not combine prompt-file input with positional prompt text.
 
 For structured requests, send one JSON object to `crux subagent call`:
 
 ```sh
-printf '%s\n' '{"action":"start","prompt":"Review the parser"}' | crux subagent call
+printf '%s\n' '{"action":"start","prompt":"Review the parser","worktree":true}' | crux subagent call
 ```
 
-The accepted fields are `action`, `task_id`, `prompt`, `subagent_type`, and `timeout_ms`. Actions are `types`, `list`, `start`, `output`, `wait`, `stop`, and `continue`. Unknown fields and fields inapplicable to the chosen action are rejected. Session IDs are not request parameters.
+The accepted fields are `action`, `task_id`, `task_ids`, `prompt`, `subagent_type`, `worktree`, and `timeout_ms`. Actions are `types`, `list`, `start`, `output`, `wait`, `wait_any`, `stop`, `continue`, `steer`, and `cleanup_worktree`. Unknown fields and fields inapplicable to the chosen action are rejected. Session IDs are not request parameters.
 
 Python can inherit the binding and call the JSON interface directly:
 

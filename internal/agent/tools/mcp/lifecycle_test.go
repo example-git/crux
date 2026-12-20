@@ -407,3 +407,46 @@ func TestGetOrRenewClient_RestoresPromptsAndResources(t *testing.T) {
 	require.Equal(t, Counts{Tools: 1, Prompts: 1, Resources: 1}, info.Counts,
 		"reported counts must match the restored registries")
 }
+
+func TestGetOrRenewClient_UsesHealthyTTLAndRenewsAfterClear(t *testing.T) {
+	runtime := newManager()
+	t.Cleanup(func() { _ = runtime.Close(context.Background()) })
+	const name = "test-healthy-ttl"
+	t.Cleanup(func() {
+		if s, ok := runtime.sessions.Take(name); ok {
+			_ = s.Close()
+		}
+		runtime.clearMCPData(name)
+		runtime.states.Del(name)
+	})
+
+	cfg := config.NewTestStore(&config.Config{MCP: config.MCPs{name: {Type: config.MCPStdio}}})
+	sess, _ := liveSession(t, "echo")
+	runtime.sessions.Set(name, sess)
+
+	// First call pings and marks healthy.
+	got, err := runtime.getOrRenewClient(context.Background(), cfg, name)
+	require.NoError(t, err)
+	require.Same(t, sess, got)
+	require.True(t, runtime.isRecentlyHealthy(name, sess))
+
+	// Close the underlying session while still within TTL: fast path returns
+	// without pinging, and clearing healthy forces ping + renewal.
+	require.NoError(t, sess.Close())
+	gotFast, err := runtime.getOrRenewClient(context.Background(), cfg, name)
+	require.NoError(t, err)
+	require.Same(t, sess, gotFast)
+
+	replacement, _ := liveSession(t, "echo")
+	t.Cleanup(func() { _ = replacement.Close() })
+	origNewSession := runtime.newSession
+	runtime.newSession = func(context.Context, *config.ConfigStore, string, config.MCPConfig, config.VariableResolver, bool) (*ClientSession, error) {
+		return replacement, nil
+	}
+	t.Cleanup(func() { runtime.newSession = origNewSession })
+
+	runtime.lastHealthy.Del(name)
+	renewed, err := runtime.getOrRenewClient(context.Background(), cfg, name)
+	require.NoError(t, err)
+	require.Same(t, replacement, renewed)
+}

@@ -231,6 +231,12 @@ export function createCruxState() {
         } else {
           if (!state.messages[value.id]) set('messageIDs', ids => [...ids, value.id]);
           set('messages', value.id, reconcile(structuredClone(value)));
+          if (event.payload.type === 'created' && value.role === 'user' && state.queued.length) {
+            const text = (value.parts ?? []).filter((part: { type: string }) => part.type === 'text').map((part: { data: { text?: string } }) => part.data.text ?? '').join('\n').trim();
+            const index = state.queued.findIndex(prompt => prompt.delivery_mode === 'steer' && prompt.prompt.trim() === text);
+            if (index >= 0) { queueRead++; set('queued', items => items.filter((_, position) => position !== index)); }
+            refreshSoon('queue', refreshQueue);
+          }
         }
         set('messageRevision', revision => revision + 1);
         break;

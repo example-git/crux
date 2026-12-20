@@ -85,8 +85,11 @@ func NewWriteTool(
 					return fantasy.NewTextErrorResponse(fmt.Sprintf("Path is a directory, not a file: %s", filePath)), nil
 				}
 
-				modTime := fileInfo.ModTime().Truncate(time.Second)
+				modTime := fileInfo.ModTime()
 				lastRead := filetracker.LastReadTime(ctx, sessionID, filePath)
+				if lastRead.Nanosecond() == 0 {
+					modTime = modTime.Truncate(time.Second)
+				}
 				if modTime.After(lastRead) {
 					return fantasy.NewTextErrorResponse(fmt.Sprintf("File %s has been modified since it was last read.\nLast modification: %s\nLast read: %s\n\nPlease read the file again before modifying it.",
 						filePath, modTime.Format(time.RFC3339), lastRead.Format(time.RFC3339))), nil
@@ -182,10 +185,13 @@ func NewWriteTool(
 
 			filetracker.RecordRead(ctx, sessionID, filePath)
 
-			queueLSPChange(lspManager, params.FilePath)
+			diagText := notifyAndCollectFastFileErrors(ctx, lspManager, filePath)
 
 			result := fmt.Sprintf("File successfully written: %s", filePath)
 			result = fmt.Sprintf("<result>\n%s\n</result>", result)
+			if diagText != "" {
+				result += "\n" + strings.TrimLeft(diagText, "\n")
+			}
 			return fantasy.WithResponseMetadata(
 				fantasy.NewTextResponse(result),
 				WriteResponseMetadata{

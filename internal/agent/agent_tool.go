@@ -115,7 +115,31 @@ func (c *coordinator) currentAgentDefinitions() ([]agentDefinition, error) {
 	if c.loadAgentDefinitions == nil {
 		return nil, nil
 	}
-	return c.loadAgentDefinitions(c.cfg.WorkingDir(), c.cfg.Config())
+	workingDir := c.cfg.WorkingDir()
+	cfg := c.cfg.Config()
+	if !c.defaultAgentDefinitionsLoader {
+		return c.loadAgentDefinitions(workingDir, cfg)
+	}
+	sig := agentDefinitionsSignature(workingDir)
+	c.agentDefsCacheMu.RLock()
+	if c.agentDefsCacheValid && c.agentDefsCacheSig == sig && c.agentDefsCacheCfg == cfg {
+		cached := slices.Clone(c.agentDefsCacheValue)
+		c.agentDefsCacheMu.RUnlock()
+		return cached, nil
+	}
+	c.agentDefsCacheMu.RUnlock()
+
+	definitions, err := c.loadAgentDefinitions(workingDir, cfg)
+	if err != nil {
+		return nil, err
+	}
+	c.agentDefsCacheMu.Lock()
+	c.agentDefsCacheSig = sig
+	c.agentDefsCacheCfg = cfg
+	c.agentDefsCacheValue = slices.Clone(definitions)
+	c.agentDefsCacheValid = true
+	c.agentDefsCacheMu.Unlock()
+	return definitions, nil
 }
 
 func (c *coordinator) currentAgentToolDescription(taskCfg config.Agent) string {
@@ -239,6 +263,14 @@ func (c *coordinator) buildCustomAgentPreset(
 	ctx context.Context,
 	definition agentDefinition,
 ) (presetSubagent, error) {
+	return c.buildCustomAgentPresetWithWorkingDir(ctx, definition, "")
+}
+
+func (c *coordinator) buildCustomAgentPresetWithWorkingDir(
+	ctx context.Context,
+	definition agentDefinition,
+	workingDirOverride string,
+) (presetSubagent, error) {
 	allowedTools := c.customAgentTools(definition)
 	model := definition.Model
 	agentCfg := config.Agent{
@@ -254,11 +286,11 @@ func (c *coordinator) buildCustomAgentPreset(
 		AllowedTools:         allowedTools,
 		AllowedMCP:           map[string][]string{},
 	}
-	promptTemplate, err := c.currentSubagentPromptTemplate()
+	promptTemplate, err := c.subagentPromptTemplateForDir(workingDirOverride)
 	if err != nil {
 		return presetSubagent{}, err
 	}
-	customAgent, err := c.buildAgentWithSnapshot(ctx, promptTemplate, agentCfg, true, c.modelSnapshotForContext(ctx))
+	customAgent, err := c.buildAgentWithSnapshotAndWorkingDir(ctx, promptTemplate, agentCfg, true, c.modelSnapshotForContext(ctx), workingDirOverride)
 	if err != nil {
 		return presetSubagent{}, fmt.Errorf(
 			"building custom agent from %q: %w",
@@ -349,9 +381,30 @@ func (c *coordinator) runAgentTool(
 	)
 }
 
+func (c *coordinator) subagentPromptTemplateForDir(workingDirOverride string) (*prompt.Prompt, error) {
+	if workingDirOverride == "" {
+		return c.currentSubagentPromptTemplate()
+	}
+	c.skillsMu.RLock()
+	activeSkills := slices.Clone(c.activeSkills)
+	c.skillsMu.RUnlock()
+	return coderPrompt(
+		prompt.WithWorkingDir(workingDirOverride),
+		prompt.WithSkills(activeSkills),
+	)
+}
+
 func (c *coordinator) buildContinuationAgent(
 	ctx context.Context,
 	agentType string,
+) (presetSubagent, error) {
+	return c.buildContinuationAgentWithWorkingDir(ctx, agentType, "")
+}
+
+func (c *coordinator) buildContinuationAgentWithWorkingDir(
+	ctx context.Context,
+	agentType string,
+	workingDirOverride string,
 ) (presetSubagent, error) {
 	snapshot := c.modelSnapshotForContext(ctx)
 	cfg := snapshot.Config()
@@ -360,11 +413,11 @@ func (c *coordinator) buildContinuationAgent(
 		if !ok {
 			return presetSubagent{}, errors.New("task agent not configured")
 		}
-		template, err := c.currentSubagentPromptTemplate()
+		template, err := c.subagentPromptTemplateForDir(workingDirOverride)
 		if err != nil {
 			return presetSubagent{}, err
 		}
-		built, err := c.buildAgentWithSnapshot(ctx, template, taskCfg, true, snapshot)
+		built, err := c.buildAgentWithSnapshotAndWorkingDir(ctx, template, taskCfg, true, snapshot, workingDirOverride)
 		if err != nil {
 			return presetSubagent{}, err
 		}
@@ -388,7 +441,7 @@ func (c *coordinator) buildContinuationAgent(
 		if definition.ValidationErr != nil {
 			return presetSubagent{}, definition.ValidationErr
 		}
-		return c.buildCustomAgentPreset(ctx, definition)
+		return c.buildCustomAgentPresetWithWorkingDir(ctx, definition, workingDirOverride)
 	}
 	return presetSubagent{}, fmt.Errorf(
 		"unknown subagent_type %q",
@@ -567,6 +620,9 @@ func (c *coordinator) startManagedSubAgent(ctx context.Context, agentType string
 	if err != nil {
 		return nil, err
 	}
+	if runParams.WorktreePath != "" {
+		backgroundTask.SetWorktree(runParams.WorktreePath, runParams.WorktreeBranch)
+	}
 	childSessionID := c.sessions.CreateAgentToolSessionID(runParams.AgentMessageID, runParams.ToolCallID)
 	childSession, err := c.sessions.CreateTaskSession(ctx, childSessionID, runParams.SessionID, runParams.SessionTitle)
 	if err != nil {
@@ -590,6 +646,15 @@ func (c *coordinator) startManagedSubAgent(ctx context.Context, agentType string
 			}
 		}
 		result.Usage = c.backgroundAgentUsage(childSession.ID)
+		if runParams.WorktreePath != "" {
+			finalizeCtx := context.WithoutCancel(runCtx)
+			summary, cleaned := finalizeSubagentWorktree(finalizeCtx, c.cfg.WorkingDir(), runParams.WorktreePath, runParams.WorktreeBranch)
+			if cleaned {
+				backgroundTask.ClearWorktree()
+			} else {
+				backgroundTask.SetWorktreeDiffSummary(summary)
+			}
+		}
 		return result
 	}); err != nil {
 		return nil, &backgroundAgentStartError{cause: fmt.Errorf("starting background agent: %w", err)}

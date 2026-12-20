@@ -58,7 +58,7 @@ type SearchResponseMetadata struct {
 }
 
 func NewSearchTool(permissions permission.Service, workingDir string, cfg config.ToolSearch) fantasy.AgentTool {
-	return fantasy.NewAgentTool(
+	return fantasy.NewParallelAgentTool(
 		SearchToolName,
 		workspaceSearchDescription(),
 		func(ctx context.Context, params SearchParams, call fantasy.ToolCall) (fantasy.ToolResponse, error) {

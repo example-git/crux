@@ -39,10 +39,9 @@ func TestBuildLifecyclePreservesIdentitySelection(t *testing.T) {
 							instructions, err := builder.BuildLifecycle(t.Context(), "openai", "model", store, lifecycle)
 							require.NoError(t, err)
 							if disabled || mode == "project" {
-								require.NotContains(t, instructions, "You are a token engine:")
+								require.NotContains(t, instructions, "You are an expert software engineer and coding assistant working in Crux.")
 							} else {
-								require.Contains(t, instructions, "You are a token engine:")
-								require.Contains(t, instructions, "Your previous output is revisable work")
+								require.Contains(t, instructions, "You are an expert software engineer and coding assistant working in Crux.")
 							}
 						})
 					}

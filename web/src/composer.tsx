@@ -4,7 +4,7 @@ import type { Attachment, FileMatch, InputPart, MCPPrompt, Skill } from './types
 import { parseTaskNotification } from './notifications.ts';
 import { ContextDialog } from './context.tsx';
 import { ModelPopover } from './models.tsx';
-import { compact, errorText, Icon, Menu, Modal, readFiles } from './ui.tsx';
+import { compact, errorText, Icon, Menu, Modal, pageHidden, readFiles } from './ui.tsx';
 import { createDraftStore } from './drafts.ts';
 import type { IndexStatus } from './integrations.tsx';
 
@@ -46,6 +46,10 @@ export function Composer(props: { client: CruxState; sent: () => void; openShell
   const drafts = createDraftStore(() => client.toast('Drafts could not be saved in browser storage. Unsent text will be lost if this page reloads.', 'error'));
   let input!: HTMLTextAreaElement;
   let upload!: HTMLInputElement;
+  let tools!: HTMLDetailsElement;
+  const closeTools = (event: KeyboardEvent) => { if (event.key === 'Escape' && tools?.open) { event.preventDefault(); tools.open = false; } };
+  document.addEventListener('keydown', closeTools, true);
+  onCleanup(() => document.removeEventListener('keydown', closeTools, true));
   let key = '';
   let submission: { key: string } | undefined;
   let searchGeneration = 0;
@@ -67,7 +71,7 @@ export function Composer(props: { client: CruxState; sent: () => void; openShell
   const localErrors = () => text().trim() === '/errors' && !files().length && !skills().length && !loadingAttachments();
   const canSend = () => localErrors() || state.connected && Boolean(state.agent?.is_ready) && !state.sending && !loadingAttachments() && !archived() && Boolean(text().trim() || files().length || skills().length);
 
-  const resize = () => { input.style.height = 'auto'; input.style.height = `${Math.min(320, input.scrollHeight)}px`; };
+  const resize = () => { input.style.height = 'auto'; input.style.height = `${Math.min(260, input.scrollHeight)}px`; };
   const setValue = (value: string) => { setText(value); input.value = value; requestAnimationFrame(resize); };
   props.ref?.({ insert: value => { setValue(`${text()}${text() && !text().endsWith('\n') ? '\n' : ''}${value}`); input.focus(); }, focus: () => input.focus() });
 
@@ -273,8 +277,10 @@ export function Composer(props: { client: CruxState; sent: () => void; openShell
     const connection = api.connection;
     const root = api.route('');
     const current = () => state.workspace?.id === workspace.id && api.connection === connection;
+    const created = !state.sessionID;
     const id = state.sessionID || await client.newSession();
     if (!current()) throw new Error('The workspace changed before the command could start.');
+    if (created) client.toast('Started a new session for this command.');
     const result = await api.request<{ output: string; exit_code: number }>(`${root}/agent/sessions/${id}/shell`, 'POST', { command, term_width: 120 });
     if (!current()) return;
     await client.refreshSessions();
@@ -358,20 +364,28 @@ export function Composer(props: { client: CruxState; sent: () => void; openShell
     if (!workspaceID || !connected) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let loading = false;
     const load = async () => {
+      if (loading) return;
+      clearTimeout(timer);
+      loading = true;
+      let delay = 5000;
       try {
         const value = await api.request<IndexStatus>(api.route('/codebase-index'), 'GET', undefined, controller.signal);
         if (controller.signal.aborted) return;
         setIndexStatus(value);
         setIndexError('');
+        if (value.state === 'indexing') delay = 1500;
       } catch (reason) {
         if (controller.signal.aborted) return;
         setIndexError(errorText(reason));
-      }
-      if (!controller.signal.aborted) timer = setTimeout(() => void load(), 1500);
+      } finally { loading = false; }
+      if (!controller.signal.aborted && !pageHidden()) timer = setTimeout(() => void load(), delay);
     };
+    const resume = () => { if (!pageHidden()) void load(); };
+    document.addEventListener('visibilitychange', resume);
     void load();
-    onCleanup(() => { controller.abort(); clearTimeout(timer); });
+    onCleanup(() => { controller.abort(); clearTimeout(timer); document.removeEventListener('visibilitychange', resume); });
   }));
   const status = createMemo(() => {
     if (!state.connected) return 'index offline';
@@ -401,7 +415,7 @@ export function Composer(props: { client: CruxState; sent: () => void; openShell
     <Show when={loadingAttachments()}><p class="muted small-text" role="status">Loading attachments…</p></Show>
     <form class="composer" classList={{ busy: busy(), steer: busy() && state.deliveryMode === 'steer', plan: isPlanMode(session()?.mode), dragging: dragging(), offline: !state.connected }}
       onSubmit={event => { event.preventDefault(); void submit(); }}
-      onDragOver={event => { event.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)}
+      onDragOver={event => { event.preventDefault(); setDragging(true); }} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false); }}
       onDrop={event => { event.preventDefault(); setDragging(false); void attach(event.dataTransfer?.files ?? null); }}>
       <button type="button" class="composer-status" aria-label={`Codebase indexing: ${status()}`} title={indexError() || indexStatus()?.error || 'Open codebase indexing settings'} onClick={props.openIndex}><span role="status" aria-live="polite">{status()}</span></button>
       <span class="composer-progress" aria-hidden="true" />
@@ -414,7 +428,7 @@ export function Composer(props: { client: CruxState; sent: () => void; openShell
         onInput={event => { setText(event.currentTarget.value); setGhost(''); historyIndex = history?.length ?? -1; resize(); void updateSuggestions(); }}
         onKeyDown={keydown} onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); setTimeout(() => setSuggestions([]), 120); }}
         onClick={() => void updateSuggestions()}
-        onPaste={event => { if (event.clipboardData?.files.length) { event.preventDefault(); void attach(event.clipboardData.files); } }} />
+        onPaste={event => { const pasted = event.clipboardData; if (pasted?.files.length) { if (!pasted.getData('text/plain')) event.preventDefault(); void attach(pasted.files); } }} />
       <Show when={ghost() && !text() && focused()}><span class="ghost-hint">Tab to accept</span></Show>
       <div class="composer-bar">
         <input ref={upload} hidden type="file" multiple onChange={event => void attach(event.currentTarget.files)} />
@@ -439,7 +453,7 @@ export function Composer(props: { client: CruxState; sent: () => void; openShell
         </div>
         <button type="button" class="stop" aria-label="Stop the current turn" title="Stop (Esc)" onClick={() => client.attempt(client.cancelRun)}><Icon name="stop" size={14} /></button></Show>
         <button type="submit" class="send" disabled={!canSend()} aria-label={busy() ? state.deliveryMode === 'steer' ? 'Steer the current turn' : 'Queue message' : 'Send message'}><Icon name={busy() ? state.deliveryMode : 'send'} size={16} /></button>
-        <details class="composer-tools">
+        <details class="composer-tools" ref={tools}>
           <summary aria-label="Workspace actions" title="Workspace actions"><Icon name="settings" size={14} /></summary>
           <div class="composer-tools-menu">
             <Show when={state.autoApprove}><span class="warn"><Icon name="shield" size={12} />Auto-approve is on</span></Show>

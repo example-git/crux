@@ -97,11 +97,19 @@ func (s *subagentScriptService) Call(ctx context.Context, request subagentscript
 				return nil, err
 			}
 		}
+	case "wait_any":
+		return s.waitAny(ctx, request.TaskIDs, request.TimeoutMS)
 	case "stop":
 		return c.StopTask(ctx, request.TaskID)
 	}
 	if s.isSubagent {
 		return nil, permission.ErrSubagentLaunch
+	}
+	if request.Action == "steer" {
+		return c.SendTask(ctx, request.TaskID, s.sessionID, request.Prompt)
+	}
+	if request.Action == "cleanup_worktree" {
+		return s.cleanupWorktree(ctx, request.TaskID)
 	}
 	runtime, err := c.runtimeForSession(ctx, s.sessionID)
 	if err != nil {
@@ -133,18 +141,146 @@ func (s *subagentScriptService) Call(ctx context.Context, request subagentscript
 	if agentType == "" {
 		agentType = config.AgentTask
 	}
-	selected, err := c.buildContinuationAgent(ctx, agentType)
+	var worktreePath, worktreeBranch string
+	if request.Worktree {
+		shortID := uuid.NewString()[:8]
+		dataDir := ""
+		if cfg := runtime.Snapshot.Config(); cfg != nil && cfg.Options != nil {
+			dataDir = cfg.Options.DataDirectory
+		}
+		worktreePath, worktreeBranch, err = createSubagentWorktree(ctx, c.cfg.WorkingDir(), dataDir, shortID)
+		if err != nil {
+			return nil, err
+		}
+	}
+	selected, err := c.buildContinuationAgentWithWorkingDir(ctx, agentType, worktreePath)
 	if err != nil {
+		if worktreePath != "" {
+			_ = removeSubagentWorktree(context.WithoutCancel(ctx), c.cfg.WorkingDir(), worktreePath, worktreeBranch)
+		}
 		return nil, err
 	}
 	task, err := c.startManagedSubAgent(ctx, agentType, selected, subAgentParams{
 		Agent: selected.agent, SessionID: s.sessionID, AgentMessageID: uuid.NewString(),
 		ToolCallID: toolCallID, Prompt: request.Prompt, SessionTitle: selected.title,
+		WorktreePath: worktreePath, WorktreeBranch: worktreeBranch,
 	})
 	if err != nil {
+		if worktreePath != "" {
+			_ = removeSubagentWorktree(context.WithoutCancel(ctx), c.cfg.WorkingDir(), worktreePath, worktreeBranch)
+		}
 		return nil, err
 	}
 	return managedAgentInfo(task.Info()), nil
+}
+
+func (s *subagentScriptService) waitAny(ctx context.Context, rawIDs []string, timeoutMS *int64) (any, error) {
+	c := s.coordinator
+	if c.backgroundAgents == nil {
+		return nil, errors.New("subagent task is not owned by the invoking session")
+	}
+	seen := make(map[string]struct{}, len(rawIDs))
+	tasks := make([]*BackgroundAgentTask, 0, len(rawIDs))
+	for _, id := range rawIDs {
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		task, ok := c.backgroundAgents.Get(id)
+		if !ok || !s.owns(task.Info()) {
+			return nil, fmt.Errorf("subagent task %s is not owned by the invoking session", id)
+		}
+		tasks = append(tasks, task)
+	}
+
+	anyTerminal := false
+	for _, task := range tasks {
+		if task.Info().State.Status.Terminal() {
+			anyTerminal = true
+			break
+		}
+	}
+
+	if !anyTerminal {
+		var timeoutCh <-chan time.Time
+		if timeoutMS != nil {
+			if *timeoutMS == 0 {
+				// Immediate snapshot without waiting.
+				goto collect
+			}
+			timer := time.NewTimer(time.Duration(*timeoutMS) * time.Millisecond)
+			defer timer.Stop()
+			timeoutCh = timer.C
+		}
+		ready := make(chan struct{}, len(tasks))
+		stop := make(chan struct{})
+		defer close(stop)
+		for _, task := range tasks {
+			doneCh := task.Done()
+			go func() {
+				select {
+				case <-doneCh:
+					select {
+					case ready <- struct{}{}:
+					default:
+					}
+				case <-stop:
+				}
+			}()
+		}
+		select {
+		case <-ready:
+		case <-timeoutCh:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+
+collect:
+	completed := make([]managedtask.OutputResult, 0, len(tasks))
+	pending := make([]managedtask.View, 0, len(tasks))
+	for _, task := range tasks {
+		info := task.Info()
+		if info.State.Status.Terminal() {
+			out, err := c.TaskOutput(ctx, task.ID, false, 0)
+			if err != nil {
+				return nil, err
+			}
+			completed = append(completed, out)
+		} else {
+			pending = append(pending, managedAgentInfo(info))
+		}
+	}
+	return map[string]any{
+		"completed": completed,
+		"pending":   pending,
+	}, nil
+}
+
+func (s *subagentScriptService) cleanupWorktree(ctx context.Context, taskID string) (any, error) {
+	c := s.coordinator
+	task, ok := c.backgroundAgents.Get(taskID)
+	if !ok || !s.owns(task.Info()) {
+		return nil, errors.New("subagent task is not owned by the invoking session")
+	}
+	info := task.Info()
+	if !info.State.Status.Terminal() {
+		return nil, fmt.Errorf("cannot cleanup worktree for running task %s", taskID)
+	}
+	if info.WorktreePath == "" && info.WorktreeBranch == "" {
+		return map[string]any{
+			"cleaned": false,
+			"task":    managedAgentInfo(info),
+		}, nil
+	}
+	if err := removeSubagentWorktree(ctx, c.cfg.WorkingDir(), info.WorktreePath, info.WorktreeBranch); err != nil {
+		return nil, err
+	}
+	task.ClearWorktree()
+	return map[string]any{
+		"cleaned": true,
+		"task":    managedAgentInfo(task.Info()),
+	}, nil
 }
 
 type sessionEnvironmentTool struct {
@@ -198,7 +334,7 @@ type subagentScriptParams struct {
 
 func (c *coordinator) subagentScriptTool() fantasy.AgentTool {
 	return fantasy.NewAgentTool(SubagentScriptToolName,
-		"Run JavaScript to coordinate subagents in the invoking session. Use subagents.types(), list(), start({prompt, subagent_type}), output(id), wait(id, {timeout_ms}), stop(id), continue(id, prompt). start returns immediately; start several tasks before waiting to run them concurrently. wait without options waits until terminal. Functions are synchronous; do not use async/await. Use print(value) to retain output and return a JSON value. env.CRUX_SESSION_ID and env.CRUX_PARENT_SESSION_ID identify the fixed session; no session override is accepted.",
+		"Run JavaScript to coordinate subagents in the invoking session. Use subagents.types(), list(), start({prompt, subagent_type, worktree}), output(id), wait(id, {timeout_ms}), wait_any(ids, {timeout_ms}), stop(id), continue(id, prompt), steer(id, prompt), cleanup_worktree(id). start returns immediately (pass worktree: true for isolated git worktree branches); start several tasks before waiting to run them concurrently. wait_any returns {completed, pending} as soon as any task reaches a terminal state. steer injects mid-turn guidance into a running subagent. Functions are synchronous; do not use async/await. Use print(value) to retain output and return a JSON value. env.CRUX_SESSION_ID and env.CRUX_PARENT_SESSION_ID identify the fixed session; no session override is accepted.",
 		func(ctx context.Context, params subagentScriptParams, call fantasy.ToolCall) (fantasy.ToolResponse, error) {
 			service, err := c.scriptService(ctx)
 			if err != nil {

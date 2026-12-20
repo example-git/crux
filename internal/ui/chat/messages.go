@@ -82,14 +82,28 @@ type highlightableMessageItem struct {
 	// or leaves the item.
 	version *list.Versioned
 
-	startLine   int
-	startCol    int
-	endLine     int
-	endCol      int
-	highlighter list.Highlighter
+	startLine          int
+	startCol           int
+	endLine            int
+	endCol             int
+	defaultHighlighter list.Highlighter
+	highlighter        list.Highlighter
 }
 
 var _ list.Highlightable = (*highlightableMessageItem)(nil)
+
+// SetCustomHighlighter temporarily overrides the highlight style (for example
+// during in-transcript search). Passing nil restores the default selection style.
+func (h *highlightableMessageItem) SetCustomHighlighter(custom list.Highlighter) {
+	if custom == nil {
+		h.highlighter = h.defaultHighlighter
+	} else {
+		h.highlighter = custom
+	}
+	if h.version != nil {
+		h.version.Bump()
+	}
+}
 
 // isHighlighted returns true if the item has a highlight range set.
 func (h *highlightableMessageItem) isHighlighted() bool {
@@ -136,13 +150,15 @@ func (h *highlightableMessageItem) Highlight() (startLine int, startCol int, end
 }
 
 func defaultHighlighter(sty *styles.Styles, v *list.Versioned) *highlightableMessageItem {
+	hl := list.ToHighlighter(sty.TextSelection)
 	return &highlightableMessageItem{
-		version:     v,
-		startLine:   -1,
-		startCol:    -1,
-		endLine:     -1,
-		endCol:      -1,
-		highlighter: list.ToHighlighter(sty.TextSelection),
+		version:            v,
+		startLine:          -1,
+		startCol:           -1,
+		endLine:            -1,
+		endCol:             -1,
+		defaultHighlighter: hl,
+		highlighter:        hl,
 	}
 }
 

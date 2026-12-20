@@ -2,6 +2,8 @@ package filetracker
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -113,4 +115,67 @@ func TestService_RecordRead_DifferentPaths(t *testing.T) {
 
 	lastRead2 := env.svc.LastReadTime(env.ctx, sessionID, path2)
 	require.True(t, lastRead2.IsZero(), "path2 should not be recorded")
+}
+
+func TestService_WorkspaceScopedWorkingDir(t *testing.T) {
+	conn, err := db.Connect(t.Context(), t.TempDir())
+	require.NoError(t, err)
+	t.Cleanup(func() { conn.Close() })
+
+	q := db.New(conn)
+	workspaceDir := t.TempDir()
+	svc := NewService(q, workspaceDir)
+
+	const sessionID = "workspace-session"
+	_, err = q.CreateSession(t.Context(), db.CreateSessionParams{
+		ID:    sessionID,
+		Title: "Workspace Session",
+	})
+	require.NoError(t, err)
+
+	filePath := filepath.Join(workspaceDir, "sub", "main.go")
+	svc.RecordRead(t.Context(), sessionID, filePath)
+
+	lastRead := svc.LastReadTime(t.Context(), sessionID, filePath)
+	require.False(t, lastRead.IsZero())
+
+	// Stored DB path must be relative to workspaceDir, not process cwd.
+	stored, err := q.ListSessionReadFiles(t.Context(), sessionID)
+	require.NoError(t, err)
+	require.Len(t, stored, 1)
+	require.Equal(t, filepath.Join("sub", "main.go"), stored[0].Path)
+
+	listed, err := svc.ListReadFiles(t.Context(), sessionID)
+	require.NoError(t, err)
+	require.Equal(t, []string{filePath}, listed)
+}
+
+func TestService_SubsecondModificationPrecision(t *testing.T) {
+	conn, err := db.Connect(t.Context(), t.TempDir())
+	require.NoError(t, err)
+	t.Cleanup(func() { conn.Close() })
+
+	q := db.New(conn)
+	workspaceDir := t.TempDir()
+	svc := NewService(q, workspaceDir)
+
+	const sessionID = "subsecond-session"
+	_, err = q.CreateSession(t.Context(), db.CreateSessionParams{
+		ID:    sessionID,
+		Title: "Subsecond Session",
+	})
+	require.NoError(t, err)
+
+	filePath := filepath.Join(workspaceDir, "fast.txt")
+	require.NoError(t, os.WriteFile(filePath, []byte("v1"), 0o600))
+	svc.RecordRead(t.Context(), sessionID, filePath)
+	lastRead := svc.LastReadTime(t.Context(), sessionID, filePath)
+	require.False(t, lastRead.IsZero())
+
+	// Simulate an external edit 50ms later (well within the same second).
+	later := lastRead.Add(50 * time.Millisecond)
+	require.NoError(t, os.Chtimes(filePath, later, later))
+	info, err := os.Stat(filePath)
+	require.NoError(t, err)
+	require.True(t, info.ModTime().After(lastRead), "expected sub-second modification to be newer than LastReadTime")
 }

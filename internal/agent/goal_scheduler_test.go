@@ -577,3 +577,79 @@ func TestGoalSchedulerOwnershipAllowsDifferentGoalsToRunConcurrently(t *testing.
 	}
 	require.Len(t, seen, 2)
 }
+
+func TestGoalSchedulerRetriesRateLimitWithRetryAfterAndBlocksWhenExhausted(t *testing.T) {
+	t.Run("retries and resumes when Retry-After is present", func(t *testing.T) {
+		env := testEnv(t)
+		current, err := env.sessions.Create(t.Context(), "goal rate-limit session")
+		require.NoError(t, err)
+		_, err = env.sessions.SetGoal(t.Context(), current.ID, "finish the work")
+		require.NoError(t, err)
+
+		resumed := make(chan struct{})
+		var calls atomic.Int32
+		scheduler := newGoalScheduler(&coordinator{sessions: env.sessions})
+		scheduler.reconcileInterval = time.Millisecond
+		scheduler.runTurn = func(ctx context.Context, _ string) (*fantasy.AgentResult, bool, error) {
+			if calls.Add(1) == 1 {
+				return nil, true, &fantasy.ProviderError{
+					StatusCode:      http.StatusTooManyRequests,
+					Class:           fantasy.ProviderErrorClassRateLimit,
+					ResponseHeaders: map[string]string{"Retry-After": "0.02"},
+				}
+			}
+			close(resumed)
+			<-ctx.Done()
+			return nil, true, ctx.Err()
+		}
+		scheduler.start(t.Context())
+		t.Cleanup(func() {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+			scheduler.stop(ctx)
+		})
+
+		select {
+		case <-resumed:
+		case <-time.After(time.Second):
+			t.Fatal("goal did not resume after Retry-After wait")
+		}
+		stored, err := env.sessions.Get(t.Context(), current.ID)
+		require.NoError(t, err)
+		require.Equal(t, session.GoalStatusActive, stored.Goal.Status)
+		require.Equal(t, int32(2), calls.Load())
+	})
+
+	t.Run("blocks once maxRateLimitRetries is exhausted", func(t *testing.T) {
+		env := testEnv(t)
+		current, err := env.sessions.Create(t.Context(), "goal exhausted rate-limit session")
+		require.NoError(t, err)
+		_, err = env.sessions.SetGoal(t.Context(), current.ID, "finish the work")
+		require.NoError(t, err)
+
+		var calls atomic.Int32
+		scheduler := newGoalScheduler(&coordinator{sessions: env.sessions})
+		scheduler.reconcileInterval = time.Millisecond
+		scheduler.maxRateLimitRetries = 2
+		scheduler.runTurn = func(context.Context, string) (*fantasy.AgentResult, bool, error) {
+			calls.Add(1)
+			return nil, true, &fantasy.ProviderError{
+				StatusCode:      http.StatusTooManyRequests,
+				Class:           fantasy.ProviderErrorClassRateLimit,
+				ResponseHeaders: map[string]string{"retry-after-ms": "10"},
+			}
+		}
+		scheduler.start(t.Context())
+		t.Cleanup(func() {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+			scheduler.stop(ctx)
+		})
+
+		require.Eventually(t, func() bool {
+			stored, getErr := env.sessions.Get(t.Context(), current.ID)
+			return getErr == nil && stored.Goal.Status == session.GoalStatusBlocked
+		}, time.Second, 5*time.Millisecond)
+		require.Equal(t, int32(3), calls.Load(), "expected 2 Retry-After retries before blocking on 3rd failure")
+	})
+}

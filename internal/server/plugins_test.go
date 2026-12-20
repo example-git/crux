@@ -9,8 +9,8 @@ import (
 	"testing"
 
 	"github.com/example-git/crux/internal/proto"
+	"github.com/example-git/crux/internal/swagger"
 	"github.com/stretchr/testify/require"
-	"github.com/swaggo/swag"
 )
 
 type pluginOpenAPISpec struct {
@@ -85,7 +85,7 @@ func TestGetPluginsExposesRedactedHostSnapshot(t *testing.T) {
 }
 
 func TestGetPluginsSwaggerExposesPublicSnapshotSchema(t *testing.T) {
-	document, err := swag.ReadDoc()
+	document, err := swagger.ReadDoc()
 	require.NoError(t, err)
 
 	var spec pluginOpenAPISpec
@@ -98,7 +98,7 @@ func TestGetPluginsSwaggerExposesPublicSnapshotSchema(t *testing.T) {
 }
 
 func TestSwaggerExposesCompleteRegistrationOwnerSchema(t *testing.T) {
-	document, err := swag.ReadDoc()
+	document, err := swagger.ReadDoc()
 	require.NoError(t, err)
 
 	var spec pluginOpenAPISpec

@@ -242,3 +242,45 @@ func TestSidebarModifiedFilesHeaderClickTogglesCollapsedState(t *testing.T) {
 	})))
 	require.True(t, ui.sidebarFilesCollapsed)
 }
+
+func TestSidebarModifiedFileRowClickOpensDiffDialog(t *testing.T) {
+	preview, err := NewPreview()
+	require.NoError(t, err)
+	_, err = preview.Render(PreviewOptions{Example: "tool-bash", Model: "dummy-coder", Scenario: "working", Cols: 120, Rows: 80})
+	require.NoError(t, err)
+	u := preview.ui
+	u.sessionFiles = []SessionFile{
+		{
+			FirstVersion:  history.File{Path: "/workspace/alpha.go", Content: "package a\n"},
+			LatestVersion: history.File{Path: "/workspace/alpha.go", Content: "package a\nfunc Alpha() {}\n", Exists: true},
+			Additions:     1,
+		},
+		{
+			FirstVersion:  history.File{Path: "/workspace/beta.go", Content: "package b\n"},
+			LatestVersion: history.File{Path: "/workspace/beta.go", Content: "package b\nfunc Beta() {}\n", Exists: true},
+			Additions:     1,
+		},
+	}
+	u.updateSidebarScrollState()
+	require.Len(t, u.sidebarFileLineToIndex, 2)
+
+	var betaLine int
+	for line, idx := range u.sidebarFileLineToIndex {
+		if idx == 1 {
+			betaLine = line
+			break
+		}
+	}
+	logoHeight := 0
+	if u.sidebarDrawLogo != "" {
+		logoHeight = strings.Count(u.sidebarDrawLogo, "\n") + 1
+	}
+	handled, _ := u.handleSidebarFileRowClick(tea.MouseClickMsg(tea.Mouse{
+		X:      u.layout.sidebar.Min.X + 2,
+		Y:      u.layout.sidebar.Min.Y + 1 + logoHeight + betaLine,
+		Button: uv.MouseLeft,
+	}))
+	require.True(t, handled)
+	require.Equal(t, 1, u.sidebarSelectedFileIdx)
+	require.True(t, u.dialog.ContainsDialog("diff"))
+}

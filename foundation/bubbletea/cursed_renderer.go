@@ -261,22 +261,27 @@ func (s *cursedRenderer) flush(closing bool) error {
 
 	view := s.view
 	frameArea := uv.Rect(0, 0, s.width, s.height)
-	if len(view.Content) == 0 {
-		// If the component is nil, we should clear the screen buffer.
-		frameArea.Max.Y = 0
-	}
+	var content *uv.StyledString
+	if view.Screen != nil {
+		frameArea = uv.Rect(0, 0, view.Screen.Width(), view.Screen.Height())
+	} else {
+		if len(view.Content) == 0 {
+			// If the component is nil, we should clear the screen buffer.
+			frameArea.Max.Y = 0
+		}
 
-	content := uv.NewStyledString(view.Content)
-	if !view.AltScreen {
-		// We need to resizes the screen based on the frame height and
-		// terminal width. This is because the frame height can change based on
-		// the content of the frame. For example, if the frame contains a list
-		// of items, the height of the frame will be the number of items in the
-		// list. This is different from the alt screen buffer, which has a
-		// fixed height and width.
-		frameHeight := content.Height()
-		if frameHeight != frameArea.Dy() {
-			frameArea.Max.Y = frameHeight
+		content = uv.NewStyledString(view.Content)
+		if !view.AltScreen {
+			// We need to resizes the screen based on the frame height and
+			// terminal width. This is because the frame height can change based on
+			// the content of the frame. For example, if the frame contains a list
+			// of items, the height of the frame will be the number of items in the
+			// list. This is different from the alt screen buffer, which has a
+			// fixed height and width.
+			frameHeight := content.Height()
+			if frameHeight != frameArea.Dy() {
+				frameArea.Max.Y = frameHeight
+			}
 		}
 	}
 
@@ -308,8 +313,12 @@ func (s *cursedRenderer) flush(closing bool) error {
 
 	// Clear our screen buffer before copying the new frame into it to ensure
 	// we erase any old content.
-	s.cellbuf.Clear()
-	content.Draw(s.cellbuf, s.cellbuf.Bounds())
+	if view.Screen != nil {
+		copyScreenBuffer(&s.cellbuf, view.Screen)
+	} else {
+		s.cellbuf.Clear()
+		content.Draw(s.cellbuf, s.cellbuf.Bounds())
+	}
 
 	// If the frame height is greater than the screen height, we drop the
 	// lines from the top of the buffer.
@@ -802,8 +811,49 @@ func setProgressBar(s *cursedRenderer, pb *ProgressBar) {
 	}
 }
 
+func copyScreenBuffer(dst, src *uv.ScreenBuffer) {
+	dst.Clear()
+	h := min(dst.Height(), src.Height())
+	w := min(dst.Width(), src.Width())
+	for y := range h {
+		copy(dst.Lines[y][:w], src.Lines[y][:w])
+		dst.TouchLine(0, y, w)
+	}
+}
+
+func screenBuffersEqual(a, b *uv.ScreenBuffer) bool {
+	if a == b {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	if a.Width() != b.Width() || a.Height() != b.Height() {
+		return false
+	}
+	for y := range a.Lines {
+		la, lb := a.Lines[y], b.Lines[y]
+		if len(la) != len(lb) {
+			return false
+		}
+		for x := range la {
+			if !la[x].Equal(&lb[x]) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 func viewEquals(a, b *View) bool {
 	if a == nil || b == nil {
+		return false
+	}
+
+	if (a.Screen == nil) != (b.Screen == nil) {
+		return false
+	}
+	if a.Screen != nil && !screenBuffersEqual(a.Screen, b.Screen) {
 		return false
 	}
 

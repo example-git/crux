@@ -8,6 +8,7 @@ import (
 	"github.com/example-git/crux/internal/agent/tools"
 	"github.com/example-git/crux/internal/imagegen"
 	"github.com/example-git/crux/internal/message"
+	fimage "github.com/example-git/crux/internal/ui/image"
 	"github.com/example-git/crux/internal/ui/styles"
 )
 
@@ -55,8 +56,40 @@ func (r *imagegenToolRenderContext) RenderTool(sty *styles.Styles, width int, op
 	if formatted, ok := formatQueuedImagegenResult(opts.Result.Metadata); ok {
 		content = formatted
 	}
-	body := sty.Tool.Body.Render(toolOutputPlainContent(sty, content, toolBodyWidth(sty, cappedWidth), opts.ExpandedContent))
+	bodyWidth := toolBodyWidth(sty, cappedWidth)
+	body := sty.Tool.Body.Render(toolOutputPlainContent(sty, content, bodyWidth, opts.ExpandedContent))
+	if previewPath := firstImagegenOutputPath(opts.Result.Content, opts.Result.Metadata); previewPath != "" && bodyWidth >= 16 {
+		cols, rows := inlineImagePreviewDimensions(bodyWidth, opts.ExpandedContent)
+		if preview := fimage.RenderInlinePreview("file:"+previewPath, cols, rows); preview != "" {
+			body += "\n" + sty.Tool.Body.Render(renderInlineImagePanel(sty, preview, bodyWidth, opts.ExpandedContent))
+		}
+	}
 	return joinToolParts(header, body)
+}
+
+// ImagegenPreviewPaths extracts local output image paths from an imagegen tool
+// result or metadata so the UI can preload inline previews asynchronously.
+func ImagegenPreviewPaths(content, metadata string) []string {
+	var paths []string
+	var result imagegen.JobResult
+	if json.Unmarshal([]byte(content), &result) == nil {
+		paths = append(paths, result.Outputs...)
+	}
+	if len(paths) == 0 {
+		var meta tools.ImagegenResponseMetadata
+		if json.Unmarshal([]byte(metadata), &meta) == nil {
+			paths = append(paths, meta.Outputs...)
+		}
+	}
+	return paths
+}
+
+func firstImagegenOutputPath(content, metadata string) string {
+	paths := ImagegenPreviewPaths(content, metadata)
+	if len(paths) == 0 {
+		return ""
+	}
+	return paths[0]
 }
 
 func formatQueuedImagegenResult(metadata string) (string, bool) {

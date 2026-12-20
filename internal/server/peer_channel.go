@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -78,6 +79,9 @@ type serverPeerChannel struct {
 	lastHeartbeat           atomic.Int64
 	lastHeartbeatSequence   atomic.Uint64
 	authenticatedManagement bool
+	supportsMessageDelta    atomic.Bool
+	deltaMu                 sync.Mutex
+	deltas                  *peerMessageDeltaEncoder
 }
 
 func (c *controllerV1) handleGetPeerChannel(w http.ResponseWriter, r *http.Request) {
@@ -102,6 +106,7 @@ func (c *controllerV1) handleGetPeerChannel(w http.ResponseWriter, r *http.Reque
 		ctx: ctx, cancel: cancel, critical: make(chan peerChannelOutbound, 64), state: make(chan peerChannelOutbound, 128),
 		workspace: make(chan peerChannelOutbound, 512), telemetry: make(chan peerChannelOutbound, 64), attachments: map[string]*serverPeerAttachment{},
 		authenticatedManagement: c.server.authenticatedManagementRequest(r),
+		deltas:                  newPeerMessageDeltaEncoder(),
 	}
 	c.registerMenuPeer(peer.principal, peer)
 	defer c.unregisterMenuPeer(peer.principal, peer)
@@ -146,6 +151,7 @@ func (peer *serverPeerChannel) dispatch(reads <-chan peerChannelInbound, writerD
 					return errors.New("peer channel hello changed client identity")
 				}
 				peer.epoch = message.Envelope.Epoch
+				peer.supportsMessageDelta.Store(slices.Contains(hello.Features, proto.PeerFeatureMessageDelta))
 				summaries, requirements := peer.reconcileHelloWorkspaces(hello.Workspaces)
 				ready = true
 				if err := peer.enqueue(peerChannelOutbound{replyTo: message.Envelope.MessageID, messageType: proto.PeerTypeAcknowledgement, payload: proto.PeerAcknowledgement{Status: proto.WorkspaceChannelStatusOK}}); err != nil {
@@ -658,64 +664,18 @@ func (peer *serverPeerChannel) forwardEvent(workspaceID string, event any) error
 		}
 		return peer.enqueue(peerChannelOutbound{workspaceID: workspaceID, messageType: proto.PeerTypeProviderRefreshRequired, payload: payload})
 	}
-	wrapped := wrapEvent(event)
-	if wrapped == nil {
-		return errors.New("workspace event has no registered peer message type")
-	}
-	messageType, err := peerEventMessageType(*wrapped)
+	messageType, payload, err := wrapPeerEvent(event)
 	if err != nil {
 		return err
 	}
-	payload, err := proto.DecodePeerPayload(messageType, wrapped.Payload)
-	if err != nil {
-		return err
+	if messageType == proto.PeerTypeEventMessage && peer.supportsMessageDelta.Load() {
+		if msgEvent, ok := payload.(proto.PeerResourceEvent[proto.Message]); ok {
+			peer.deltaMu.Lock()
+			messageType, payload = peer.deltas.encode(workspaceID, msgEvent)
+			peer.deltaMu.Unlock()
+		}
 	}
 	return peer.enqueue(peerChannelOutbound{workspaceID: workspaceID, messageType: messageType, payload: payload})
-}
-
-func peerEventMessageType(payload pubsub.Payload) (proto.PeerMessageType, error) {
-	switch payload.Type {
-	case pubsub.PayloadTypeLSPEvent:
-		return proto.PeerTypeEventLSP, nil
-	case pubsub.PayloadTypeMCPEvent:
-		return proto.PeerTypeEventMCP, nil
-	case pubsub.PayloadTypePermissionRequest:
-		return proto.PeerTypeEventPermissionRequest, nil
-	case pubsub.PayloadTypePermissionNotification:
-		return proto.PeerTypeEventPermissionResult, nil
-	case pubsub.PayloadTypeQuestionRequest:
-		return proto.PeerTypeEventQuestionRequest, nil
-	case pubsub.PayloadTypeQuestionNotification:
-		return proto.PeerTypeEventQuestionResult, nil
-	case pubsub.PayloadTypeMessage:
-		return proto.PeerTypeEventMessage, nil
-	case pubsub.PayloadTypeSession:
-		return proto.PeerTypeEventSession, nil
-	case pubsub.PayloadTypeFile:
-		return proto.PeerTypeEventFile, nil
-	case pubsub.PayloadTypeAgentEvent:
-		return proto.PeerTypeEventAgent, nil
-	case pubsub.PayloadTypeConfigChanged:
-		return proto.PeerTypeEventConfigChanged, nil
-	case pubsub.PayloadTypeSkillsEvent:
-		return proto.PeerTypeEventSkills, nil
-	case pubsub.PayloadTypeTaskNotification:
-		return proto.PeerTypeEventTask, nil
-	case pubsub.PayloadTypeRunComplete:
-		var event proto.PeerResourceEvent[proto.RunComplete]
-		if err := json.Unmarshal(payload.Payload, &event); err != nil {
-			return "", err
-		}
-		if event.Payload.Cancelled {
-			return proto.PeerTypeRunCancelled, nil
-		}
-		if event.Payload.Error != "" {
-			return proto.PeerTypeRunFailed, nil
-		}
-		return proto.PeerTypeRunCompleted, nil
-	default:
-		return "", errors.New("workspace event type is not registered on the peer channel")
-	}
 }
 
 func (peer *serverPeerChannel) enqueue(message peerChannelOutbound) error {
@@ -813,6 +773,9 @@ func (peer *serverPeerChannel) writeLoop() error {
 		}
 		sequence++
 		data, err := proto.EncodePeerMessage(peer.epoch, sequence, uuid.NewString(), message.replyTo, message.workspaceID, message.messageType, message.payload)
+		if err == nil {
+			data, err = redact.JSON(data)
+		}
 		if err == nil {
 			err = peer.connection.SetWriteDeadline(time.Now().Add(peerChannelWriteTimeout))
 		}

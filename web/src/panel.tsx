@@ -6,7 +6,7 @@ import { PathTranslation } from './privacy.tsx';
 import { SessionList } from './sidebar.tsx';
 import { Usage } from './providers.tsx';
 import { activeBrand, Wordmark } from './brand.tsx';
-import { Badge, compact, Empty, errorText, Icon } from './ui.tsx';
+import { Badge, compact, Empty, errorText, Icon, mod } from './ui.tsx';
 
 const goalTone: Record<string, 'good' | 'warn' | 'bad' | 'accent' | 'neutral'> = { active: 'accent', paused: 'warn', blocked: 'bad', complete: 'good' };
 
@@ -289,7 +289,7 @@ export function Panel(props: {
       <Section id="files" title="Files" open={props.sections.files} toggle={() => props.toggle('files')}><Files client={props.client} /></Section>
       <Section id="project" title="Project" open={props.sections.project} toggle={() => props.toggle('project')}><Project client={props.client} /></Section>
     </div>
-    <footer class="side-foot"><span class="status-dot" classList={{ online: state.connected }} />{state.connected ? 'Connected' : state.loading ? 'Connecting…' : 'Disconnected'}<span class="spacer" /><span class="muted">⌘. toggle</span></footer>
+    <footer class="side-foot"><span class="status-dot" classList={{ online: state.connected }} />{state.connected ? 'Connected' : state.loading ? 'Connecting…' : 'Disconnected'}<span class="spacer" /><span class="muted">{mod('.')} toggle</span></footer>
     <Show when={privacy() && state.sessionID}><PathTranslation client={props.client} close={() => setPrivacy(false)} /></Show>
   </aside>;
 }

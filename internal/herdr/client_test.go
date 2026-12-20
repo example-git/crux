@@ -156,3 +156,35 @@ func TestInitDisabledUnderTest(t *testing.T) {
 	t.Setenv("HERDR_PANE_ID", "test:pane")
 	assert.Nil(t, newFromEnv())
 }
+
+func TestChildSessionCompletionDoesNotClearWorkingForegroundSession(t *testing.T) {
+	t.Parallel()
+	c := newTestClient()
+
+	c.SetSessionID("parent")
+	c.HandleEvent(AssistantMessage{SessionID: "parent"})
+	c.HandleEvent(AssistantMessage{SessionID: "child-subagent"})
+	c.HandleEvent(RunComplete{SessionID: "child-subagent"})
+	assert.Equal(t, []string{stateWorking}, reportedStates(c))
+	assert.Equal(t, "parent", c.sessionID)
+
+	c.HandleEvent(RunComplete{SessionID: "parent"})
+	assert.Equal(t, []string{stateWorking, stateIdle}, reportedStates(c))
+}
+
+func TestQuestionAndOverlappingBlockedPrompts(t *testing.T) {
+	t.Parallel()
+	c := newTestClient()
+
+	c.HandleEvent(AssistantMessage{SessionID: "s1"})
+	c.HandleEvent(QuestionRequested{SessionID: "s1"})
+	assert.Equal(t, []string{stateWorking, stateBlocked}, reportedStates(c))
+
+	c.HandleEvent(PermissionRequested{SessionID: "s1"})
+	c.HandleEvent(PermissionResolved{})
+	// Still blocked on the pending question prompt.
+	assert.Equal(t, []string{stateWorking, stateBlocked}, reportedStates(c))
+
+	c.HandleEvent(QuestionResolved{})
+	assert.Equal(t, []string{stateWorking, stateBlocked, stateWorking}, reportedStates(c))
+}

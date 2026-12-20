@@ -3,7 +3,7 @@ import { createStore } from 'solid-js/store';
 import type { CruxState } from './state.ts';
 import type { Session } from './types.ts';
 import { SessionList } from './sidebar.tsx';
-import { errorText, Icon } from './ui.tsx';
+import { errorText, Icon, mod } from './ui.tsx';
 
 export type DesktopProject = { path: string; dataDir?: string; connection?: string; expanded: boolean };
 export type DesktopProjects = { version: number; pinned: boolean; open: boolean; projects: DesktopProject[] };
@@ -165,7 +165,7 @@ export function DesktopProjectSidebar(props: { client: CruxState; detailsOpen: b
     <header class="desktop-header">
       <button aria-label={saved().open ? 'Collapse projects' : 'Open projects'} aria-expanded={saved().open} title="Projects" onClick={() => loaded() ? update({ ...saved(), open: !saved().open }) : void load()}><Icon name="folder" size={16} /></button>
       <span class="desktop-title">Crux</span><span class="spacer" />
-      <button aria-label={props.detailsOpen ? 'Close details' : 'Open details'} aria-expanded={props.detailsOpen} title="Side panel (⌘.)" onClick={props.toggleDetails}><Icon name="panel" size={16} /></button>
+      <button aria-label={props.detailsOpen ? 'Close details' : 'Open details'} aria-expanded={props.detailsOpen} title={`Side panel (${mod('.')})`} onClick={props.toggleDetails}><Icon name="panel" size={16} /></button>
       <div class="window-controls">
         <button aria-label="Minimize window" title="Minimize" onClick={() => windowControl('minimize')}><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor"><path d="M2 7h10" /></svg></button>
         <button aria-label="Maximize or restore window" title="Maximize / restore" onClick={() => windowControl('maximize')}><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor"><rect x="2.5" y="2.5" width="9" height="9" rx="1" /></svg></button>

@@ -80,6 +80,7 @@ type App struct {
 
 	// global context and cleanup functions
 	globalCtx          context.Context
+	queries            *db.Queries
 	cleanupFuncs       []func(context.Context) error
 	agentNotifications *pubsub.Broker[notify.Notification]
 	// runCompletions is the authoritative per-run completion signal,
@@ -110,7 +111,15 @@ func New(ctx context.Context, conn *sql.DB, store *config.ConfigStore, skillsMgr
 			cancel()
 		}
 	}()
-	q := db.New(conn)
+	q, err := db.PrepareSplit(ctx, conn)
+	if err != nil {
+		return nil, fmt.Errorf("prepare database statements: %w", err)
+	}
+	defer func() {
+		if result == nil {
+			_ = q.Close()
+		}
+	}()
 	sessions := session.NewService(q, conn, session.WithModelSource(func() (json.RawMessage, error) {
 		return json.Marshal(store.RuntimeSnapshot().AgentModelState())
 	}))
@@ -196,7 +205,7 @@ func New(ctx context.Context, conn *sql.DB, store *config.ConfigStore, skillsMgr
 		History:          files,
 		Permissions:      permission.NewPermissionService(store.WorkingDir(), skipPermissionsRequests, allowedTools, trustedPaths...),
 		Questions:        questions,
-		FileTracker:      filetracker.NewService(q),
+		FileTracker:      filetracker.NewService(q, store.WorkingDir()),
 		BackgroundShells: backgroundShells,
 		BackgroundAgents: backgroundAgents,
 		BackgroundImages: backgroundImages,
@@ -205,6 +214,7 @@ func New(ctx context.Context, conn *sql.DB, store *config.ConfigStore, skillsMgr
 		Skills:           skillsMgr,
 
 		globalCtx: ctx,
+		queries:   q,
 
 		config: store,
 
@@ -238,10 +248,12 @@ func New(ctx context.Context, conn *sql.DB, store *config.ConfigStore, skillsMgr
 	// Start herdr integration when running inside a herdr pane.
 	app.herdrClient = herdr.Init()
 	herdr.BridgeLocal(ctx, app.herdrClient, herdr.BridgeSources{
-		PermRequests:      app.Permissions,
-		PermNotifications: app.Permissions,
-		RunCompletions:    app.runCompletions,
-		Messages:          app.Messages,
+		PermRequests:          app.Permissions,
+		PermNotifications:     app.Permissions,
+		QuestionRequests:      app.Questions,
+		QuestionNotifications: app.Questions,
+		RunCompletions:        app.runCompletions,
+		Messages:              app.Messages,
 	})
 
 	app.cleanupFuncs = append(
@@ -597,6 +609,52 @@ func (app *App) RollbackSession(ctx context.Context, sessionID, messageID string
 		slog.Error("Failed to remove rolled back checkpoints", "error", err, "session_id", sessionID)
 	}
 	return result, nil
+}
+
+// BranchSession creates a new independent session cloned from sessionID up
+// through upToMessageID (inclusive). When upToMessageID is empty, the full
+// session history is cloned.
+func (app *App) BranchSession(ctx context.Context, sessionID, upToMessageID string) (session.Session, error) {
+	if coordinator := app.CurrentAgentCoordinator(); coordinator != nil && coordinator.IsSessionBusy(sessionID) {
+		return session.Session{}, errors.New("session is busy")
+	}
+	if err := app.Messages.FlushAll(ctx); err != nil {
+		return session.Session{}, err
+	}
+	source, err := app.Sessions.Get(ctx, sessionID)
+	if err != nil {
+		return session.Session{}, err
+	}
+	messages, err := app.Messages.List(ctx, sessionID)
+	if err != nil {
+		return session.Session{}, err
+	}
+	prefix, err := sliceMessagesUpTo(messages, upToMessageID)
+	if err != nil {
+		return session.Session{}, err
+	}
+	return app.Messages.CloneSession(ctx, message.CloneSessionParams{
+		Source:       source,
+		Messages:     prefix,
+		RecordOrigin: true,
+	})
+}
+
+func sliceMessagesUpTo(messages []message.Message, upToMessageID string) ([]message.Message, error) {
+	if upToMessageID == "" {
+		return messages, nil
+	}
+	for i, msg := range messages {
+		if msg.ID == upToMessageID {
+			return messages[:i+1], nil
+		}
+		for _, tc := range msg.ToolCalls() {
+			if tc.ID == upToMessageID {
+				return messages[:i+1], nil
+			}
+		}
+	}
+	return nil, fmt.Errorf("message %q not found in session", upToMessageID)
 }
 
 func (app *App) RewindSession(ctx context.Context, sessionID, messageID string, summarize, restoreFiles bool) error {
@@ -1029,6 +1087,11 @@ func (app *App) shutdown() {
 	if app.Messages != nil {
 		if err := app.Messages.FlushAll(shutdownCtx); err != nil {
 			slog.Error("Failed to flush pending message updates on shutdown", "error", err)
+		}
+	}
+	if app.queries != nil {
+		if err := app.queries.Close(); err != nil {
+			slog.Error("Failed to close prepared database statements on shutdown", "error", err)
 		}
 	}
 

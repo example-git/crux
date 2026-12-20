@@ -34,6 +34,80 @@ func (s notificationFailingMessageService) Create(ctx context.Context, sessionID
 	return s.Service.Create(ctx, sessionID, params)
 }
 
+func TestNotificationInboxSurvivesUserQueueClear(t *testing.T) {
+	agent := NewSessionAgent(SessionAgentOptions{}).(*sessionAgent)
+	var discarded int
+	agent.enqueueCall(SessionAgentCall{SessionID: "parent", Prompt: "user"})
+	agent.enqueueCall(SessionAgentCall{
+		SessionID: "parent", Prompt: "notification", taskNotification: true,
+		OnDiscarded: func() { discarded++ },
+	})
+	agent.clearQueueAndNotify("parent")
+	queued, _ := agent.messageQueue.Get("parent")
+	require.Empty(t, queued)
+	require.True(t, agent.hasPendingNotifications("parent"))
+	require.Zero(t, discarded)
+	agent.Cancel("parent")
+	require.False(t, agent.hasPendingNotifications("parent"))
+	require.Equal(t, 1, discarded)
+	agent.Cancel("parent")
+	require.Equal(t, 1, discarded)
+}
+
+func TestNotificationInboxDrainsAtStepBoundary(t *testing.T) {
+	agent := NewSessionAgent(SessionAgentOptions{}).(*sessionAgent)
+	agent.enqueueCall(SessionAgentCall{SessionID: "parent", Prompt: "queued", DeliveryMode: DeliveryQueue})
+	agent.enqueueCall(SessionAgentCall{SessionID: "parent", Prompt: "notification", taskNotification: true})
+	agent.enqueueCall(SessionAgentCall{SessionID: "parent", Prompt: "steer", DeliveryMode: DeliverySteer})
+	fold, canceled := agent.drainQueueForStep("parent")
+	require.Empty(t, canceled)
+	require.Len(t, fold, 2)
+	require.Equal(t, "steer", fold[0].Prompt)
+	require.Equal(t, "notification", fold[1].Prompt)
+	require.False(t, agent.hasPendingNotifications("parent"))
+	queued, _ := agent.messageQueue.Get("parent")
+	require.Len(t, queued, 1)
+	require.Equal(t, "queued", queued[0].Prompt)
+}
+
+func TestNotificationInboxHandoffPreservesUserPriority(t *testing.T) {
+	for _, preferSteering := range []bool{false, true} {
+		t.Run(fmt.Sprint(preferSteering), func(t *testing.T) {
+			agent := NewSessionAgent(SessionAgentOptions{}).(*sessionAgent)
+			agent.enqueueCall(SessionAgentCall{SessionID: "parent", Prompt: "notification", taskNotification: true})
+			agent.enqueueCall(SessionAgentCall{SessionID: "parent", Prompt: "queued", DeliveryMode: DeliveryQueue})
+			agent.enqueueCall(SessionAgentCall{SessionID: "parent", Prompt: "steer", DeliveryMode: DeliverySteer})
+			first := agent.takeNextCallLocked("parent", preferSteering)
+			if preferSteering {
+				require.Equal(t, "steer", first.Prompt)
+			} else {
+				require.Equal(t, "queued", first.Prompt)
+			}
+			require.False(t, agent.takeNextCallLocked("parent", preferSteering).taskNotification)
+			require.True(t, agent.takeNextCallLocked("parent", preferSteering).taskNotification)
+			require.False(t, agent.hasPendingNotifications("parent"))
+		})
+	}
+}
+
+func TestSummaryFailureReleasesNotificationInbox(t *testing.T) {
+	_, env := sessionRuntimeTestCoordinator(t)
+	agent := testSessionAgent(env, fastModel{}, fastModel{}, "system").(*sessionAgent)
+	var discarded int
+	agent.enqueueCall(SessionAgentCall{SessionID: "missing", Prompt: "user"})
+	agent.enqueueCall(SessionAgentCall{
+		SessionID: "missing", Prompt: "notification", taskNotification: true,
+		OnDiscarded: func() { discarded++ },
+	})
+	err := agent.Summarize(t.Context(), "missing", nil, nil)
+	require.Error(t, err)
+	require.Equal(t, 1, discarded)
+	require.False(t, agent.hasPendingNotifications("missing"))
+	queued, _ := agent.messageQueue.Get("missing")
+	require.Len(t, queued, 1)
+	require.Equal(t, "user", queued[0].Prompt)
+}
+
 func TestQueuedNotificationPersistenceFailureReleasesRemainingNotifications(t *testing.T) {
 	coordinator, env := sessionRuntimeTestCoordinator(t)
 	parent, err := env.sessions.Create(t.Context(), "parent")
@@ -238,9 +312,10 @@ func TestTaskNotificationUsesParentSessionRuntime(t *testing.T) {
 					return err
 				}
 				var done chan error
-				if mode == "queued_step" {
+				switch mode {
+				case "queued_step":
 					parentAgent.activeRequests.Set(parent.ID, &activeCancel{cancel: func() {}})
-				} else if mode == "queued_turn" || mode == "queued_changed_parent" {
+				case "queued_turn", "queued_changed_parent":
 					done = make(chan error, 1)
 					go func() { done <- runParent() }()
 					require.Equal(t, "first-model", receive().Model)
@@ -331,7 +406,7 @@ func TestTaskNotificationRejectsUnavailableParentSelection(t *testing.T) {
 				models.Large.Owner.AccountNamespace = "unavailable-owner"
 				saveNotificationModels(t, coord, parent.ID, models)
 				parentAgent.activeRequests.Del(parent.ID)
-				queued := parentAgent.takeQueuedCallsLocked(parent.ID)
+				queued := parentAgent.takeNotificationsLocked(parent.ID)
 				require.Len(t, queued, 1)
 				_, err = parentAgent.Run(t.Context(), queued[0])
 			}
@@ -341,6 +416,7 @@ func TestTaskNotificationRejectsUnavailableParentSelection(t *testing.T) {
 			require.EqualValues(t, 1, discarded.Load())
 			queued, _ := parentAgent.messageQueue.Get(parent.ID)
 			require.Empty(t, queued)
+			require.False(t, parentAgent.hasPendingNotifications(parent.ID))
 			messages, err := env.messages.List(t.Context(), parent.ID)
 			require.NoError(t, err)
 			require.Empty(t, messages)

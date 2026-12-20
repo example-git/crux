@@ -70,8 +70,10 @@ func (tc ReasoningContent) String() string {
 func (ReasoningContent) isPart() {}
 
 type UserTurnContext struct {
-	TodoState    string `json:"todo_state,omitempty"`
-	TodoReminder string `json:"todo_reminder,omitempty"`
+	TodoState        string `json:"todo_state,omitempty"`
+	TodoReminder     string `json:"todo_reminder,omitempty"`
+	CodebaseContext  string `json:"codebase_context,omitempty"`
+	RelevantMemories string `json:"relevant_memories,omitempty"`
 }
 
 type TextContent struct {
@@ -628,8 +630,15 @@ func (m *Message) ToAIMessage() []fantasy.Message {
 	switch m.Role {
 	case User:
 		parts := make([]fantasy.MessagePart, 0, len(m.Parts))
-		if reminder := m.Content().Context.TodoReminder; reminder != "" {
-			parts = append(parts, fantasy.TextPart{Text: reminder})
+		turnCtx := m.Content().Context
+		if turnCtx.TodoReminder != "" {
+			parts = append(parts, fantasy.TextPart{Text: turnCtx.TodoReminder})
+		}
+		if turnCtx.CodebaseContext != "" {
+			parts = append(parts, fantasy.TextPart{Text: turnCtx.CodebaseContext})
+		}
+		if turnCtx.RelevantMemories != "" {
+			parts = append(parts, fantasy.TextPart{Text: turnCtx.RelevantMemories})
 		}
 		for _, part := range m.Parts {
 			switch content := part.(type) {

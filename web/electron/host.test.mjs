@@ -75,25 +75,3 @@ test('desktop preload exposes explicit window and project actions', async () => 
   await api.saveProjects(projects);
   assert.deepEqual(calls, [['crux:select-directory'], ['crux:window-control', 'minimize'], ['crux:projects-load'], ['crux:projects-save', projects]]);
 });
-
-test('macOS desktop command launches from a spaced path and preserves explicit host arguments', async t => {
-  const { mkdir, copyFile, chmod } = await import('node:fs/promises');
-  const { execFile } = await import('node:child_process');
-  const { promisify } = await import('node:util');
-  const directory = await realpath(await mkdtemp(path.join(tmpdir(), 'crux desktop launcher ')));
-  t.after(() => rm(directory, { recursive: true, force: true }));
-  const launcher = path.join(directory, 'Crux Desktop.command');
-  await copyFile(new URL('../../Crux Desktop.command', import.meta.url), launcher);
-  await chmod(launcher, 0o700);
-  const exec = promisify(execFile);
-  await assert.rejects(exec(launcher), error => { assert.match(error.stderr, /npm --prefix web ci/); return true; });
-  const executable = path.join(directory, 'web/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron');
-  await mkdir(path.dirname(executable), { recursive: true });
-  await writeFile(executable, '#!/bin/sh\nprintf "%s\\n" "$PWD" "${ELECTRON_RUN_AS_NODE-unset}" "$@"\n', { mode: 0o700 });
-  await assert.rejects(exec(launcher), error => { assert.match(error.stderr, /build.sh --build/); return true; });
-  const binary = path.join(directory, 'custom crux');
-  await writeFile(binary, '#!/bin/sh\nexit 0\n', { mode: 0o700 });
-  const { stdout } = await exec(launcher, ['--cwd', '/workspace with spaces', '--session', 'exact-session'], { cwd: tmpdir(), env: { ...process.env, CRUX_BINARY: binary, ELECTRON_RUN_AS_NODE: '1' } });
-  assert.deepEqual(stdout.trim().split('\n'), [directory, 'unset', path.join(directory, 'web'), '--cwd', '/workspace with spaces', '--session', 'exact-session']);
-  await assert.rejects(exec(launcher, [], { env: { ...process.env, CRUX_BINARY: '/missing/explicit/binary' } }), error => { assert.match(error.stderr, /Crux binary not found: \/missing\/explicit\/binary/); return true; });
-});

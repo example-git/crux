@@ -1,12 +1,12 @@
 package xchroma
 
 import (
-	"fmt"
 	"image/color"
 	"io"
+	"strconv"
+	"strings"
 	"sync"
 
-	"charm.land/lipgloss/v2"
 	"github.com/alecthomas/chroma/v2"
 	"github.com/alecthomas/chroma/v2/lexers"
 )
@@ -43,46 +43,129 @@ func MatchLexer(fileName string) chroma.Lexer {
 	return l
 }
 
-// Formatter is func that returns a custom formatter for Chroma that uses
-// Lip Gloss for foreground styling, while keeping a forced background color.
+// Formatter returns a custom Chroma formatter that emits 24-bit ANSI SGR
+// sequences directly without per-token Lip Gloss style allocations, while
+// preserving a forced background color when supplied.
 func Formatter(bgColor color.Color, processValue func(string) string) chroma.Formatter {
+	var forcedBgR, forcedBgG, forcedBgB uint8
+	hasForcedBg := false
+	if bgColor != nil {
+		r, g, b, a := bgColor.RGBA()
+		if a > 0 {
+			forcedBgR = uint8(r >> 8)
+			forcedBgG = uint8(g >> 8)
+			forcedBgB = uint8(b >> 8)
+			hasForcedBg = true
+		}
+	}
+
 	return chroma.FormatterFunc(func(w io.Writer, style *chroma.Style, it chroma.Iterator) error {
+		var sgrBuf [64]byte
 		for token := it(); token != chroma.EOF; token = it() {
 			value := token.Value
 			if processValue != nil {
 				value = processValue(value)
 			}
+			if value == "" {
+				continue
+			}
 
 			entry := style.Get(token.Type)
 			if entry.IsZero() {
-				if _, err := fmt.Fprint(w, value); err != nil {
+				if _, err := io.WriteString(w, value); err != nil {
 					return err
 				}
 				continue
 			}
 
-			background := bgColor
-			if background == nil && entry.Background.IsSet() {
-				background = lipgloss.Color(entry.Background.String())
+			buf := sgrBuf[:0]
+			buf = append(buf, '\x1b', '[')
+			first := true
+			addSep := func() {
+				if !first {
+					buf = append(buf, ';')
+				}
+				first = false
 			}
-			s := lipgloss.NewStyle().
-				Background(background)
-
 			if entry.Bold == chroma.Yes {
-				s = s.Bold(true)
-			}
-			if entry.Underline == chroma.Yes {
-				s = s.Underline(true)
+				addSep()
+				buf = append(buf, '1')
 			}
 			if entry.Italic == chroma.Yes {
-				s = s.Italic(true)
+				addSep()
+				buf = append(buf, '3')
+			}
+			if entry.Underline == chroma.Yes {
+				addSep()
+				buf = append(buf, '4')
 			}
 			if entry.Colour.IsSet() {
-				s = s.Foreground(lipgloss.Color(entry.Colour.String()))
+				addSep()
+				buf = append(buf, "38;2;"...)
+				buf = strconv.AppendUint(buf, uint64(entry.Colour.Red()), 10)
+				buf = append(buf, ';')
+				buf = strconv.AppendUint(buf, uint64(entry.Colour.Green()), 10)
+				buf = append(buf, ';')
+				buf = strconv.AppendUint(buf, uint64(entry.Colour.Blue()), 10)
+			}
+			if hasForcedBg {
+				addSep()
+				buf = append(buf, "48;2;"...)
+				buf = strconv.AppendUint(buf, uint64(forcedBgR), 10)
+				buf = append(buf, ';')
+				buf = strconv.AppendUint(buf, uint64(forcedBgG), 10)
+				buf = append(buf, ';')
+				buf = strconv.AppendUint(buf, uint64(forcedBgB), 10)
+			} else if entry.Background.IsSet() {
+				addSep()
+				buf = append(buf, "48;2;"...)
+				buf = strconv.AppendUint(buf, uint64(entry.Background.Red()), 10)
+				buf = append(buf, ';')
+				buf = strconv.AppendUint(buf, uint64(entry.Background.Green()), 10)
+				buf = append(buf, ';')
+				buf = strconv.AppendUint(buf, uint64(entry.Background.Blue()), 10)
+			}
+			if first {
+				if _, err := io.WriteString(w, value); err != nil {
+					return err
+				}
+				continue
+			}
+			buf = append(buf, 'm')
+
+			// Wrap each newline-delimited segment independently to match
+			// Lip Gloss's per-line reset semantics.
+			if !strings.ContainsRune(value, '\n') {
+				if _, err := w.Write(buf); err != nil {
+					return err
+				}
+				if _, err := io.WriteString(w, value); err != nil {
+					return err
+				}
+				if _, err := io.WriteString(w, "\x1b[m"); err != nil {
+					return err
+				}
+				continue
 			}
 
-			if _, err := fmt.Fprint(w, s.Render(value)); err != nil {
-				return err
+			for i, segment := range strings.Split(value, "\n") {
+				if i > 0 {
+					if _, err := io.WriteString(w, "\n"); err != nil {
+						return err
+					}
+				}
+				if segment == "" {
+					continue
+				}
+				if _, err := w.Write(buf); err != nil {
+					return err
+				}
+				if _, err := io.WriteString(w, segment); err != nil {
+					return err
+				}
+				if _, err := io.WriteString(w, "\x1b[m"); err != nil {
+					return err
+				}
 			}
 		}
 		return nil

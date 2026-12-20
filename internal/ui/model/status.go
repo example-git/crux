@@ -28,7 +28,10 @@ type Status struct {
 	// onProblem receives every error and warning shown in the status
 	// line, regardless of which caller set it, so the full text can be
 	// retained for the Recent Errors dialog.
-	onProblem func(util.InfoMsg)
+	onProblem           func(util.InfoMsg)
+	shortHelpCacheWidth int
+	shortHelpCacheKey   string
+	shortHelpCacheView  string
 }
 
 // NewStatus creates a new status bar and help model.
@@ -109,7 +112,13 @@ func (s *Status) renderShortHelp(width int) string {
 	if width <= 0 || s.helpKm == nil {
 		return ""
 	}
-	bindings := s.helpKm.ShortHelp()
+	shortBindings := s.helpKm.ShortHelp()
+	fullGroups := s.helpKm.FullHelp()
+	cacheKey := shortHelpBindingsKey(shortBindings, fullGroups)
+	if width == s.shortHelpCacheWidth && cacheKey == s.shortHelpCacheKey {
+		return s.shortHelpCacheView
+	}
+	bindings := shortBindings
 	if ansi.StringWidth(dialog.ShortHelpLine(&s.help, bindings, 1<<20)) > width {
 		ordered := make([]key.Binding, 0, len(bindings))
 		for priority := 0; priority < 4; priority++ {
@@ -134,7 +143,7 @@ func (s *Status) renderShortHelp(width int) string {
 		bindings = ordered
 	}
 	bindings = append([]key.Binding(nil), bindings...)
-	for _, group := range s.helpKm.FullHelp() {
+	for _, group := range fullGroups {
 		bindings = append(bindings, group...)
 	}
 	seen := make(map[string]bool)
@@ -167,7 +176,36 @@ func (s *Status) renderShortHelp(width int) string {
 			view += tail
 		}
 	}
+	s.shortHelpCacheWidth = width
+	s.shortHelpCacheKey = cacheKey
+	s.shortHelpCacheView = view
 	return view
+}
+
+func shortHelpBindingsKey(short []key.Binding, full [][]key.Binding) string {
+	var b strings.Builder
+	writeBinding := func(binding key.Binding) {
+		if binding.Enabled() {
+			b.WriteByte('1')
+		} else {
+			b.WriteByte('0')
+		}
+		h := binding.Help()
+		b.WriteString(h.Key)
+		b.WriteByte('\x1f')
+		b.WriteString(h.Desc)
+		b.WriteByte('\x1e')
+	}
+	for _, binding := range short {
+		writeBinding(binding)
+	}
+	b.WriteByte('\x1d')
+	for _, group := range full {
+		for _, binding := range group {
+			writeBinding(binding)
+		}
+	}
+	return b.String()
 }
 
 func (s *Status) renderInfo(width int) string {

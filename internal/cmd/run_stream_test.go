@@ -308,6 +308,57 @@ func TestRunStream_RunIDSuppressesLiveMessagesAndPrintsRunComplete(t *testing.T)
 	require.Equal(t, "streamed prefix final", buf.String())
 }
 
+func TestRunStream_RunIDStreamsMatchingMessagesLive(t *testing.T) {
+	t.Parallel()
+
+	buf := &bytes.Buffer{}
+	spinnerStops := 0
+	stop := func() { spinnerStops++ }
+	s := &runStream{
+		sessionID: "S",
+		runID:     "run-mine",
+		out:       buf,
+		read:      map[string]int{},
+	}
+
+	// Foreign RunID on the same session must be ignored.
+	done, err := s.handle(pubsub.Event[proto.Message]{Payload: proto.Message{
+		ID:        "other-msg",
+		SessionID: "S",
+		RunID:     "run-other",
+		Role:      proto.Assistant,
+		Parts:     []proto.ContentPart{proto.TextContent{Text: "foreign noise"}},
+	}}, stop)
+	require.NoError(t, err)
+	require.False(t, done)
+	require.Empty(t, buf.String())
+	require.Zero(t, spinnerStops)
+
+	// Matching RunID streams live to stdout immediately.
+	done, err = s.handle(pubsub.Event[proto.Message]{Payload: proto.Message{
+		ID:        "my-msg",
+		SessionID: "S",
+		RunID:     "run-mine",
+		Role:      proto.Assistant,
+		Parts:     []proto.ContentPart{proto.TextContent{Text: "streamed prefix"}},
+	}}, stop)
+	require.NoError(t, err)
+	require.False(t, done)
+	require.Equal(t, "streamed prefix", buf.String())
+	require.Equal(t, 1, spinnerStops)
+
+	// RunComplete reconciles only the unread tail without duplicating prefix.
+	done, err = s.handle(pubsub.Event[proto.RunComplete]{Payload: proto.RunComplete{
+		SessionID: "S",
+		RunID:     "run-mine",
+		MessageID: "my-msg",
+		Text:      "streamed prefix final",
+	}}, stop)
+	require.NoError(t, err)
+	require.True(t, done)
+	require.Equal(t, "streamed prefix final", buf.String())
+}
+
 // TestRunStream_AgentErrorRunIDFiltersForeign verifies that an async
 // agent error carrying a non-empty RunID is fatal only when it matches
 // our run. A foreign RunID is ignored regardless of the event's

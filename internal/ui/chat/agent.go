@@ -87,6 +87,25 @@ func (a *AgentToolMessageItem) NestedTools() []ToolMessageItem {
 	return a.nestedTools
 }
 
+// ChildSessionID returns the child session ID for drilling into this subagent's
+// transcript, preferring explicit background-agent metadata and falling back
+// to the deterministic foreground agent-tool session ID.
+func (a *AgentToolMessageItem) ChildSessionID(makeToolSessionID func(messageID, toolCallID string) string) string {
+	if a == nil {
+		return ""
+	}
+	if a.result != nil && a.result.Metadata != "" {
+		var meta agent.AgentResponseMetadata
+		if json.Unmarshal([]byte(a.result.Metadata), &meta) == nil && meta.ChildSessionID != "" {
+			return meta.ChildSessionID
+		}
+	}
+	if makeToolSessionID != nil && a.MessageID() != "" && a.toolCall.ID != "" {
+		return makeToolSessionID(a.MessageID(), a.toolCall.ID)
+	}
+	return ""
+}
+
 // SetNestedTools sets the nested tools.
 //
 // SetNestedTools always bumps the version. The previous design

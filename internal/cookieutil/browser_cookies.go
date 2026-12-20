@@ -18,9 +18,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/example-git/crux/internal/sqlitedriver"
 	"golang.org/x/net/publicsuffix"
-
-	_ "modernc.org/sqlite"
 )
 
 type browserProfileKind uint8
@@ -269,7 +268,13 @@ func openBrowserCookieDatabase(ctx context.Context, path string) (*sql.DB, error
 		uriPath = "/" + uriPath
 	}
 	location := &url.URL{Scheme: "file", Path: uriPath}
-	database, err := sql.Open("sqlite", location.String()+"?mode=ro&_pragma=query_only(1)&_pragma=busy_timeout(1000)")
+	database, err := sqlitedriver.Open(location.String(), sqlitedriver.Options{
+		ReadOnly: true,
+		Pragmas: []sqlitedriver.Pragma{
+			{Name: "query_only", Value: "1"},
+			{Name: "busy_timeout", Value: "1000"},
+		},
+	})
 	if err != nil {
 		return nil, err
 	}

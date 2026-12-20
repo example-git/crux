@@ -129,3 +129,24 @@ func TestCachePolicyRejectsInvalidTTL(t *testing.T) {
 	_, err = model.cacheContext(context.Background(), &ProviderOptions{CacheTTL: "invalid"})
 	require.ErrorContains(t, err, "TTL")
 }
+
+func TestCachePolicyMarksLastToolBreakpoint(t *testing.T) {
+	body := []byte(`{"tools":[{"name":"search","input_schema":{"type":"object"}},{"name":"view","input_schema":{"type":"object"}}],"system":[{"type":"text","text":"static instructions","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"hello"}]}]}`)
+	encoded, err := ApplyRequestCachePolicy(body, RequestCachePolicy{Enabled: true, TTL: "1h"})
+	require.NoError(t, err)
+	var actual map[string]any
+	require.NoError(t, json.Unmarshal(encoded, &actual))
+
+	tools := cacheBlocks(actual["tools"])
+	require.Len(t, tools, 2)
+	_, firstMarked := tools[0]["cache_control"]
+	require.False(t, firstMarked)
+	require.Equal(t, map[string]any{"type": "ephemeral", "ttl": "1h"}, tools[1]["cache_control"])
+
+	system := cacheBlocks(actual["system"])
+	require.Equal(t, map[string]any{"type": "ephemeral", "ttl": "1h"}, system[0]["cache_control"])
+
+	messages := cacheBlocks(actual["messages"])
+	msgBlocks := cacheBlocks(messages[0]["content"])
+	require.Equal(t, map[string]any{"type": "ephemeral", "ttl": "1h"}, msgBlocks[0]["cache_control"])
+}

@@ -1158,12 +1158,18 @@ func (a *agent) prepareTools(tools []AgentTool, providerDefinedTools []ProviderD
 			continue
 		}
 		info := tool.Info()
-		inputSchema := map[string]any{
-			"type":       "object",
-			"properties": info.Parameters,
-			"required":   info.Required,
+		var inputSchema map[string]any
+		if precomputed, ok := tool.(interface{ PrecomputedInputSchema() map[string]any }); ok {
+			inputSchema = precomputed.PrecomputedInputSchema()
 		}
-		schema.Normalize(inputSchema)
+		if inputSchema == nil {
+			inputSchema = map[string]any{
+				"type":       "object",
+				"properties": info.Parameters,
+				"required":   info.Required,
+			}
+			schema.Normalize(inputSchema)
+		}
 		preparedTools = append(preparedTools, FunctionTool{
 			Name:            info.Name,
 			Description:     info.Description,
@@ -1464,9 +1470,10 @@ func (a *agent) processStepStream(ctx context.Context, stream StreamResponse, op
 	var stepProviderMetadata ProviderMetadata
 
 	activeToolCalls := make(map[string]*ToolCallContent)
-	activeTextContent := make(map[string]string)
+	activeToolInputs := make(map[string]*strings.Builder)
+	activeTextContent := make(map[string]*strings.Builder)
 	type reasoningContent struct {
-		content string
+		content *strings.Builder
 		options ProviderMetadata
 	}
 	activeReasoningContent := make(map[string]reasoningContent)
@@ -1510,7 +1517,7 @@ func (a *agent) processStepStream(ctx context.Context, stream StreamResponse, op
 			}
 
 		case StreamPartTypeTextStart:
-			activeTextContent[part.ID] = ""
+			activeTextContent[part.ID] = &strings.Builder{}
 			if opts.OnTextStart != nil {
 				err := opts.OnTextStart(part.ID)
 				if err != nil {
@@ -1519,8 +1526,8 @@ func (a *agent) processStepStream(ctx context.Context, stream StreamResponse, op
 			}
 
 		case StreamPartTypeTextDelta:
-			if _, exists := activeTextContent[part.ID]; exists {
-				activeTextContent[part.ID] += part.Delta
+			if builder, exists := activeTextContent[part.ID]; exists {
+				builder.WriteString(part.Delta)
 			}
 			if opts.OnTextDelta != nil {
 				err := opts.OnTextDelta(part.ID, part.Delta)
@@ -1530,9 +1537,9 @@ func (a *agent) processStepStream(ctx context.Context, stream StreamResponse, op
 			}
 
 		case StreamPartTypeTextEnd:
-			if text, exists := activeTextContent[part.ID]; exists {
+			if builder, exists := activeTextContent[part.ID]; exists {
 				stepContent = append(stepContent, TextContent{
-					Text:             text,
+					Text:             builder.String(),
 					ProviderMetadata: part.ProviderMetadata,
 				})
 				delete(activeTextContent, part.ID)
@@ -1545,7 +1552,9 @@ func (a *agent) processStepStream(ctx context.Context, stream StreamResponse, op
 			}
 
 		case StreamPartTypeReasoningStart:
-			activeReasoningContent[part.ID] = reasoningContent{content: part.Delta, options: part.ProviderMetadata}
+			var rb strings.Builder
+			rb.WriteString(part.Delta)
+			activeReasoningContent[part.ID] = reasoningContent{content: &rb, options: part.ProviderMetadata}
 			if opts.OnReasoningStart != nil {
 				content := ReasoningContent{
 					Text:             part.Delta,
@@ -1559,7 +1568,7 @@ func (a *agent) processStepStream(ctx context.Context, stream StreamResponse, op
 
 		case StreamPartTypeReasoningDelta:
 			if active, exists := activeReasoningContent[part.ID]; exists {
-				active.content += part.Delta
+				active.content.WriteString(part.Delta)
 				if part.ProviderMetadata != nil {
 					active.options = part.ProviderMetadata
 				}
@@ -1578,7 +1587,7 @@ func (a *agent) processStepStream(ctx context.Context, stream StreamResponse, op
 					active.options = part.ProviderMetadata
 				}
 				content := ReasoningContent{
-					Text:             active.content,
+					Text:             active.content.String(),
 					ProviderMetadata: active.options,
 				}
 				stepContent = append(stepContent, content)
@@ -1598,6 +1607,7 @@ func (a *agent) processStepStream(ctx context.Context, stream StreamResponse, op
 				Input:            "",
 				ProviderExecuted: part.ProviderExecuted,
 			}
+			activeToolInputs[part.ID] = &strings.Builder{}
 			if opts.OnToolInputStart != nil {
 				err := opts.OnToolInputStart(part.ID, part.ToolCallName)
 				if err != nil {
@@ -1606,8 +1616,8 @@ func (a *agent) processStepStream(ctx context.Context, stream StreamResponse, op
 			}
 
 		case StreamPartTypeToolInputDelta:
-			if toolCall, exists := activeToolCalls[part.ID]; exists {
-				toolCall.Input += part.Delta
+			if builder, exists := activeToolInputs[part.ID]; exists {
+				builder.WriteString(part.Delta)
 			}
 			if opts.OnToolInputDelta != nil {
 				err := opts.OnToolInputDelta(part.ID, part.Delta)
@@ -1617,6 +1627,12 @@ func (a *agent) processStepStream(ctx context.Context, stream StreamResponse, op
 			}
 
 		case StreamPartTypeToolInputEnd:
+			if toolCall, exists := activeToolCalls[part.ID]; exists {
+				if builder, ok := activeToolInputs[part.ID]; ok {
+					toolCall.Input = builder.String()
+					delete(activeToolInputs, part.ID)
+				}
+			}
 			if opts.OnToolInputEnd != nil {
 				err := opts.OnToolInputEnd(part.ID)
 				if err != nil {
@@ -1723,59 +1739,63 @@ func (a *agent) processStepStream(ctx context.Context, stream StreamResponse, op
 		}
 	}
 
-	// All tool calls are now collected. Create the execution channel sized to
-	// avoid blocking during dispatch, start the coordinator, then flush the batch.
-	toolChan := make(chan toolExecutionRequest, len(pendingDispatches))
+	// All tool calls are now collected. Execute them with an ordered RW
+	// barrier: consecutive parallel tools run concurrently up to parallelSem
+	// while holding rwMu.RLock(), and any non-parallel tool takes rwMu.Lock()
+	// synchronously so all preceding parallel tools finish before it starts
+	// and no later tool starts until it completes. Results are stored by
+	// dispatch index to preserve deterministic transcript order.
 	var toolExecutionWg sync.WaitGroup
-	var toolStateMu sync.Mutex
-	toolResults := make([]ToolResultContent, 0, len(pendingDispatches))
+	var rwMu sync.RWMutex
+	var callbackMu sync.Mutex
+	var errMu sync.Mutex
+	toolResults := make([]ToolResultContent, len(pendingDispatches))
 	var toolExecutionErr error
 
-	// Semaphores for controlling parallelism.
-	parallelSem := make(chan struct{}, 5)
-	var sequentialMu sync.Mutex
-
-	// Single coordinator goroutine that dispatches tools.
-	toolExecutionWg.Go(func() {
-		for req := range toolChan {
-			if req.parallel {
-				parallelSem <- struct{}{}
-				toolExecutionWg.Go(func() {
-					defer func() { <-parallelSem }()
-					result, isCriticalError := a.executeSingleTool(ctx, toolMap, execProviderToolMap, req.toolCall, opts.OnToolResult)
-					toolStateMu.Lock()
-					toolResults = append(toolResults, result)
-					if isCriticalError && toolExecutionErr == nil {
-						if errorResult, ok := result.Result.(ToolResultOutputContentError); ok && errorResult.Error != nil {
-							toolExecutionErr = errorResult.Error
-						}
-					}
-					toolStateMu.Unlock()
-				})
-			} else {
-				sequentialMu.Lock()
-				result, isCriticalError := a.executeSingleTool(ctx, toolMap, execProviderToolMap, req.toolCall, opts.OnToolResult)
-				toolStateMu.Lock()
-				toolResults = append(toolResults, result)
-				if isCriticalError && toolExecutionErr == nil {
-					if errorResult, ok := result.Result.(ToolResultOutputContentError); ok && errorResult.Error != nil {
-						toolExecutionErr = errorResult.Error
-					}
-				}
-				toolStateMu.Unlock()
-				sequentialMu.Unlock()
-			}
+	var safeOnToolResult func(ToolResultContent) error
+	if opts.OnToolResult != nil {
+		safeOnToolResult = func(res ToolResultContent) error {
+			callbackMu.Lock()
+			defer callbackMu.Unlock()
+			return opts.OnToolResult(res)
 		}
-	})
-
-	// Dispatch all buffered tool calls now that every OnToolCall callback has
-	// been called, then close and wait.
-	for _, req := range pendingDispatches {
-		toolChan <- req
 	}
 
-	// Close the tool execution channel and wait for all executions to complete.
-	close(toolChan)
+	recordResult := func(idx int, result ToolResultContent, isCriticalError bool) {
+		toolResults[idx] = result
+		if isCriticalError {
+			if errorResult, ok := result.Result.(ToolResultOutputContentError); ok && errorResult.Error != nil {
+				errMu.Lock()
+				if toolExecutionErr == nil {
+					toolExecutionErr = errorResult.Error
+				}
+				errMu.Unlock()
+			}
+		}
+	}
+
+	// Semaphore for controlling concurrent parallel tool fan-out.
+	parallelSem := make(chan struct{}, 5)
+
+	for idx, req := range pendingDispatches {
+		if req.parallel {
+			rwMu.RLock()
+			parallelSem <- struct{}{}
+			toolExecutionWg.Go(func() {
+				defer rwMu.RUnlock()
+				defer func() { <-parallelSem }()
+				result, isCriticalError := a.executeSingleTool(ctx, toolMap, execProviderToolMap, req.toolCall, safeOnToolResult)
+				recordResult(idx, result, isCriticalError)
+			})
+		} else {
+			rwMu.Lock()
+			result, isCriticalError := a.executeSingleTool(ctx, toolMap, execProviderToolMap, req.toolCall, safeOnToolResult)
+			recordResult(idx, result, isCriticalError)
+			rwMu.Unlock()
+		}
+	}
+
+	// Wait for all parallel tool executions to complete.
 	toolExecutionWg.Wait()
 
 	// Check for tool execution errors

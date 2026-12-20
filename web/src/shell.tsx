@@ -2,7 +2,7 @@ import { createEffect, createSignal, For, on, onCleanup, Show } from 'solid-js';
 import type { CruxState } from './state.ts';
 import { terminalLabel, type TerminalTarget } from './terminal-protocol.ts';
 import { TerminalView, TmuxPicker } from './terminal.tsx';
-import { errorText, Icon, Kbd } from './ui.tsx';
+import { errorText, Icon, Kbd, mod } from './ui.tsx';
 import type { Command } from './palette.tsx';
 import { delegateEvents } from 'solid-js/web';
 import { taskActive, TasksPanel } from './tasks.tsx';
@@ -111,9 +111,11 @@ export function ShellDock(props: { client: CruxState; collapsed: boolean; expand
     setRunning(true);
     setPast(items => [...items, value]); position = past().length;
     try {
+      const created = !client.state.sessionID;
       const id = client.state.sessionID || await client.newSession();
       controller.signal.throwIfAborted();
       if (!current()) throw new Error('The workspace changed before the command could start.');
+      if (created) client.toast('Started a new session for this command.');
       const result = await client.api.request<{ output: string; exit_code: number }>(`${root}/agent/sessions/${id}/shell`, 'POST', { command: value, term_width: 120 }, controller.signal);
       setEntries(items => [...items, { command: value, output: result.output, exit: result.exit_code, path }]);
       setCommand('');
@@ -149,10 +151,10 @@ export function ShellDock(props: { client: CruxState; collapsed: boolean; expand
     <Show when={tab() === -1 && !props.collapsed}><div class="shell-tasks"><TasksPanel client={client} selected={props.selectedTask} /></div></Show>
     <Show when={tab() === -2 && !props.collapsed}><div class="shell-help">
       <h3>Keyboard shortcuts</h3>
-      <p class="muted small-text">Use ⌘ on macOS or Ctrl elsewhere for application shortcuts. Composer shortcuts apply while typing.</p>
+      <p class="muted small-text">Composer shortcuts apply while typing.</p>
       <div class="shell-help-keys">
-        <span>Command palette</span><Kbd>⌘K</Kbd>
-        <span>Toggle side panel</span><Kbd>⌘B / ⌘.</Kbd>
+        <span>Command palette</span><Kbd>{mod('K')}</Kbd>
+        <span>Toggle side panel</span><Kbd>{`${mod('B')} / ${mod('.')}`}</Kbd>
         <span>Send / queue / steer</span><Kbd>Enter</Kbd>
         <span>New line</span><Kbd>Shift+Enter</Kbd>
         <span>Toggle plan mode</span><Kbd>Shift+Tab</Kbd>
@@ -169,7 +171,7 @@ export function ShellDock(props: { client: CruxState; collapsed: boolean; expand
     <Show when={picking()}><TmuxPicker client={client} choose={openTerminal} close={() => setPicking(false)} /></Show>
     <For each={terminals()}>{item => <TerminalView client={client} workspaceID={item.workspaceID} connection={item.connection} target={item.target} active={!props.collapsed && tab() === item.id} />}</For>
     <div class="shell-commands" hidden={tab() !== 0}>
-    <p class="muted small-text shell-note">Runs in {client.state.workspace?.path} · output is saved to the session</p>
+    <p class="muted small-text shell-note">Runs in {client.state.workspace?.path} · output is saved to {client.state.sessionID ? 'the current session' : 'a new session'}</p>
     <div class="shell-log" ref={log} role="log">
       <For each={entries()} fallback={<p class="muted">Each command runs to completion and is saved to the session. Open a Terminal tab for interactive programs. Tip: type <code>!command</code> in the composer to do the same.</p>}>{entry => <div class="shell-entry-row">
         <div class="muted small-text">{entry.path}</div>

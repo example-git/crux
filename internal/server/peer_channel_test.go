@@ -11,7 +11,10 @@ import (
 	"testing"
 
 	cruxlog "github.com/example-git/crux/internal/log"
+	"github.com/example-git/crux/internal/message"
 	"github.com/example-git/crux/internal/proto"
+	"github.com/example-git/crux/internal/pubsub"
+	"github.com/example-git/crux/internal/redact"
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
@@ -23,6 +26,10 @@ import (
 // tests exercise the genuine wire dispatch path (encode/decode, sequencing,
 // journaling) rather than calling server methods directly.
 func dialTestPeerChannel(t *testing.T, serverURL, clientID string) (*websocket.Conn, string) {
+	return dialTestPeerChannelWithFeatures(t, serverURL, clientID)
+}
+
+func dialTestPeerChannelWithFeatures(t *testing.T, serverURL, clientID string, features ...string) (*websocket.Conn, string) {
 	t.Helper()
 	endpoint := "ws" + strings.TrimPrefix(serverURL, "http") + "/v1/peer-channel?client_id=" + clientID
 	headers := http.Header{
@@ -38,7 +45,7 @@ func dialTestPeerChannel(t *testing.T, serverURL, clientID string) (*websocket.C
 	require.Equal(t, proto.PeerChannelProtocol, conn.Subprotocol())
 
 	epoch := strings.ReplaceAll(uuid.NewString(), "-", "")
-	data, err := proto.EncodePeerMessage(epoch, 1, uuid.NewString(), "", "", proto.PeerTypeHello, proto.PeerHello{ClientID: clientID})
+	data, err := proto.EncodePeerMessage(epoch, 1, uuid.NewString(), "", "", proto.PeerTypeHello, proto.PeerHello{ClientID: clientID, Features: features})
 	require.NoError(t, err)
 	require.NoError(t, conn.WriteMessage(websocket.TextMessage, data))
 
@@ -264,4 +271,113 @@ func TestPeerChannelNotifiesWorkspaceListChangedOnCreate(t *testing.T) {
 	require.NoError(t, json.Unmarshal(ack.Data, &workspaces))
 	require.Len(t, workspaces, 1)
 	require.Equal(t, workspaceDir, workspaces[0].Path)
+}
+
+func TestPeerChannelRedactsOutboundWorkspaceEvents(t *testing.T) {
+	server, testServer := newTestPeerChannelServer(t)
+	workspaceDir, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	dataDir := t.TempDir()
+	clientID := uuid.NewString()
+	workspace, _, complete, err := server.backend.CreateWorkspaceForResponse(proto.Workspace{Path: workspaceDir, DataDir: dataDir, ClientID: clientID})
+	require.NoError(t, err)
+	defer workspace.Shutdown()
+	defer complete()
+
+	conn, epoch := dialTestPeerChannel(t, testServer.URL, clientID)
+	defer conn.Close()
+	var sequence uint64 = 1
+
+	ack := sendTestPeerCommand(t, conn, epoch, &sequence, workspace.ID, proto.PeerTypeWorkspaceAttach, proto.PeerWorkspaceAttach{})
+	require.Equal(t, proto.WorkspaceChannelStatusOK, ack.Status)
+
+	secret := "peer-channel-secret-" + uuid.NewString()
+	redact.Register(secret)
+
+	workspace.SendEvent(pubsub.Event[message.Message]{
+		Type: pubsub.UpdatedEvent,
+		Payload: message.Message{
+			ID:        "msg-redact-1",
+			SessionID: "sess-redact-1",
+			Role:      message.Assistant,
+			Parts:     []message.ContentPart{message.TextContent{Text: "leaked token: " + secret}},
+		},
+	})
+
+	decoded := readTestPeerEvent(t, conn, proto.PeerTypeEventMessage)
+	event := decoded.Payload.(*proto.PeerResourceEvent[proto.Message])
+	require.Equal(t, "msg-redact-1", event.Payload.ID)
+	text := event.Payload.Content().String()
+	require.Contains(t, text, redact.Replacement)
+	require.NotContains(t, text, secret)
+}
+
+func TestPeerChannelMessageDeltaStreamingAndSplitSecretFallback(t *testing.T) {
+	server, testServer := newTestPeerChannelServer(t)
+	workspaceDir, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	dataDir := t.TempDir()
+	clientID := uuid.NewString()
+	workspace, _, complete, err := server.backend.CreateWorkspaceForResponse(proto.Workspace{Path: workspaceDir, DataDir: dataDir, ClientID: clientID})
+	require.NoError(t, err)
+	defer workspace.Shutdown()
+	defer complete()
+
+	conn, epoch := dialTestPeerChannelWithFeatures(t, testServer.URL, clientID, proto.PeerFeatureMessageDelta)
+	defer conn.Close()
+
+	var sequence uint64 = 1
+	ack := sendTestPeerCommand(t, conn, epoch, &sequence, workspace.ID, proto.PeerTypeWorkspaceAttach, proto.PeerWorkspaceAttach{})
+	require.Equal(t, proto.WorkspaceChannelStatusOK, ack.Status)
+
+	secret := "split-peer-secret-" + uuid.NewString()
+	redact.Register(secret)
+	half1 := secret[:len(secret)/2]
+
+	// 1. Initial message arrives as full PeerTypeEventMessage.
+	workspace.SendEvent(pubsub.Event[message.Message]{
+		Type: pubsub.UpdatedEvent,
+		Payload: message.Message{
+			ID:        "msg-delta-1",
+			SessionID: "sess-delta-1",
+			Role:      message.Assistant,
+			Parts:     []message.ContentPart{message.TextContent{Text: "Hello"}},
+		},
+	})
+	first := readTestPeerEvent(t, conn, proto.PeerTypeEventMessage)
+	require.Equal(t, "Hello", first.Payload.(*proto.PeerResourceEvent[proto.Message]).Payload.Content().String())
+
+	// 2. Append-only update arrives as PeerTypeEventMessageDelta.
+	workspace.SendEvent(pubsub.Event[message.Message]{
+		Type: pubsub.UpdatedEvent,
+		Payload: message.Message{
+			ID:        "msg-delta-1",
+			SessionID: "sess-delta-1",
+			Role:      message.Assistant,
+			Parts:     []message.ContentPart{message.TextContent{Text: "Hello " + half1}},
+		},
+	})
+	second := readTestPeerEvent(t, conn, proto.PeerTypeEventMessageDelta)
+	deltaPayload := second.Payload.(*proto.PeerResourceEvent[proto.MessageDelta]).Payload
+	require.Equal(t, uint64(1), deltaPayload.Base)
+	require.Equal(t, uint64(2), deltaPayload.Revision)
+	require.Len(t, deltaPayload.Parts, 1)
+	require.Equal(t, "text", deltaPayload.Parts[0].Field)
+	require.Equal(t, " "+half1, deltaPayload.Parts[0].Append)
+
+	// 3. Completing a registered secret across chunks rewrites the earlier prefix,
+	// forcing an automatic full redacted PeerTypeEventMessage fallback.
+	workspace.SendEvent(pubsub.Event[message.Message]{
+		Type: pubsub.UpdatedEvent,
+		Payload: message.Message{
+			ID:        "msg-delta-1",
+			SessionID: "sess-delta-1",
+			Role:      message.Assistant,
+			Parts:     []message.ContentPart{message.TextContent{Text: "Hello " + secret}},
+		},
+	})
+	third := readTestPeerEvent(t, conn, proto.PeerTypeEventMessage)
+	thirdText := third.Payload.(*proto.PeerResourceEvent[proto.Message]).Payload.Content().String()
+	require.Contains(t, thirdText, redact.Replacement)
+	require.NotContains(t, thirdText, secret)
 }

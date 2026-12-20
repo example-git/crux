@@ -121,10 +121,13 @@ func NewMultiEditTool(
 				return response, nil
 			}
 
-			// Notify LSP clients about the change
-			queueLSPChange(lspManager, params.FilePath)
+			// Notify LSP clients about the change and surface fast file errors.
+			diagText := notifyAndCollectFastFileErrors(ctx, lspManager, params.FilePath)
 
 			text := fmt.Sprintf("<result>\n%s\n</result>\n", response.Content)
+			if diagText != "" {
+				text += diagText
+			}
 			response.Content = text
 			return response, nil
 		},
@@ -217,9 +220,10 @@ func processMultiEditWithCreation(edit editContext, params MultiEditParams, call
 	}
 	if !p {
 		resp := NewPermissionDeniedResponse()
+		metaOld, metaNew := slimEditMetadataContent("", currentContent)
 		resp = fantasy.WithResponseMetadata(resp, MultiEditResponseMetadata{
-			OldContent:   "",
-			NewContent:   currentContent,
+			OldContent:   metaOld,
+			NewContent:   metaNew,
 			Additions:    additions,
 			Removals:     removals,
 			EditsApplied: editsApplied,
@@ -257,11 +261,12 @@ func processMultiEditWithCreation(edit editContext, params MultiEditParams, call
 	}
 	message = withWhitespaceNote(message, whitespaceCorrected)
 
+	metaOld, metaNew := slimEditMetadataContent("", currentContent)
 	return fantasy.WithResponseMetadata(
 		fantasy.NewTextResponse(message),
 		MultiEditResponseMetadata{
-			OldContent:   "",
-			NewContent:   currentContent,
+			OldContent:   metaOld,
+			NewContent:   metaNew,
 			Additions:    additions,
 			Removals:     removals,
 			EditsApplied: editsApplied,
@@ -330,9 +335,10 @@ func processMultiEditExistingFile(edit editContext, params MultiEditParams, call
 	}
 	if !p {
 		resp := NewPermissionDeniedResponse()
+		metaOld, metaNew := slimEditMetadataContent(oldContent, currentContent)
 		resp = fantasy.WithResponseMetadata(resp, MultiEditResponseMetadata{
-			OldContent:   oldContent,
-			NewContent:   currentContent,
+			OldContent:   metaOld,
+			NewContent:   metaNew,
 			Additions:    additions,
 			Removals:     removals,
 			EditsApplied: editsApplied,
@@ -358,11 +364,12 @@ func processMultiEditExistingFile(edit editContext, params MultiEditParams, call
 	}
 	message = withWhitespaceNote(message, whitespaceCorrected)
 
+	metaOld, metaNew := slimEditMetadataContent(oldContent, currentContent)
 	return fantasy.WithResponseMetadata(
 		fantasy.NewTextResponse(message),
 		MultiEditResponseMetadata{
-			OldContent:   oldContent,
-			NewContent:   currentContent,
+			OldContent:   metaOld,
+			NewContent:   metaNew,
 			Additions:    additions,
 			Removals:     removals,
 			EditsApplied: editsApplied,

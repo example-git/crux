@@ -63,7 +63,20 @@ func (m *UI) applyTaskStatus(msg taskStatusMsg) tea.Cmd {
 			}
 		}
 	}
-	return scheduleTaskStatusRefresh()
+	if msg.err != nil || m.runningTaskCount > 0 || m.foregroundWaitCount > 0 || m.isAgentBusy() || m.taskPanelVisible() {
+		m.taskRefreshLoopActive = true
+		return scheduleTaskStatusRefresh()
+	}
+	m.taskRefreshLoopActive = false
+	return nil
+}
+
+func (m *UI) ensureTaskStatusRefresh() tea.Cmd {
+	if m.taskRefreshLoopActive || m.taskRefreshInFlight {
+		return nil
+	}
+	m.taskRefreshLoopActive = true
+	return m.requestTaskStatusRefresh()
 }
 
 type foregroundTaskController interface {

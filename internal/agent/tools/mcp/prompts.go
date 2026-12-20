@@ -37,9 +37,24 @@ func (runtime *Manager) GetPromptMessages(ctx context.Context, cfg *config.Confi
 		Name:      promptName,
 		Arguments: args,
 	})
+	if err != nil && ctx.Err() == nil {
+		runtime.lastHealthy.Del(clientName)
+		renewed, renewErr := runtime.getOrRenewClient(ctx, cfg, clientName)
+		if renewErr != nil {
+			return nil, renewErr
+		}
+		if renewed != c {
+			c = renewed
+			result, err = c.GetPrompt(ctx, &mcp.GetPromptParams{
+				Name:      promptName,
+				Arguments: args,
+			})
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
+	runtime.recordHealthy(clientName, c)
 
 	var messages []string
 	for _, msg := range result.Messages {

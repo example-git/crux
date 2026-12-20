@@ -1467,16 +1467,25 @@ func (c *controllerV1) handlePostWorkspaceSessionRollback(w http.ResponseWriter,
 func (c *controllerV1) handlePostWorkspaceSessionFork(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	sid := r.PathValue("sid")
-	var forked session.Session
-	var err error
+	upToMessageID := r.URL.Query().Get("up_to_message_id")
+	var recordOrigin bool
 	switch r.URL.Query().Get("record_origin") {
 	case "", "false":
-		forked, err = c.backend.ForkSession(r.Context(), id, sid)
+		recordOrigin = false
 	case "true":
-		forked, err = c.backend.ForkSessionWithOrigin(r.Context(), id, sid)
+		recordOrigin = true
 	default:
 		http.Error(w, "record_origin must be true or false", http.StatusBadRequest)
 		return
+	}
+	var forked session.Session
+	var err error
+	if upToMessageID != "" {
+		forked, err = c.backend.ForkSessionAt(r.Context(), id, sid, upToMessageID, recordOrigin)
+	} else if recordOrigin {
+		forked, err = c.backend.ForkSessionWithOrigin(r.Context(), id, sid)
+	} else {
+		forked, err = c.backend.ForkSession(r.Context(), id, sid)
 	}
 	if err != nil {
 		c.handleError(w, r, err)

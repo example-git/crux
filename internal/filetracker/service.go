@@ -26,19 +26,35 @@ type Service interface {
 }
 
 type service struct {
-	q *db.Queries
+	q          *db.Queries
+	workingDir string
 }
 
-// NewService creates a new file tracker service.
-func NewService(q *db.Queries) Service {
-	return &service{q: q}
+// NewService creates a new file tracker service scoped to workingDir.
+// If workingDir is omitted or empty, the current process working directory
+// is captured once at construction time.
+func NewService(q *db.Queries, workingDir ...string) Service {
+	var base string
+	if len(workingDir) > 0 && workingDir[0] != "" {
+		base = filepath.Clean(workingDir[0])
+	} else if cwd, err := os.Getwd(); err == nil {
+		base = filepath.Clean(cwd)
+	} else {
+		slog.Warn("Error getting working directory for file tracker", "error", err)
+	}
+	return &service{q: q, workingDir: base}
 }
 
 // RecordRead records when a file was read.
 func (s *service) RecordRead(ctx context.Context, sessionID, path string) {
+	readAt := time.Now().UnixNano()
+	if info, err := os.Stat(path); err == nil && info.ModTime().UnixNano() > readAt {
+		readAt = info.ModTime().UnixNano()
+	}
 	if err := s.q.RecordFileRead(ctx, db.RecordFileReadParams{
 		SessionID: sessionID,
-		Path:      relpath(path),
+		Path:      s.relpath(path),
+		ReadAt:    readAt,
 	}); err != nil {
 		slog.Error("Error recording file read", "error", err, "file", path)
 	}
@@ -49,28 +65,29 @@ func (s *service) RecordRead(ctx context.Context, sessionID, path string) {
 func (s *service) LastReadTime(ctx context.Context, sessionID, path string) time.Time {
 	readFile, err := s.q.GetFileRead(ctx, db.GetFileReadParams{
 		SessionID: sessionID,
-		Path:      relpath(path),
+		Path:      s.relpath(path),
 	})
 	if err != nil {
 		return time.Time{}
 	}
 
+	if readFile.ReadAt >= 1_000_000_000_000 {
+		return time.Unix(0, readFile.ReadAt)
+	}
 	return time.Unix(readFile.ReadAt, 0)
 }
 
-func relpath(path string) string {
+func (s *service) relpath(path string) string {
 	path = filepath.Clean(path)
-	basepath, err := os.Getwd()
-	if err != nil {
-		slog.Warn("Error getting basepath", "error", err)
+	if s.workingDir == "" {
 		return path
 	}
-	relpath, err := filepath.Rel(basepath, path)
+	rel, err := filepath.Rel(s.workingDir, path)
 	if err != nil {
 		slog.Warn("Error getting relpath", "error", err)
 		return path
 	}
-	return relpath
+	return rel
 }
 
 // ListReadFiles returns the paths of all files read in a session.
@@ -80,14 +97,13 @@ func (s *service) ListReadFiles(ctx context.Context, sessionID string) ([]string
 		return nil, fmt.Errorf("listing read files: %w", err)
 	}
 
-	basepath, err := os.Getwd()
-	if err != nil {
-		return nil, fmt.Errorf("getting working directory: %w", err)
-	}
-
 	paths := make([]string, 0, len(readFiles))
 	for _, rf := range readFiles {
-		paths = append(paths, filepath.Join(basepath, rf.Path))
+		if filepath.IsAbs(rf.Path) || s.workingDir == "" {
+			paths = append(paths, filepath.Clean(rf.Path))
+			continue
+		}
+		paths = append(paths, filepath.Join(s.workingDir, rf.Path))
 	}
 	return paths, nil
 }

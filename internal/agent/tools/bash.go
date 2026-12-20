@@ -344,7 +344,15 @@ func NewBashTool(backgroundShells *shell.BackgroundShellManager, permissions per
 				}
 
 				// Wait a short time to detect fast failures (blocked commands, syntax errors, etc.)
-				time.Sleep(1 * time.Second)
+				// while waking immediately if the shell exits early.
+				fastFailTimer := time.NewTimer(1 * time.Second)
+				select {
+				case <-bgShell.Done():
+					fastFailTimer.Stop()
+				case <-fastFailTimer.C:
+				case <-ctx.Done():
+					fastFailTimer.Stop()
+				}
 				stdout, stderr, done, execErr := bgShell.GetOutput()
 
 				if done {
@@ -410,12 +418,10 @@ func NewBashTool(backgroundShells *shell.BackgroundShellManager, permissions per
 			defer bgManager.ForegroundWaits.Remove(foregroundWait)
 
 			// Wait for completion, timeout, user detach, or cancellation.
-			ticker := time.NewTicker(100 * time.Millisecond)
-			defer ticker.Stop()
-
 			timeoutSecs := cmp.Or(params.Timeout, DefaultBashTimeout)
 			timeoutSecs = min(timeoutSecs, MaxBashTimeout)
-			timeout := time.After(time.Duration(timeoutSecs) * time.Second)
+			timeoutTimer := time.NewTimer(time.Duration(timeoutSecs) * time.Second)
+			defer timeoutTimer.Stop()
 
 			var stdout, stderr string
 			var done, timedOut, detached bool
@@ -424,12 +430,10 @@ func NewBashTool(backgroundShells *shell.BackgroundShellManager, permissions per
 		waitLoop:
 			for {
 				select {
-				case <-ticker.C:
+				case <-bgShell.Done():
 					stdout, stderr, done, execErr = bgShell.GetOutput()
-					if done {
-						break waitLoop
-					}
-				case <-timeout:
+					break waitLoop
+				case <-timeoutTimer.C:
 					detached = bgManager.ForegroundWaits.Remove(foregroundWait)
 					stdout, stderr, done, execErr = bgShell.GetOutput()
 					if !done && !detached {

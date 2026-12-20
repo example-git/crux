@@ -35,6 +35,7 @@ import (
 	"github.com/example-git/crux/internal/agent/tools/mcp"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/csync"
+	"github.com/example-git/crux/internal/hooks"
 	"github.com/example-git/crux/internal/imageattachment"
 	"github.com/example-git/crux/internal/message"
 	codexresponses "github.com/example-git/crux/internal/oauth/codex/responses"
@@ -263,6 +264,18 @@ var errSteeringInterrupt = errors.New("interrupted by steering")
 
 type SystemPromptBuilder func(context.Context, session.Session, Model) (fantasy.Instructions, error)
 
+// LifecycleHooks holds optional shell hook runners for session- and turn-level
+// lifecycle events beyond per-tool Pre/PostToolUse hooks.
+type LifecycleHooks struct {
+	SessionStart     *hooks.Runner
+	UserPromptSubmit *hooks.Runner
+	Stop             *hooks.Runner
+	SubagentStop     *hooks.Runner
+	PreCompact       *hooks.Runner
+}
+
+const maxStopHookContinuations = 3
+
 type InstalledRuntime struct {
 	SessionID               string
 	ModelRevision           int64
@@ -278,6 +291,7 @@ type InstalledRuntime struct {
 	CodexCompactionV2       bool
 	SystemPromptBuilder     SystemPromptBuilder
 	Snapshot                config.RuntimeSnapshot
+	LifecycleHooks          LifecycleHooks
 }
 
 type sessionAgent struct {
@@ -289,6 +303,7 @@ type sessionAgent struct {
 	systemInstructions  *csync.Value[fantasy.Instructions]
 	systemPromptBuilder SystemPromptBuilder
 	runtimeSnapshot     config.RuntimeSnapshot
+	lifecycleHooks      LifecycleHooks
 	tools               *csync.Slice[fantasy.AgentTool]
 	planModeTools       *csync.Slice[fantasy.AgentTool]
 	runtimeMu           sync.RWMutex
@@ -306,6 +321,7 @@ type sessionAgent struct {
 	runComplete             pubsub.Publisher[notify.RunComplete]
 
 	messageQueue       *csync.Map[string, []SessionAgentCall]
+	notificationQueue  *csync.Map[string, []SessionAgentCall]
 	activeRequests     *csync.Map[string, *activeCancel]
 	todoReminderMu     sync.Mutex
 	todoReminderActive map[string]bool
@@ -360,6 +376,7 @@ type SessionAgentOptions struct {
 	SystemPrompt            string
 	SystemPromptBuilder     SystemPromptBuilder
 	RuntimeSnapshot         config.RuntimeSnapshot
+	LifecycleHooks          LifecycleHooks
 	IsSubAgent              bool
 	DisableAutoSummarize    bool
 	SummarizationContextCap int64
@@ -393,6 +410,7 @@ func NewSessionAgent(
 		systemInstructions:      csync.NewValue(instructions),
 		systemPromptBuilder:     opts.SystemPromptBuilder,
 		runtimeSnapshot:         opts.RuntimeSnapshot,
+		lifecycleHooks:          opts.LifecycleHooks,
 		isSubAgent:              opts.IsSubAgent,
 		sessions:                opts.Sessions,
 		messages:                opts.Messages,
@@ -407,6 +425,7 @@ func NewSessionAgent(
 		notify:                  opts.Notify,
 		runComplete:             opts.RunComplete,
 		messageQueue:            csync.NewMap[string, []SessionAgentCall](),
+		notificationQueue:       csync.NewMap[string, []SessionAgentCall](),
 		activeRequests:          csync.NewMap[string, *activeCancel](),
 		todoReminderActive:      make(map[string]bool),
 		dispatchMu:              csync.NewMap[string, *sync.Mutex](),
@@ -476,7 +495,7 @@ func (a *sessionAgent) BeginIdleAccepted(sessionID string) (*AcceptedRun, bool) 
 	a.acceptedMu.Unlock()
 	_, active := a.activeRequests.Get(sessionID)
 	queued, _ := a.messageQueue.Get(sessionID)
-	if active || accepted > 0 || len(queued) > 0 {
+	if active || accepted > 0 || len(queued) > 0 || a.hasPendingNotifications(sessionID) {
 		return nil, false
 	}
 	return a.BeginAccepted(sessionID), true
@@ -540,7 +559,7 @@ func (a *sessionAgent) beginSessionMutation(sessionID string) (func(), error) {
 	a.acceptedMu.Unlock()
 	_, active := a.activeRequests.Get(sessionID)
 	queued, _ := a.messageQueue.Get(sessionID)
-	if active || accepted > 0 || len(queued) > 0 {
+	if active || accepted > 0 || len(queued) > 0 || a.hasPendingNotifications(sessionID) {
 		mu.Unlock()
 		a.mutationMu.Lock()
 		delete(a.mutations, sessionID)
@@ -576,7 +595,56 @@ func (a *sessionAgent) queueActivePrompt(call SessionAgentCall) bool {
 	return true
 }
 
+func (a *sessionAgent) hasPendingNotifications(sessionID string) bool {
+	if a.notificationQueue == nil {
+		return false
+	}
+	pending, _ := a.notificationQueue.Get(sessionID)
+	return len(pending) > 0
+}
+
+func (a *sessionAgent) takeNotificationsLocked(sessionID string) []SessionAgentCall {
+	if a.notificationQueue == nil {
+		return nil
+	}
+	pending, _ := a.notificationQueue.Get(sessionID)
+	a.notificationQueue.Del(sessionID)
+	return pending
+}
+
+func (a *sessionAgent) takeNextCallLocked(sessionID string, preferSteering bool) SessionAgentCall {
+	queued, _ := a.messageQueue.Get(sessionID)
+	if len(queued) > 0 {
+		index := 0
+		if preferSteering {
+			for i, call := range queued {
+				if call.DeliveryMode == DeliverySteer {
+					index = i
+					break
+				}
+			}
+		}
+		next := queued[index]
+		a.messageQueue.Set(sessionID, append(queued[:index], queued[index+1:]...))
+		return next
+	}
+	pending := a.takeNotificationsLocked(sessionID)
+	next := pending[0]
+	if len(pending) > 1 {
+		a.notificationQueue.Set(sessionID, pending[1:])
+	}
+	return next
+}
+
 func (a *sessionAgent) enqueueCall(call SessionAgentCall) {
+	if call.taskNotification {
+		pending, _ := a.notificationQueue.Get(call.SessionID)
+		call.Accepted = nil
+		call.OnComplete = nil
+		call.RequireActiveRun = false
+		a.notificationQueue.Set(call.SessionID, append(pending, call))
+		return
+	}
 	existing, ok := a.messageQueue.Get(call.SessionID)
 	if !ok {
 		existing = []SessionAgentCall{}
@@ -611,7 +679,7 @@ func (a *sessionAgent) drainQueueForStep(sessionID string) (fold, canceledWithRu
 			canceledWithRunID = append(canceledWithRunID, queued)
 			continue
 		}
-		if queued.RunID != "" || (queued.DeliveryMode != DeliverySteer && !queued.taskNotification) {
+		if queued.RunID != "" || queued.DeliveryMode != DeliverySteer {
 			keep = append(keep, queued)
 			continue
 		}
@@ -622,6 +690,7 @@ func (a *sessionAgent) drainQueueForStep(sessionID string) (fold, canceledWithRu
 	} else {
 		a.messageQueue.Set(sessionID, keep)
 	}
+	fold = append(fold, a.takeNotificationsLocked(sessionID)...)
 	return fold, canceledWithRunID
 }
 
@@ -904,6 +973,12 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 		// RunComplete) would hang on an immediately-canceled accepted run.
 		call.Accepted.Close()
 		sessMu.Unlock()
+		if call.taskNotification {
+			if call.OnDiscarded != nil {
+				call.OnDiscarded()
+			}
+			return nil, context.Canceled
+		}
 		if call.OnAdmitted != nil {
 			call.OnAdmitted(context.Canceled)
 		}
@@ -988,6 +1063,7 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 				}
 			}
 			a.messageQueue.Set(call.SessionID, remaining)
+			discarded = append(discarded, a.takeNotificationsLocked(call.SessionID)...)
 		}
 		sessMu.Unlock()
 		a.publishCanceledQueueDrops(discarded)
@@ -1030,6 +1106,7 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 		planModeTools, _ = isolatedTools(planModeTools, call.InstructionIsolationTools, false)
 		mcpInstructions = ""
 	}
+
 	largeModel := runtime.LargeModel
 	baseInstructions := runtime.Instructions
 	promptPrefix := largeModel.SystemPromptPrefix
@@ -1038,16 +1115,25 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 	}
 	disableAutoSummarize := runtime.DisableAutoSummarize
 	agentTools = codexBoundedTools(agentTools, largeModel)
+	useTurnLocalRetrieval := !call.Internal && (largeModel.AnthropicEfficiency != nil ||
+		largeModel.InstructionPolicy == fantasy.InstructionPolicyAnthropic ||
+		largeModel.InstructionPolicy == fantasy.InstructionPolicyCodex)
+	systemCodebaseInstructions := call.CodebaseInstructions
+	systemMemoryInstructions := call.MemoryInstructions
+	if useTurnLocalRetrieval {
+		systemCodebaseInstructions = ""
+		systemMemoryInstructions = ""
+	}
 	systemInstructions := appendRuntimeInstructions(
 		baseInstructions,
 		promptPrefix,
 		mcpInstructions,
-		call.CodebaseInstructions,
-		call.MemoryInstructions,
+		systemCodebaseInstructions,
+		systemMemoryInstructions,
 		call.TurnInstructions,
 	)
 	agent := fantasy.NewAgent(
-		largeModel.Model,
+		newBlockedResponseModel(largeModel.Model),
 		fantasy.WithInstructions(systemInstructions, largeModel.InstructionPolicy),
 		fantasy.WithTools(agentTools...),
 		fantasy.WithUserAgent(userAgent),
@@ -1090,6 +1176,74 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 
 	if largeModel.AnthropicEfficiency != nil {
 		call.turnContext = anthropicUserTurnContext(msgs, len(currentSession.Todos) == 0, a.isSubAgent)
+	}
+	if useTurnLocalRetrieval && currentSession.Instructions.Mode != "replace" {
+		call.turnContext.CodebaseContext = strings.TrimSpace(call.CodebaseInstructions)
+		call.turnContext.RelevantMemories = strings.TrimSpace(call.MemoryInstructions)
+	}
+
+	lifecycleHooks := runtime.LifecycleHooks
+	if lifecycleHooks == (LifecycleHooks{}) {
+		lifecycleHooks = a.lifecycleHooks
+	}
+	if !call.Internal && !call.taskNotification {
+		hookContextAdded := false
+		if currentSession.MessageCount == 0 && lifecycleHooks.SessionStart != nil {
+			hookRes, hookErr := lifecycleHooks.SessionStart.RunWithOptions(ctx, hooks.EventSessionStart, call.SessionID, hooks.RunOptions{})
+			if hookErr != nil {
+				slog.Warn("SessionStart hook error, continuing", "error", hookErr)
+			} else if hookRes.Decision == hooks.DecisionDeny || hookRes.Halt {
+				reason := cmp.Or(hookRes.Reason, "blocked by SessionStart hook")
+				blockErr := fmt.Errorf("session blocked by SessionStart hook: %s", reason)
+				if call.OnAdmitted != nil {
+					call.OnAdmitted(blockErr)
+				}
+				return nil, blockErr
+			} else if hookRes.Context != "" {
+				if call.TurnInstructions != "" {
+					call.TurnInstructions += "\n\n"
+				}
+				call.TurnInstructions += hookRes.Context
+				hookContextAdded = true
+			}
+		}
+		if lifecycleHooks.UserPromptSubmit != nil {
+			hookRes, hookErr := lifecycleHooks.UserPromptSubmit.RunWithOptions(ctx, hooks.EventUserPromptSubmit, call.SessionID, hooks.RunOptions{
+				Prompt: call.Prompt,
+			})
+			if hookErr != nil {
+				slog.Warn("UserPromptSubmit hook error, continuing", "error", hookErr)
+			} else if hookRes.Decision == hooks.DecisionDeny || hookRes.Halt {
+				reason := cmp.Or(hookRes.Reason, "blocked by UserPromptSubmit hook")
+				blockErr := fmt.Errorf("prompt blocked by UserPromptSubmit hook: %s", reason)
+				if call.OnAdmitted != nil {
+					call.OnAdmitted(blockErr)
+				}
+				return nil, blockErr
+			} else if hookRes.Context != "" {
+				if call.TurnInstructions != "" {
+					call.TurnInstructions += "\n\n"
+				}
+				call.TurnInstructions += hookRes.Context
+				hookContextAdded = true
+			}
+		}
+		if hookContextAdded {
+			systemInstructions = appendRuntimeInstructions(
+				baseInstructions,
+				promptPrefix,
+				mcpInstructions,
+				systemCodebaseInstructions,
+				systemMemoryInstructions,
+				call.TurnInstructions,
+			)
+			agent = fantasy.NewAgent(
+				newBlockedResponseModel(largeModel.Model),
+				fantasy.WithInstructions(systemInstructions, largeModel.InstructionPolicy),
+				fantasy.WithTools(agentTools...),
+				fantasy.WithUserAgent(userAgent),
+			)
+		}
 	}
 
 	if call.Internal {
@@ -1174,10 +1328,6 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 		Attachments:         call.Attachments,
 	})
 
-	if call.turnContext.TodoReminder != "" {
-		history = append(history, fantasy.NewUserMessage(call.turnContext.TodoReminder))
-	}
-
 	var stepMessages []fantasy.Message
 	var shouldSummarize bool
 	sanitizedToolCalls := make(map[string]bool)
@@ -1190,7 +1340,34 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 	turnCtx := genCtx
 	streamPrompt := message.PromptWithTextAttachments(call.Prompt, call.Attachments)
 	streamParts := fantasyParts(call.InputParts)
+	if call.turnContext.CodebaseContext != "" || call.turnContext.RelevantMemories != "" {
+		turnParts := make([]fantasy.MessagePart, 0, len(streamParts)+len(files)+4)
+		if call.turnContext.TodoReminder != "" {
+			turnParts = append(turnParts, fantasy.TextPart{Text: call.turnContext.TodoReminder})
+		}
+		if call.turnContext.CodebaseContext != "" {
+			turnParts = append(turnParts, fantasy.TextPart{Text: call.turnContext.CodebaseContext})
+		}
+		if call.turnContext.RelevantMemories != "" {
+			turnParts = append(turnParts, fantasy.TextPart{Text: call.turnContext.RelevantMemories})
+		}
+		if streamParts != nil {
+			turnParts = append(turnParts, streamParts...)
+		} else if streamPrompt != "" {
+			turnParts = append(turnParts, fantasy.TextPart{Text: strings.TrimSpace(streamPrompt)})
+		}
+		for _, file := range files {
+			turnParts = append(turnParts, file)
+		}
+		streamParts = turnParts
+		streamPrompt = ""
+		files = nil
+	} else if call.turnContext.TodoReminder != "" {
+		history = append(history, fantasy.NewUserMessage(call.turnContext.TodoReminder))
+	}
 	restarting := false
+	blockedResponseDenials := 0
+	stopHookAttempts := 0
 	for {
 		if err := turnCtx.Err(); err != nil {
 			return nil, err
@@ -1274,12 +1451,12 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 						call.ProviderOptions = settings.ProviderOptions
 						call.OnAuthRefresh = settings.OnAuthRefresh
 						settings.OnAuthRefresh = modelAuthRefresh(largeModel, refreshAdmittedModel(&largeModel, func() Model { return runtime.LargeModel }, call.OnAuthRefresh))
-						settings.ModelProvider = func() fantasy.LanguageModel { return largeModel.Model }
+						settings.ModelProvider = func() fantasy.LanguageModel { return newBlockedResponseModel(largeModel.Model) }
 						prepared.Settings = &settings
 					}
 				}
 				callContext = context.WithValue(callContext, sessionRuntimeKey{}, runtime.Snapshot)
-				prepared.Model = largeModel.Model
+				prepared.Model = newBlockedResponseModel(largeModel.Model)
 				prepared.Messages = cloneFantasyMessages(options.Messages)
 				if largeModel.AnthropicEfficiency == nil {
 					for i := range prepared.Messages {
@@ -1325,17 +1502,29 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 						return callContext, prepared, fmt.Errorf("failed to rebuild system prompt: %w", buildErr)
 					}
 				}
+				stepCodebaseInstructions := call.CodebaseInstructions
+				stepMemoryInstructions := call.MemoryInstructions
+				if useTurnLocalRetrieval {
+					stepCodebaseInstructions = ""
+					stepMemoryInstructions = ""
+				}
 				stepInstructions = appendRuntimeInstructions(
 					stepInstructions,
 					promptPrefix,
 					mcpInstructions,
-					call.CodebaseInstructions,
-					call.MemoryInstructions,
+					stepCodebaseInstructions,
+					stepMemoryInstructions,
 					call.TurnInstructions,
 				)
 				stepInstructions = applySessionInstructions(stepInstructions, currentSession.Instructions)
+				for range blockedResponseDenials {
+					stepInstructions = stepInstructions.Append(fantasy.DynamicInstruction(fantasy.InstructionKindLifecycle, blockedResponseInstruction))
+				}
 				systemInstructions = stepInstructions
 				prepared.Messages = replaceSystemInstructions(prepared.Messages, stepInstructions, largeModel.InstructionPolicy)
+				for range blockedResponseDenials {
+					prepared.Messages = append(prepared.Messages, fantasy.NewUserMessage(blockedResponseReprimand))
+				}
 
 				sessionLock.Lock()
 				stepMessages = cloneFantasyMessages(prepared.Messages)
@@ -1378,13 +1567,9 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 				return a.messages.Update(genCtx, *currentAssistant)
 			},
 			OnTextDelta: func(id string, text string) error {
-				// Strip leading newline from initial text content. This is is
-				// particularly important in non-interactive mode where leading
-				// newlines are very visible.
 				if len(currentAssistant.Parts) == 0 {
 					text = strings.TrimPrefix(text, "\n")
 				}
-
 				currentAssistant.AppendContent(text)
 				return a.messages.Update(genCtx, *currentAssistant)
 			},
@@ -1417,7 +1602,7 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 				slog.Info("ModelProvider called",
 					"provider", largeModel.ModelCfg.Provider,
 					"model", largeModel.ModelCfg.Model)
-				return largeModel.Model
+				return newBlockedResponseModel(largeModel.Model)
 			},
 			OnToolCall: func(tc fantasy.ToolCallContent) error {
 				input := tc.Input
@@ -1483,6 +1668,7 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 				return createMsgErr
 			},
 			OnStepFinish: func(stepResult fantasy.StepResult) error {
+				blockedResponseDenials = 0
 				for _, w := range stepResult.Warnings {
 					slog.Warn("Provider warning", "type", w.Type, "message", w.Message)
 					if call.OnProviderWarning != nil {
@@ -1596,6 +1782,17 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 			err = context.Canceled
 		}
 		interrupt(nil)
+		if errors.Is(err, errBlockedResponse) {
+			if currentAssistant != nil {
+				if deleteErr := a.messages.Delete(turnCtx, currentAssistant.ID); deleteErr != nil {
+					return nil, deleteErr
+				}
+				currentAssistant = nil
+			}
+			blockedResponseDenials++
+			restarting = true
+			continue
+		}
 		if errors.Is(err, pathtranslate.ErrStaleCheckpoint) {
 			if currentAssistant != nil {
 				if deleteErr := a.messages.Delete(turnCtx, currentAssistant.ID); deleteErr != nil {
@@ -1771,6 +1968,39 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 			restarting = true
 			continue
 		}
+		if err == nil && turnCtx.Err() == nil && stopHookAttempts < maxStopHookContinuations {
+			stopRunner := lifecycleHooks.Stop
+			stopEvent := hooks.EventStop
+			if a.isSubAgent {
+				stopRunner = lifecycleHooks.SubagentStop
+				stopEvent = hooks.EventSubagentStop
+			}
+			if stopRunner != nil {
+				sessMu.Unlock()
+				stopRes, stopErr := stopRunner.RunWithOptions(turnCtx, stopEvent, call.SessionID, hooks.RunOptions{})
+				if stopErr != nil {
+					slog.Warn("Stop hook execution error", "event", stopEvent, "error", stopErr)
+				} else if stopRes.Decision == hooks.DecisionDeny && !stopRes.Halt {
+					stopHookAttempts++
+					feedback := strings.TrimSpace(strings.TrimSpace(stopRes.Reason) + "\n" + strings.TrimSpace(stopRes.Context))
+					if feedback == "" {
+						feedback = "Completion rejected by Stop hook; continue working to resolve remaining issues."
+					}
+					_, createErr := a.messages.Create(turnCtx, call.SessionID, message.CreateMessageParams{
+						Role: message.User,
+						Parts: []message.ContentPart{
+							message.TextContent{Text: "<stop_hook_feedback>\n" + feedback + "\n</stop_hook_feedback>"},
+						},
+					})
+					if createErr != nil {
+						return nil, createErr
+					}
+					restarting = true
+					continue
+				}
+				sessMu.Lock()
+			}
+		}
 		a.activeRequests.CompareAndDelete(call.SessionID, ac)
 		sessMu.Unlock()
 		break
@@ -1829,7 +2059,7 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 		// RunID does not hang.
 		a.publishCanceledQueueDrops(canceledRunIDDrops)
 	}
-	if len(queuedMessages) == 0 {
+	if len(queuedMessages) == 0 && !a.hasPendingNotifications(call.SessionID) {
 		// No queued work. Clear the cancel mark only when no accepted
 		// run remains in flight that it might still cover; otherwise a
 		// sibling prompt (sequence at or below the mark) waiting to
@@ -1869,8 +2099,7 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 			}
 		}
 	}
-	firstQueuedMessage := queuedMessages[0]
-	a.messageQueue.Set(call.SessionID, queuedMessages[1:])
+	firstQueuedMessage := a.takeNextCallLocked(call.SessionID, false)
 	// Reserve a fresh accept for the dequeued prompt before dropping the
 	// lock so acceptedRuns > 0 across the handoff into the recursive
 	// Run. This closes the window between this dequeue and the recursive
@@ -1914,7 +2143,16 @@ func (a *sessionAgent) SummarizeWithRuntime(ctx context.Context, sessionID strin
 	}
 	a.activeRequests.Set(sessionID, owner)
 	mu.Unlock()
-	defer a.activeRequests.CompareAndDelete(sessionID, owner)
+	defer func() {
+		mu.Lock()
+		removed := a.activeRequests.CompareAndDelete(sessionID, owner)
+		var discarded []SessionAgentCall
+		if removed {
+			discarded = a.takeNotificationsLocked(sessionID)
+		}
+		mu.Unlock()
+		a.publishCanceledQueueDrops(discarded)
+	}()
 	if err := a.summarizeWithRuntime(ctx, sessionID, opts, onAuthRefresh, fantasy.Instructions{}, owner, runtime); err != nil {
 		return err
 	}
@@ -1924,20 +2162,12 @@ func (a *sessionAgent) SummarizeWithRuntime(ctx context.Context, sessionID strin
 		return err
 	}
 	a.activeRequests.CompareAndDelete(sessionID, owner)
-	queuedMessages, ok := a.messageQueue.Get(sessionID)
-	if !ok || len(queuedMessages) == 0 {
+	queuedMessages, _ := a.messageQueue.Get(sessionID)
+	if len(queuedMessages) == 0 && !a.hasPendingNotifications(sessionID) {
 		mu.Unlock()
 		return nil
 	}
-	index := 0
-	for i, queued := range queuedMessages {
-		if queued.DeliveryMode == DeliverySteer {
-			index = i
-			break
-		}
-	}
-	firstQueuedMessage := queuedMessages[index]
-	a.messageQueue.Set(sessionID, append(queuedMessages[:index], queuedMessages[index+1:]...))
+	firstQueuedMessage := a.takeNextCallLocked(sessionID, true)
 	firstQueuedMessage.Accepted = a.BeginAccepted(sessionID)
 	mu.Unlock()
 	_, err = a.Run(ctx, firstQueuedMessage)
@@ -2048,6 +2278,21 @@ func (a *sessionAgent) summarizeWithRuntime(ctx context.Context, sessionID strin
 			"",
 			"",
 		)
+	}
+	preCompactRunner := runtime.LifecycleHooks.PreCompact
+	if preCompactRunner == nil {
+		preCompactRunner = a.lifecycleHooks.PreCompact
+	}
+	if preCompactRunner != nil {
+		hookRes, hookErr := preCompactRunner.RunWithOptions(genCtx, hooks.EventPreCompact, sessionID, hooks.RunOptions{})
+		if hookErr != nil {
+			slog.Warn("PreCompact hook error, continuing compaction", "error", hookErr)
+		} else if hookRes.Decision == hooks.DecisionDeny || hookRes.Halt {
+			reason := cmp.Or(hookRes.Reason, "blocked by PreCompact hook")
+			return fmt.Errorf("compaction blocked by PreCompact hook: %s", reason)
+		} else if hookRes.Context != "" {
+			instructions = appendRuntimeInstructions(instructions, "", "", "", "", hookRes.Context)
+		}
 	}
 
 	currentSession, err := a.sessions.Get(ctx, sessionID)
@@ -3206,6 +3451,7 @@ func (a *sessionAgent) Cancel(sessionID string) {
 	}
 
 	queued := a.takeQueuedCallsLocked(sessionID)
+	queued = append(queued, a.takeNotificationsLocked(sessionID)...)
 	mu.Unlock()
 	if len(queued) > 0 {
 		slog.Debug("Clearing queued prompts", "session_id", sessionID)
@@ -3318,6 +3564,7 @@ func (a *sessionAgent) SetRuntime(runtime InstalledRuntime) {
 	a.codexCompactionV2 = runtime.CodexCompactionV2
 	a.systemPromptBuilder = runtime.SystemPromptBuilder
 	a.runtimeSnapshot = runtime.Snapshot
+	a.lifecycleHooks = runtime.LifecycleHooks
 }
 
 func (a *sessionAgent) Runtime() InstalledRuntime {
@@ -3336,6 +3583,7 @@ func (a *sessionAgent) Runtime() InstalledRuntime {
 		CodexCompactionV2:       a.codexCompactionV2,
 		SystemPromptBuilder:     a.systemPromptBuilder,
 		Snapshot:                a.runtimeSnapshot,
+		LifecycleHooks:          a.lifecycleHooks,
 	}
 }
 

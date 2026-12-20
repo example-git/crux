@@ -79,6 +79,38 @@ func TestCompactActivityHistoryNeverPrunesUnfinishedActivity(t *testing.T) {
 	require.Len(t, compacted, ActivityHistoryLimit+2)
 }
 
+func TestActivityHistoryStubItemExpandsAndCollapses(t *testing.T) {
+	t.Parallel()
+
+	sty := styles.CharmtonePantera()
+	var items []MessageItem
+	for i := range ActivityHistoryLimit + 2 {
+		items = append(items, taskNotificationItem(t, &sty, i))
+	}
+	compacted := CompactActivityHistory(&sty, items, ActivityHistoryLimit)
+	stub, ok := compacted[0].(*activityHistoryStubItem)
+	require.True(t, ok)
+	require.Len(t, stub.hidden, 2)
+	require.Contains(t, ansi.Strip(stub.Render(80)), "2 older agent/task activities hidden")
+
+	require.True(t, stub.ToggleExpanded())
+	expanded := ansi.Strip(stub.Render(80))
+	require.Contains(t, expanded, "▾ 2 older agent/task activities")
+	require.Contains(t, expanded, "a00000000")
+	require.Contains(t, expanded, "a00000001")
+
+	require.False(t, stub.ToggleExpanded())
+	require.Contains(t, ansi.Strip(stub.Render(80)), "2 older agent/task activities hidden")
+}
+
+func TestExtractMarkdownCodeFencesAndPerFenceYank(t *testing.T) {
+	t.Parallel()
+
+	md := "Intro\n```go\nfmt.Println(1)\n```\nMiddle\n```bash\necho hi\n```\n"
+	fences := extractMarkdownCodeFences(md)
+	require.Equal(t, []string{"fmt.Println(1)", "echo hi"}, fences)
+}
+
 func taskNotificationItem(t *testing.T, sty *styles.Styles, index int) MessageItem {
 	t.Helper()
 	msg := &message.Message{

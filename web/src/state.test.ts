@@ -83,7 +83,9 @@ function notificationSetup(t: test.TestContext) {
     onclick?: () => void;
     onclose?: () => void;
     onerror?: () => void;
-    constructor(readonly title: string, readonly options: { body: string; tag?: string }) { delivered.push(this); }
+    readonly title: string;
+    readonly options: { body: string; tag?: string };
+    constructor(title: string, options: { body: string; tag?: string }) { this.title = title; this.options = options; delivered.push(this); }
     get tag() { return this.options.tag ?? ''; }
     close() { this.closed = true; this.onclose?.(); }
   }

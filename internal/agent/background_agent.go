@@ -21,20 +21,23 @@ import (
 
 const (
 	defaultBackgroundAgentStopTimeout = 5 * time.Second
-	defaultMaxActiveBackgroundAgents  = 50
+	defaultMaxActiveBackgroundAgents  = 4
 )
 
 type BackgroundAgentInfo struct {
-	ID             string
-	Prompt         string
-	AgentType      string
-	Description    string
-	ChildSessionID string
-	ContinuationOf string
-	Ownership      managedtask.Ownership
-	State          managedtask.State
-	FinalOutput    string
-	Usage          managedtask.AgentUsage
+	ID                  string
+	Prompt              string
+	AgentType           string
+	Description         string
+	ChildSessionID      string
+	ContinuationOf      string
+	Ownership           managedtask.Ownership
+	State               managedtask.State
+	FinalOutput         string
+	Usage               managedtask.AgentUsage
+	WorktreePath        string
+	WorktreeBranch      string
+	WorktreeDiffSummary string
 }
 
 type ManagedTaskInfo = managedtask.View
@@ -68,29 +71,32 @@ type BackgroundAgentTask struct {
 	Description string
 	Ownership   managedtask.Ownership
 
-	mu               sync.Mutex
-	agent            SessionAgent
-	state            managedtask.State
-	childSessionID   string
-	continuationOf   string
-	createdAt        int64
-	finalOutput      string
-	usageBaseline    managedtask.AgentUsage
-	usage            managedtask.AgentUsage
-	cancel           context.CancelFunc
-	done             chan struct{}
-	executionDone    chan struct{}
-	terminalOnce     sync.Once
-	stopOnce         sync.Once
-	ownerCleanupOnce sync.Once
-	capacityOnce     sync.Once
-	notified         bool
-	notification     *managedtask.Notification
-	notify           func(managedtask.Notification)
-	release          func()
-	admissionRelease func()
-	ownerCleanup     func()
-	persist          func(*BackgroundAgentTask) error
+	mu                  sync.Mutex
+	agent               SessionAgent
+	state               managedtask.State
+	childSessionID      string
+	continuationOf      string
+	createdAt           int64
+	finalOutput         string
+	usageBaseline       managedtask.AgentUsage
+	usage               managedtask.AgentUsage
+	worktreePath        string
+	worktreeBranch      string
+	worktreeDiffSummary string
+	cancel              context.CancelFunc
+	done                chan struct{}
+	executionDone       chan struct{}
+	terminalOnce        sync.Once
+	stopOnce            sync.Once
+	ownerCleanupOnce    sync.Once
+	capacityOnce        sync.Once
+	notified            bool
+	notification        *managedtask.Notification
+	notify              func(managedtask.Notification)
+	release             func()
+	admissionRelease    func()
+	ownerCleanup        func()
+	persist             func(*BackgroundAgentTask) error
 
 	// executionClaimed is guarded by mu. Launch, reservation failure, or
 	// stopping a pending task claims sole responsibility for executionDone.
@@ -201,23 +207,26 @@ func (m *BackgroundAgentManager) recover() error {
 		executionDone := make(chan struct{})
 		close(executionDone)
 		backgroundTask := &BackgroundAgentTask{
-			ID:             record.ID,
-			Prompt:         record.Agent.Prompt,
-			AgentType:      record.Agent.AgentType,
-			Description:    record.Description,
-			Ownership:      record.Ownership,
-			state:          state,
-			childSessionID: record.Agent.ChildSessionID,
-			continuationOf: record.Agent.ContinuationOf,
-			createdAt:      record.CreatedAt,
-			finalOutput:    record.Agent.FinalOutput,
-			usageBaseline:  record.Agent.UsageBaseline,
-			usage:          record.Agent.Usage,
-			done:           done,
-			executionDone:  executionDone,
-			notified:       record.Agent.NotificationEmitted,
-			notification:   record.Notification,
-			persist:        m.persistAgent,
+			ID:                  record.ID,
+			Prompt:              record.Agent.Prompt,
+			AgentType:           record.Agent.AgentType,
+			Description:         record.Description,
+			Ownership:           record.Ownership,
+			state:               state,
+			childSessionID:      record.Agent.ChildSessionID,
+			continuationOf:      record.Agent.ContinuationOf,
+			createdAt:           record.CreatedAt,
+			finalOutput:         record.Agent.FinalOutput,
+			usageBaseline:       record.Agent.UsageBaseline,
+			usage:               record.Agent.Usage,
+			worktreePath:        record.Agent.WorktreePath,
+			worktreeBranch:      record.Agent.WorktreeBranch,
+			worktreeDiffSummary: record.Agent.WorktreeDiffSummary,
+			done:                done,
+			executionDone:       executionDone,
+			notified:            record.Agent.NotificationEmitted,
+			notification:        record.Notification,
+			persist:             m.persistAgent,
 		}
 		backgroundTask.executionClaimed = true
 		m.configureTask(backgroundTask)
@@ -256,6 +265,9 @@ func (t *BackgroundAgentTask) record() managedtask.Record {
 			UsageBaseline:       t.usageBaseline,
 			Usage:               t.usage,
 			NotificationEmitted: t.notified,
+			WorktreePath:        t.worktreePath,
+			WorktreeBranch:      t.worktreeBranch,
+			WorktreeDiffSummary: t.worktreeDiffSummary,
 		},
 	}
 }
@@ -560,20 +572,51 @@ func (m *BackgroundAgentManager) task(id string) (*BackgroundAgentTask, error) {
 	return task, nil
 }
 
+func (t *BackgroundAgentTask) Done() <-chan struct{} {
+	return t.done
+}
+
+func (t *BackgroundAgentTask) SetWorktree(path, branch string) {
+	t.mu.Lock()
+	t.worktreePath = path
+	t.worktreeBranch = branch
+	_ = t.persistLocked()
+	t.mu.Unlock()
+}
+
+func (t *BackgroundAgentTask) SetWorktreeDiffSummary(summary string) {
+	t.mu.Lock()
+	t.worktreeDiffSummary = summary
+	_ = t.persistLocked()
+	t.mu.Unlock()
+}
+
+func (t *BackgroundAgentTask) ClearWorktree() {
+	t.mu.Lock()
+	t.worktreePath = ""
+	t.worktreeBranch = ""
+	t.worktreeDiffSummary = ""
+	_ = t.persistLocked()
+	t.mu.Unlock()
+}
+
 func (t *BackgroundAgentTask) Info() BackgroundAgentInfo {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return BackgroundAgentInfo{
-		ID:             t.ID,
-		Prompt:         t.Prompt,
-		AgentType:      t.AgentType,
-		Description:    t.Description,
-		ChildSessionID: t.childSessionID,
-		ContinuationOf: t.continuationOf,
-		Ownership:      t.Ownership,
-		State:          t.state,
-		FinalOutput:    t.finalOutput,
-		Usage:          t.usage,
+		ID:                  t.ID,
+		Prompt:              t.Prompt,
+		AgentType:           t.AgentType,
+		Description:         t.Description,
+		ChildSessionID:      t.childSessionID,
+		ContinuationOf:      t.continuationOf,
+		Ownership:           t.Ownership,
+		State:               t.state,
+		FinalOutput:         t.finalOutput,
+		Usage:               t.usage,
+		WorktreePath:        t.worktreePath,
+		WorktreeBranch:      t.worktreeBranch,
+		WorktreeDiffSummary: t.worktreeDiffSummary,
 	}
 }
 
@@ -1126,17 +1169,21 @@ func (c *coordinator) refreshBackgroundAgentProgress(info BackgroundAgentInfo) B
 
 func managedAgentInfo(info BackgroundAgentInfo) ManagedTaskInfo {
 	return ManagedTaskInfo{
-		ID:             info.ID,
-		Type:           managedtask.TypeAgent,
-		Description:    info.Description,
-		Ownership:      info.Ownership,
-		State:          info.State,
-		OutputRef:      "session:" + info.ChildSessionID,
-		ChildSessionID: info.ChildSessionID,
-		ContinuationOf: info.ContinuationOf,
-		AgentType:      info.AgentType,
-		FinalOutput:    info.FinalOutput,
-		Usage:          info.Usage,
+		ID:                  info.ID,
+		Type:                managedtask.TypeAgent,
+		Description:         info.Description,
+		WorkingDirectory:    info.WorktreePath,
+		Ownership:           info.Ownership,
+		State:               info.State,
+		OutputRef:           "session:" + info.ChildSessionID,
+		ChildSessionID:      info.ChildSessionID,
+		ContinuationOf:      info.ContinuationOf,
+		AgentType:           info.AgentType,
+		FinalOutput:         info.FinalOutput,
+		Usage:               info.Usage,
+		WorktreePath:        info.WorktreePath,
+		WorktreeBranch:      info.WorktreeBranch,
+		WorktreeDiffSummary: info.WorktreeDiffSummary,
 	}
 }
 

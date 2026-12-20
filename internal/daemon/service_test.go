@@ -151,6 +151,39 @@ func TestReadLogsReturnsRequestedTail(t *testing.T) {
 	require.Equal(t, "two\nthree", logs)
 }
 
+func TestLaunchdServiceLifecycle(t *testing.T) {
+	root := prepareServiceTest(t)
+	plistPath := filepath.Join(root, "home", "Library", "LaunchAgents", "com.crux.server.plist")
+	require.NoError(t, os.MkdirAll(filepath.Dir(plistPath), 0o700))
+	require.NoError(t, os.WriteFile(plistPath, []byte("<plist/>"), 0o600))
+	require.NoError(t, saveServiceMetadata(Result{Manager: ManagerLaunchd, Path: plistPath}, "tcp://0.0.0.0:9090", nil))
+
+	var commands [][]string
+	original := runManagerCommand
+	runManagerCommand = func(_ context.Context, name string, args ...string) error {
+		commands = append(commands, append([]string{name}, args...))
+		return nil
+	}
+	t.Cleanup(func() { runManagerCommand = original })
+
+	status, err := Status(t.Context())
+	require.NoError(t, err)
+	require.True(t, status.Active)
+	require.Equal(t, ManagerLaunchd, status.Metadata.Manager)
+	require.NoError(t, Start(t.Context()))
+	require.NoError(t, Stop(t.Context()))
+	require.NoError(t, Restart(t.Context()))
+	require.NoError(t, Uninstall(t.Context()))
+	require.NoFileExists(t, plistPath)
+	require.Equal(t, [][]string{
+		{"launchctl", "print", launchdTarget()},
+		{"launchctl", "bootstrap", launchdDomain(), plistPath},
+		{"launchctl", "bootout", launchdDomain(), plistPath},
+		{"launchctl", "kickstart", "-k", launchdTarget()},
+		{"launchctl", "bootout", launchdDomain(), plistPath},
+	}, commands)
+}
+
 func prepareServiceTest(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()

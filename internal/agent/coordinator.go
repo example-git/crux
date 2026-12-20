@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	fantasy "github.com/example-git/crux/foundation"
@@ -142,30 +143,36 @@ type Coordinator interface {
 }
 
 type coordinator struct {
-	scriptMu                 sync.Mutex
-	scriptBridges            map[string]*subagentscript.Bridge
-	scriptClosed             bool
-	pathTranslations         *pathtranslate.Store
-	pathTranslationMu        sync.Mutex
-	pathTranslationPolicies  map[pathTranslationChain]string
-	trafficContext           context.Context
-	cfg                      *config.ConfigStore
-	sessions                 session.Service
-	messages                 message.Service
-	permissions              permission.Service
-	questions                question.Service
-	browserFetch             *tools.BrowserFetchService
-	history                  history.Service
-	filetracker              filetracker.Service
-	lspManager               *lsp.Manager
-	notify                   pubsub.Publisher[notify.Notification]
-	runComplete              pubsub.Publisher[notify.RunComplete]
-	interactive              bool
-	automaticCodebaseContext func(context.Context, string) (string, error)
-	loadAgentDefinitions     func(string, *config.Config) ([]agentDefinition, error)
-	backgroundShells         *shell.BackgroundShellManager
-	backgroundAgents         *BackgroundAgentManager
-	backgroundImages         *imagegen.JobManager
+	scriptMu                      sync.Mutex
+	scriptBridges                 map[string]*subagentscript.Bridge
+	scriptClosed                  bool
+	pathTranslations              *pathtranslate.Store
+	pathTranslationMu             sync.Mutex
+	pathTranslationPolicies       map[pathTranslationChain]string
+	trafficContext                context.Context
+	cfg                           *config.ConfigStore
+	sessions                      session.Service
+	messages                      message.Service
+	permissions                   permission.Service
+	questions                     question.Service
+	browserFetch                  *tools.BrowserFetchService
+	history                       history.Service
+	filetracker                   filetracker.Service
+	lspManager                    *lsp.Manager
+	notify                        pubsub.Publisher[notify.Notification]
+	runComplete                   pubsub.Publisher[notify.RunComplete]
+	interactive                   bool
+	automaticCodebaseContext      func(context.Context, string) (string, error)
+	loadAgentDefinitions          func(string, *config.Config) ([]agentDefinition, error)
+	defaultAgentDefinitionsLoader bool
+	agentDefsCacheMu              sync.RWMutex
+	agentDefsCacheValid           bool
+	agentDefsCacheSig             string
+	agentDefsCacheCfg             *config.Config
+	agentDefsCacheValue           []agentDefinition
+	backgroundShells              *shell.BackgroundShellManager
+	backgroundAgents              *BackgroundAgentManager
+	backgroundImages              *imagegen.JobManager
 
 	currentAgent         SessionAgent
 	systemPromptTemplate *prompt.Prompt
@@ -174,12 +181,15 @@ type coordinator struct {
 	// Skills discovery results. skillsManager is the authoritative workspace
 	// generation; the local fields are the exact generation installed into the
 	// current prompt and skill tools.
-	skillsManager *skills.Manager
-	allSkills     []*skills.Skill
-	activeSkills  []*skills.Skill
-	skillTracker  *skills.Tracker
-	skillsMu      sync.RWMutex
-	updateMu      sync.Mutex
+	skillsManager        *skills.Manager
+	allSkills            []*skills.Skill
+	activeSkills         []*skills.Skill
+	skillTracker         *skills.Tracker
+	skillsMu             sync.RWMutex
+	updateMu             sync.Mutex
+	runtimeGenerationSeq atomic.Uint64
+	sessionRuntimeMu     sync.RWMutex
+	sessionRuntimes      map[string]cachedSessionRuntime
 
 	readyWg         errgroup.Group
 	readinessMu     sync.Mutex
@@ -202,6 +212,8 @@ type coordinator struct {
 	codebaseIndexLifecycleCtx    context.Context
 	codebaseIndexLifecycleCancel context.CancelFunc
 	codebaseIndexLifecycleDone   <-chan struct{}
+	codebaseContextCacheMu       sync.Mutex
+	codebaseContextCache         map[string]cachedCodebaseContext
 	// codebaseIndexReconcileWG tracks dispatched reconcile goroutines (see
 	// scheduleCodebaseIndexReconcile) so stopCodebaseIndexLifecycle can join
 	// them. Without this, a reconcile that is still writing into the
@@ -270,32 +282,33 @@ func NewCoordinator(ctx context.Context, opts CoordinatorOptions) (Coordinator, 
 	skillTracker := skills.NewTracker(activeSkills)
 
 	c := &coordinator{
-		pathTranslations:       opts.PathTranslations,
-		trafficContext:         ctx,
-		cfg:                    opts.Config,
-		sessions:               opts.Sessions,
-		messages:               opts.Messages,
-		permissions:            opts.Permissions,
-		questions:              opts.Questions,
-		browserFetch:           tools.NewBrowserFetchService(opts.Questions, opts.Interactive),
-		history:                opts.History,
-		filetracker:            opts.FileTracker,
-		lspManager:             opts.LSPManager,
-		notify:                 opts.Notify,
-		runComplete:            opts.RunComplete,
-		agents:                 make(map[string]SessionAgent),
-		skillsManager:          opts.Skills,
-		allSkills:              allSkills,
-		activeSkills:           activeSkills,
-		skillTracker:           skillTracker,
-		interactive:            opts.Interactive,
-		reasoningDisabled:      make(map[string]bool),
-		codexSessions:          codexresponses.NewSessionStore(),
-		responsesContinuations: openairesponsestransport.NewContinuationStore(),
-		loadAgentDefinitions:   discoverAgentDefinitions,
-		backgroundShells:       opts.BackgroundShells,
-		backgroundAgents:       opts.BackgroundAgents,
-		backgroundImages:       opts.BackgroundImages,
+		pathTranslations:              opts.PathTranslations,
+		trafficContext:                ctx,
+		cfg:                           opts.Config,
+		sessions:                      opts.Sessions,
+		messages:                      opts.Messages,
+		permissions:                   opts.Permissions,
+		questions:                     opts.Questions,
+		browserFetch:                  tools.NewBrowserFetchService(opts.Questions, opts.Interactive),
+		history:                       opts.History,
+		filetracker:                   opts.FileTracker,
+		lspManager:                    opts.LSPManager,
+		notify:                        opts.Notify,
+		runComplete:                   opts.RunComplete,
+		agents:                        make(map[string]SessionAgent),
+		skillsManager:                 opts.Skills,
+		allSkills:                     allSkills,
+		activeSkills:                  activeSkills,
+		skillTracker:                  skillTracker,
+		interactive:                   opts.Interactive,
+		reasoningDisabled:             make(map[string]bool),
+		codexSessions:                 codexresponses.NewSessionStore(),
+		responsesContinuations:        openairesponsestransport.NewContinuationStore(),
+		loadAgentDefinitions:          discoverAgentDefinitions,
+		defaultAgentDefinitionsLoader: true,
+		backgroundShells:              opts.BackgroundShells,
+		backgroundAgents:              opts.BackgroundAgents,
+		backgroundImages:              opts.BackgroundImages,
 	}
 	constructed := false
 	defer func() {
@@ -1261,17 +1274,45 @@ func promptLifecycle(current session.Session) (prompt.Lifecycle, error) {
 	return lifecycle, nil
 }
 
+func buildLifecycleHooks(cfg *config.Config, workingDir string, environment []string) LifecycleHooks {
+	if cfg == nil || len(cfg.Hooks) == 0 {
+		return LifecycleHooks{}
+	}
+	makeRunner := func(event string) *hooks.Runner {
+		eventHooks := cfg.Hooks[event]
+		if len(eventHooks) == 0 {
+			return nil
+		}
+		return hooks.NewRunner(eventHooks, workingDir, workingDir, environment)
+	}
+	return LifecycleHooks{
+		SessionStart:     makeRunner(hooks.EventSessionStart),
+		UserPromptSubmit: makeRunner(hooks.EventUserPromptSubmit),
+		Stop:             makeRunner(hooks.EventStop),
+		SubagentStop:     makeRunner(hooks.EventSubagentStop),
+		PreCompact:       makeRunner(hooks.EventPreCompact),
+	}
+}
+
 func (c *coordinator) buildAgent(ctx context.Context, promptTemplate *prompt.Prompt, agent config.Agent, isSubAgent bool) (SessionAgent, error) {
 	return c.buildAgentWithSnapshot(ctx, promptTemplate, agent, isSubAgent, c.cfg.RuntimeSnapshot())
 }
 
 func (c *coordinator) buildAgentWithSnapshot(ctx context.Context, promptTemplate *prompt.Prompt, agent config.Agent, isSubAgent bool, snapshot config.RuntimeSnapshot) (SessionAgent, error) {
+	return c.buildAgentWithSnapshotAndWorkingDir(ctx, promptTemplate, agent, isSubAgent, snapshot, "")
+}
+
+func (c *coordinator) buildAgentWithSnapshotAndWorkingDir(ctx context.Context, promptTemplate *prompt.Prompt, agent config.Agent, isSubAgent bool, snapshot config.RuntimeSnapshot, workingDirOverride string) (SessionAgent, error) {
 	ctx, finish, err := c.beginReadiness(ctx, false)
 	if err != nil {
 		return nil, err
 	}
 	defer finish()
 	cfg := snapshot.Config()
+	workingDir := c.cfg.WorkingDir()
+	if workingDirOverride != "" {
+		workingDir = workingDirOverride
+	}
 	large, small, err := c.buildAgentModelsWithSnapshot(ctx, agent, isSubAgent, snapshot)
 	if err != nil {
 		return nil, err
@@ -1290,6 +1331,7 @@ func (c *coordinator) buildAgentWithSnapshot(ctx context.Context, promptTemplate
 		SystemPrompt:            "",
 		SystemPromptBuilder:     c.systemPromptBuilder(promptTemplate, snapshot, isSubAgent, agent.Instructions),
 		RuntimeSnapshot:         snapshot,
+		LifecycleHooks:          buildLifecycleHooks(cfg, workingDir, snapshot.Environment()),
 		IsSubAgent:              isSubAgent,
 		DisableAutoSummarize:    cfg.Options.DisableAutoSummarize,
 		SummarizationContextCap: cfg.Options.SummarizationContextCap,
@@ -1319,7 +1361,7 @@ func (c *coordinator) buildAgentWithSnapshot(ctx context.Context, promptTemplate
 	}
 
 	if err := c.startReadiness(ctx, func(initCtx context.Context) error {
-		palettes, err := c.buildToolsWithSnapshot(initCtx, agent, isSubAgent, snapshot)
+		palettes, err := c.buildToolsWithSnapshotAndWorkingDir(initCtx, agent, isSubAgent, snapshot, workingDirOverride)
 		if err != nil {
 			return err
 		}
@@ -1363,6 +1405,10 @@ func (c *coordinator) buildTools(ctx context.Context, agent config.Agent, isSubA
 }
 
 func (c *coordinator) buildToolsWithSnapshot(ctx context.Context, agent config.Agent, isSubAgent bool, runtimeSnapshot config.RuntimeSnapshot) (toolPalettes, error) {
+	return c.buildToolsWithSnapshotAndWorkingDir(ctx, agent, isSubAgent, runtimeSnapshot, "")
+}
+
+func (c *coordinator) buildToolsWithSnapshotAndWorkingDir(ctx context.Context, agent config.Agent, isSubAgent bool, runtimeSnapshot config.RuntimeSnapshot, workingDirOverride string) (toolPalettes, error) {
 	cfg := runtimeSnapshot.Config()
 	var snapshot skills.Snapshot
 	if c.skillsManager != nil {
@@ -1377,16 +1423,24 @@ func (c *coordinator) buildToolsWithSnapshot(ctx context.Context, agent config.A
 	if isSubAgent {
 		tracker = tracker.CloneForActive(snapshot.ActiveSkills)
 	}
-	return c.buildToolsForSkills(ctx, agent, isSubAgent, snapshot, tracker, runtimeSnapshot)
+	return c.buildToolsForSkillsWithWorkingDir(ctx, agent, isSubAgent, snapshot, tracker, runtimeSnapshot, workingDirOverride)
 }
 
 func (c *coordinator) buildToolsForSkills(ctx context.Context, agent config.Agent, isSubAgent bool, snapshot skills.Snapshot, tracker *skills.Tracker, runtimeSnapshot config.RuntimeSnapshot) (toolPalettes, error) {
+	return c.buildToolsForSkillsWithWorkingDir(ctx, agent, isSubAgent, snapshot, tracker, runtimeSnapshot, "")
+}
+
+func (c *coordinator) buildToolsForSkillsWithWorkingDir(ctx context.Context, agent config.Agent, isSubAgent bool, snapshot skills.Snapshot, tracker *skills.Tracker, runtimeSnapshot config.RuntimeSnapshot, workingDirOverride string) (toolPalettes, error) {
 	cfg := runtimeSnapshot.Config()
 	environment := runtimeSnapshot.Environment()
+	workingDir := c.cfg.WorkingDir()
+	if workingDirOverride != "" {
+		workingDir = workingDirOverride
+	}
 	var allTools []fantasy.AgentTool
 	if !isSubAgent && slices.Contains(agent.AllowedTools, AgentToolName) {
 		subagentPromptTemplate, err := coderPrompt(
-			prompt.WithWorkingDir(c.cfg.WorkingDir()),
+			prompt.WithWorkingDir(workingDir),
 			prompt.WithSkills(snapshot.ActiveSkills),
 		)
 		if err != nil {
@@ -1417,24 +1471,30 @@ func (c *coordinator) buildToolsForSkills(ctx context.Context, agent config.Agen
 		projectService = projects.NewServiceAt(filepath.Join(cfg.Options.DataDirectory, "projects"))
 	}
 
-	// Build hook runner if PreToolUse hooks are configured.
-	var hookRunner *hooks.Runner
+	// Build hook runners for PreToolUse, PostToolUse, and PostToolUseFailure.
+	var hookRunner, postHookRunner, postFailureHookRunner *hooks.Runner
 	if preToolHooks := cfg.Hooks[hooks.EventPreToolUse]; len(preToolHooks) > 0 {
-		hookRunner = hooks.NewRunner(preToolHooks, c.cfg.WorkingDir(), c.cfg.WorkingDir(), environment)
+		hookRunner = hooks.NewRunner(preToolHooks, workingDir, workingDir, environment)
+	}
+	if postToolHooks := cfg.Hooks[hooks.EventPostToolUse]; len(postToolHooks) > 0 {
+		postHookRunner = hooks.NewRunner(postToolHooks, workingDir, workingDir, environment)
+	}
+	if postFailureHooks := cfg.Hooks[hooks.EventPostToolUseFailure]; len(postFailureHooks) > 0 {
+		postFailureHookRunner = hooks.NewRunner(postFailureHooks, workingDir, workingDir, environment)
 	}
 
 	allTools = append(
 		allTools,
-		tools.NewBashTool(c.backgroundShells, c.permissions, c.cfg.WorkingDir(), environment),
-		tools.NewImagegenTool(c.backgroundImages, c.permissions, c.cfg.WorkingDir(), c.interactive),
-		tools.NewJQTool(c.permissions, c.cfg.WorkingDir(), environment),
+		tools.NewBashTool(c.backgroundShells, c.permissions, workingDir, environment),
+		tools.NewImagegenTool(c.backgroundImages, c.permissions, workingDir, c.interactive),
+		tools.NewJQTool(c.permissions, workingDir, environment),
 		tools.NewCruxInfoTool(c.cfg, c.lspManager, snapshot.AllSkills, snapshot.ActiveSkills, tracker),
 		tools.NewCruxLogsTool(logFile),
 		tools.NewTrafficLogsTool(),
 		tools.NewTrafficLogDetailTool(),
 		tools.NewTrafficLogSearchTool(),
-		tools.NewTrafficCaptureTool(c.permissions, c.cfg.WorkingDir()),
-		tools.NewGitInspectTool(c.cfg.WorkingDir(), environment),
+		tools.NewTrafficCaptureTool(c.permissions, workingDir),
+		tools.NewGitInspectTool(workingDir, environment),
 		tools.NewJobListTool(c, c.backgroundShells),
 		tools.NewJobOutputTool(c, c.backgroundShells),
 		tools.NewJobKillTool(c, c.backgroundShells),
@@ -1443,33 +1503,33 @@ func (c *coordinator) buildToolsForSkills(ctx context.Context, agent config.Agen
 		tools.NewTaskStopTool(c),
 		tools.NewTaskRestartTool(c, c.permissions),
 		tools.NewTaskContinueTool(c),
-		tools.NewDownloadTool(c.permissions, c.cfg.WorkingDir(), nil),
-		tools.NewEditTool(c.lspManager, c.permissions, c.history, c.filetracker, c.cfg.WorkingDir()),
-		tools.NewMultiEditTool(c.lspManager, c.permissions, c.history, c.filetracker, c.cfg.WorkingDir()),
-		tools.NewFetchTool(c.permissions, c.cfg.WorkingDir(), nil, c.browserFetch, environment),
-		tools.NewSearchTool(c.permissions, c.cfg.WorkingDir(), cfg.Tools.Search),
-		tools.NewLsTool(c.permissions, c.cfg.WorkingDir(), cfg.Tools.Ls),
+		tools.NewDownloadTool(c.permissions, workingDir, nil),
+		tools.NewEditTool(c.lspManager, c.permissions, c.history, c.filetracker, workingDir),
+		tools.NewMultiEditTool(c.lspManager, c.permissions, c.history, c.filetracker, workingDir),
+		tools.NewFetchTool(c.permissions, workingDir, nil, c.browserFetch, environment),
+		tools.NewSearchTool(c.permissions, workingDir, cfg.Tools.Search),
+		tools.NewLsTool(c.permissions, workingDir, cfg.Tools.Ls),
 		tools.NewMemoryListTool(memoryService),
 		tools.NewMemoryUpsertTool(memoryService),
 		tools.NewMemoryRemoveTool(memoryService),
-		tools.NewProjectCreateTool(projectService, c.cfg.WorkingDir()),
-		tools.NewProjectStatusTool(projectService, c.cfg.WorkingDir()),
-		tools.NewProjectUpdateTool(projectService, c.cfg.WorkingDir()),
-		tools.NewProjectNotesTool(projectService, c.cfg.WorkingDir()),
-		tools.NewProjectCompleteTool(projectService, c.cfg.WorkingDir()),
-		tools.NewSkillListTool(snapshot.ActiveSkills, snapshot.ResolvedPaths, c.cfg.WorkingDir(), tracker),
-		tools.NewSkillLoadTool(snapshot.ActiveSkills, snapshot.ResolvedPaths, c.cfg.WorkingDir(), tracker),
+		tools.NewProjectCreateTool(projectService, workingDir),
+		tools.NewProjectStatusTool(projectService, workingDir),
+		tools.NewProjectUpdateTool(projectService, workingDir),
+		tools.NewProjectNotesTool(projectService, workingDir),
+		tools.NewProjectCompleteTool(projectService, workingDir),
+		tools.NewSkillListTool(snapshot.ActiveSkills, snapshot.ResolvedPaths, workingDir, tracker),
+		tools.NewSkillLoadTool(snapshot.ActiveSkills, snapshot.ResolvedPaths, workingDir, tracker),
 		tools.NewSourcegraphTool(nil),
 		tools.NewTodosTool(c.sessions),
 		tools.NewUpdateGoalTool(c.sessions),
-		tools.NewViewTool(c.lspManager, c.permissions, c.filetracker, tracker, c.cfg.WorkingDir(), snapshot.ResolvedPaths...),
-		tools.NewWriteTool(c.lspManager, c.permissions, c.history, c.filetracker, c.cfg.WorkingDir()),
+		tools.NewViewTool(c.lspManager, c.permissions, c.filetracker, tracker, workingDir, snapshot.ResolvedPaths...),
+		tools.NewWriteTool(c.lspManager, c.permissions, c.history, c.filetracker, workingDir),
 	)
 	if !isSubAgent && cfg.Tools.CodebaseSearch.IsEnabled() {
-		allTools = append(allTools, tools.NewCodebaseSearchTool(c.cfg.WorkingDir(), cfg.Tools.CodebaseSearch, nil, c.requestCodebaseIndexReconcile, runtimeSnapshot.CodebaseIndexToken))
+		allTools = append(allTools, tools.NewCodebaseSearchTool(workingDir, cfg.Tools.CodebaseSearch, nil, c.requestCodebaseIndexReconcile, runtimeSnapshot.CodebaseIndexToken))
 	}
 	if agent.Script != nil {
-		allTools = append(allTools, tools.NewScriptTool(c.permissions, c.cfg.WorkingDir(), *agent.Script, environment))
+		allTools = append(allTools, tools.NewScriptTool(c.permissions, workingDir, *agent.Script, environment))
 	}
 
 	if !isSubAgent && c.interactive {
@@ -1493,7 +1553,7 @@ func (c *coordinator) buildToolsForSkills(ctx context.Context, agent config.Agen
 			tools.NewDefinitionTool(c.lspManager),
 			tools.NewCallHierarchyTool(c.lspManager),
 			tools.NewRenameTool(c.lspManager, c.permissions, c.history, c.filetracker),
-			tools.NewReplaceSymbolTool(c.lspManager, c.permissions, c.history, c.filetracker, c.cfg.WorkingDir()),
+			tools.NewReplaceSymbolTool(c.lspManager, c.permissions, c.history, c.filetracker, workingDir),
 		)
 	}
 
@@ -1571,10 +1631,8 @@ func (c *coordinator) buildToolsForSkills(ctx context.Context, agent config.Agen
 		return strings.Compare(a.Info().Name, b.Info().Name)
 	})
 
-	// Top-level tools always run hooks. Sub-agent wrappers activate only
-	// during detached execution so foreground delegation remains unchanged.
-	filteredTools = wrapToolsWithHooks(filteredTools, hookRunner, isSubAgent)
-	planModeTools = wrapToolsWithHooks(planModeTools, hookRunner, isSubAgent)
+	filteredTools = wrapToolsWithLifecycleHooks(filteredTools, hookRunner, postHookRunner, postFailureHookRunner, isSubAgent)
+	planModeTools = wrapToolsWithLifecycleHooks(planModeTools, hookRunner, postHookRunner, postFailureHookRunner, isSubAgent)
 
 	return toolPalettes{normal: filteredTools, planMode: planModeTools}, nil
 }
@@ -2549,6 +2607,7 @@ func (c *coordinator) buildRuntimeGeneration(ctx context.Context, runtimeSnapsho
 		CodexCompactionV2:       cfg.Options.CodexCompactionV2,
 		SystemPromptBuilder:     c.systemPromptBuilder(coder, runtimeSnapshot, false, agentCfg.Instructions),
 		Snapshot:                runtimeSnapshot,
+		LifecycleHooks:          buildLifecycleHooks(cfg, c.cfg.WorkingDir(), runtimeSnapshot.Environment()),
 	}
 	return &coordinatorRuntimeGeneration{installed: installed, catalog: catalogSnapshot, selected: snapshot, tracker: tracker, prompt: coder}, nil
 }
@@ -2579,6 +2638,10 @@ func (c *coordinator) prepareRuntimeGeneration(ctx context.Context, runtimeSnaps
 				catalogSnapshot = c.skillsManager.ReplaceSnapshot(catalogSnapshot)
 			}
 			c.currentAgent.SetRuntime(installed)
+			c.runtimeGenerationSeq.Add(1)
+			c.sessionRuntimeMu.Lock()
+			clear(c.sessionRuntimes)
+			c.sessionRuntimeMu.Unlock()
 			c.skillsMu.Lock()
 			c.allSkills = catalogSnapshot.AllSkills
 			c.activeSkills = snapshot.ActiveSkills
@@ -2873,6 +2936,8 @@ type subAgentParams struct {
 	SessionTitle   string
 	ChildSessionID string
 	RunApproved    bool
+	WorktreePath   string
+	WorktreeBranch string
 	// SessionSetup is an optional callback invoked after session creation
 	// but before agent execution, for custom session configuration.
 	SessionSetup func(sessionID string)

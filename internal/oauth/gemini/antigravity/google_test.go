@@ -259,6 +259,8 @@ func TestModelUsageNormalization(t *testing.T) {
 		for _, testCase := range cases {
 			for _, operation := range []string{"generate", "stream", "generate-object", "stream-object"} {
 				t.Run(modelID+"/"+testCase.name+"/"+operation, func(t *testing.T) {
+					t.Parallel()
+
 					response := fmt.Sprintf(`{"response":{"candidates":[{"content":{"role":"model","parts":[{"text":"{\"answer\":\"ok\"}"}]},"finishReason":"STOP"}],"usageMetadata":%s}}`, testCase.final)
 					server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 						if strings.HasSuffix(r.URL.Path, ":streamGenerateContent") {

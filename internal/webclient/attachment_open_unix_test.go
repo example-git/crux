@@ -21,7 +21,7 @@ func TestWorkspaceFileAttachmentRejectsFIFO(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /ui/workspaces/{id}/files/attachment", fileAttachment(attachmentFixture{directory: directory}))
 	response := httptest.NewRecorder()
-	mux.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/ui/workspaces/workspace/files/attachment", strings.NewReader(`{"path":"pipe"}`)))
+	mux.ServeHTTP(response, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/ui/workspaces/workspace/files/attachment", strings.NewReader(`{"path":"pipe"}`)))
 	if response.Code != http.StatusBadRequest {
 		t.Fatalf("expected FIFO rejection, got %d", response.Code)
 	}

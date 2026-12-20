@@ -37,7 +37,7 @@ type skillListEntry struct {
 }
 
 func NewSkillListTool(active []*skills.Skill, skillPaths []string, workingDir string, tracker *skills.Tracker) fantasy.AgentTool {
-	return fantasy.NewAgentTool(
+	return fantasy.NewParallelAgentTool(
 		SkillListToolName,
 		skillListDescription,
 		func(context.Context, struct{}, fantasy.ToolCall) (fantasy.ToolResponse, error) {
@@ -65,7 +65,7 @@ func NewSkillListTool(active []*skills.Skill, skillPaths []string, workingDir st
 }
 
 func NewSkillLoadTool(active []*skills.Skill, skillPaths []string, workingDir string, tracker *skills.Tracker) fantasy.AgentTool {
-	return fantasy.NewAgentTool(
+	return fantasy.NewParallelAgentTool(
 		SkillLoadToolName,
 		skillLoadDescription,
 		func(_ context.Context, params SkillLoadParams, _ fantasy.ToolCall) (fantasy.ToolResponse, error) {

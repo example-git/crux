@@ -1,0 +1,177 @@
+package model
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"strings"
+
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/bubbles/textinput"
+	tea "github.com/example-git/crux/foundation/bubbletea"
+	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/internal/session"
+	"github.com/example-git/crux/internal/ui/chat"
+	"github.com/example-git/crux/internal/ui/util"
+)
+
+type sessionBreadcrumb struct {
+	sessionID string
+	title     string
+}
+
+type branchSessionMsg struct {
+	session session.Session
+	err     error
+}
+
+func (m *UI) openChatSearch() {
+	if m.chatSearchInput.Prompt == "" {
+		ti := textinput.New()
+		ti.Prompt = "/ "
+		ti.Placeholder = "Search transcript..."
+		ti.SetStyles(m.com.Styles.TextInput)
+		m.chatSearchInput = ti
+	}
+	m.chatSearchActive = true
+	m.chatSearchInput.SetValue(m.chatSearchQuery)
+	m.chatSearchInput.CursorEnd()
+	m.chatSearchInput.Focus()
+}
+
+func (m *UI) clearChatSearch() {
+	m.chatSearchActive = false
+	m.chatSearchQuery = ""
+	m.chatSearchMatches = nil
+	m.chatSearchIdx = 0
+	m.chatSearchInput.SetValue("")
+	m.chatSearchInput.Blur()
+	m.chat.ClearSearchMatch()
+}
+
+func (m *UI) updateChatSearch(query string) tea.Cmd {
+	m.chatSearchQuery = query
+	m.chatSearchMatches = m.chat.SearchMatches(query)
+	m.chatSearchIdx = 0
+	if len(m.chatSearchMatches) == 0 {
+		m.chat.ClearSearchMatch()
+		return nil
+	}
+	return m.focusChatSearchMatch(0)
+}
+
+func (m *UI) stepChatSearch(delta int) tea.Cmd {
+	if len(m.chatSearchMatches) == 0 {
+		return nil
+	}
+	n := len(m.chatSearchMatches)
+	m.chatSearchIdx = (m.chatSearchIdx + delta%n + n) % n
+	return m.focusChatSearchMatch(m.chatSearchIdx)
+}
+
+func (m *UI) focusChatSearchMatch(index int) tea.Cmd {
+	if index < 0 || index >= len(m.chatSearchMatches) {
+		return nil
+	}
+	match := m.chatSearchMatches[index]
+	m.chat.SetSearchMatch(match)
+	m.chat.SetSelected(match.itemIdx)
+	return m.chat.ScrollToSelectedAndAnimate()
+}
+
+func (m *UI) drawChatSearchBar(scr uv.Screen, area uv.Rectangle) {
+	if area.Dx() < 4 || area.Dy() < 1 {
+		return
+	}
+	t := m.com.Styles
+	var status string
+	switch {
+	case strings.TrimSpace(m.chatSearchQuery) == "":
+		status = "type to search · esc cancel"
+	case len(m.chatSearchMatches) == 0:
+		status = "no matches · esc clear"
+	default:
+		status = fmt.Sprintf("%d/%d · n/N next/prev · esc clear", m.chatSearchIdx+1, len(m.chatSearchMatches))
+	}
+	left := "/ " + m.chatSearchQuery
+	if m.chatSearchActive {
+		left = m.chatSearchInput.View()
+	}
+	rightStyled := t.Resource.AdditionalText.Render(status)
+	availLeft := max(1, area.Dx()-lipgloss.Width(rightStyled)-3)
+	left = ansi.Truncate(left, availLeft, "…")
+	gap := max(1, area.Dx()-lipgloss.Width(left)-lipgloss.Width(rightStyled)-2)
+	bar := lipgloss.NewStyle().
+		Background(t.PanelBackground).
+		Width(area.Dx()).
+		Render(" " + left + strings.Repeat(" ", gap) + rightStyled + " ")
+	uv.NewStyledString(bar).Draw(scr, area)
+}
+
+func (m *UI) branchFromSelectedTurn() tea.Cmd {
+	if !m.hasSession() {
+		return nil
+	}
+	if m.isAgentBusy() {
+		return util.ReportWarn("Agent is busy, please wait before branching...")
+	}
+	msgID := m.chat.SelectedMessageID()
+	if msgID == "" {
+		return util.ReportInfo("Select a message to branch from")
+	}
+	ws := m.com.Workspace
+	sessionID := m.session.ID
+	return func() tea.Msg {
+		forked, err := ws.BranchSession(context.Background(), sessionID, msgID)
+		return branchSessionMsg{session: forked, err: err}
+	}
+}
+
+func (m *UI) drillIntoSubagent(agentItem *chat.AgentToolMessageItem) tea.Cmd {
+	if !m.hasSession() || agentItem == nil {
+		return nil
+	}
+	childID := agentItem.ChildSessionID(m.com.Workspace.CreateAgentToolSessionID)
+	if childID == "" || childID == m.session.ID {
+		return nil
+	}
+	parentTitle := cmp.Or(strings.TrimSpace(m.session.Title), "PARENT")
+	m.parentSessionStack = append(m.parentSessionStack, sessionBreadcrumb{
+		sessionID: m.session.ID,
+		title:     parentTitle,
+	})
+	m.clearChatSearch()
+	return m.loadSession(childID)
+}
+
+func (m *UI) popSubagentDrillIn() tea.Cmd {
+	if len(m.parentSessionStack) == 0 {
+		return nil
+	}
+	parent := m.parentSessionStack[len(m.parentSessionStack)-1]
+	m.parentSessionStack = m.parentSessionStack[:len(m.parentSessionStack)-1]
+	m.clearChatSearch()
+	return m.loadSession(parent.sessionID)
+}
+
+func (m *UI) drawSubagentBreadcrumbBar(scr uv.Screen, area uv.Rectangle) {
+	if area.Dx() < 4 || area.Dy() < 1 || len(m.parentSessionStack) == 0 {
+		return
+	}
+	t := m.com.Styles
+	parent := strings.ToUpper(m.parentSessionStack[len(m.parentSessionStack)-1].title)
+	child := "SUBAGENT"
+	if m.session != nil && strings.TrimSpace(m.session.Title) != "" {
+		child = strings.ToUpper(strings.TrimSpace(m.session.Title))
+	}
+	crumb := fmt.Sprintf(" %s %s %s ", ansi.Truncate(parent, 24, "…"), headerDiag, ansi.Truncate(child, 24, "…"))
+	hint := t.Resource.AdditionalText.Render("esc/backspace return ")
+	left := t.Header.Percentage.Bold(true).Render(crumb)
+	gap := max(1, area.Dx()-lipgloss.Width(left)-lipgloss.Width(hint))
+	bar := lipgloss.NewStyle().
+		Background(t.PanelBackground).
+		Width(area.Dx()).
+		Render(left + strings.Repeat(" ", gap) + hint)
+	uv.NewStyledString(bar).Draw(scr, area)
+}

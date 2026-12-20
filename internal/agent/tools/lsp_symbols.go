@@ -21,7 +21,7 @@ const SymbolsToolName = "lsp_symbols"
 var symbolsDescription string
 
 func NewSymbolsTool(lspManager *lsp.Manager) fantasy.AgentTool {
-	return fantasy.NewAgentTool(
+	return fantasy.NewParallelAgentTool(
 		SymbolsToolName,
 		symbolsDescription,
 		func(ctx context.Context, params SymbolsParams, call fantasy.ToolCall) (fantasy.ToolResponse, error) {

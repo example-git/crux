@@ -754,9 +754,12 @@ type remapReader struct {
 	reader   io.ReadCloser
 	codec    *manifest.ToolCodec
 	raw, out []byte
+	buf      [32 * 1024]byte
 	err      error
 	holdback int
 }
+
+var remapNamePattern = regexp.MustCompile(`"name"\s*:\s*"([A-Za-z][A-Za-z0-9_-]*)"`)
 
 // Read remaps provider tool names back to host names while retaining a bounded
 // suffix so JSON tokens split across stream chunks are not corrupted. Removing
@@ -772,10 +775,9 @@ func (r *remapReader) Read(target []byte) (int, error) {
 		if r.err != nil && len(r.raw) == 0 {
 			return 0, r.err
 		}
-		buffer := make([]byte, 32*1024)
-		n, err := r.reader.Read(buffer)
+		n, err := r.reader.Read(r.buf[:])
 		if n > 0 {
-			r.raw = append(r.raw, buffer[:n]...)
+			r.raw = append(r.raw, r.buf[:n]...)
 		}
 		if err != nil {
 			r.err = err
@@ -805,9 +807,8 @@ func (r *remapReader) Close() error { return r.reader.Close() }
 // streamed event text. Case folding follows manifest policy so provider naming
 // differences do not leak into host dispatch.
 func remapText(text string, codec *manifest.ToolCodec) string {
-	pattern := regexp.MustCompile(`"name"\s*:\s*"([A-Za-z][A-Za-z0-9_-]*)"`)
-	text = pattern.ReplaceAllStringFunc(text, func(match string) string {
-		parts := pattern.FindStringSubmatch(match)
+	text = remapNamePattern.ReplaceAllStringFunc(text, func(match string) string {
+		parts := remapNamePattern.FindStringSubmatch(match)
 		if host, ok := inboundToolName(parts[1], codec); ok {
 			return `"name":"` + host + `"`
 		}

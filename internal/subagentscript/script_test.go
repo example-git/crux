@@ -113,6 +113,11 @@ func TestRequestRejectsInvalidExplicitValues(t *testing.T) {
 		{Action: "wait", TaskID: "a12345678", TimeoutMS: &negative},
 		{Action: "list", TaskID: "a12345678"},
 		{Action: "stop", TaskID: "a12345678", Prompt: "ignored"},
+		{Action: "wait_any"},
+		{Action: "wait_any", TaskID: "a12345678", TaskIDs: []string{"a12345678"}},
+		{Action: "steer", TaskID: "a12345678"},
+		{Action: "cleanup_worktree", TaskID: "a12345678", Prompt: "bad"},
+		{Action: "list", Worktree: true},
 	} {
 		require.Error(t, request.Validate())
 	}
@@ -124,4 +129,39 @@ func TestRequestRejectsInvalidExplicitValues(t *testing.T) {
 	service := callerFunc(func(context.Context, Request) (any, error) { return nil, errors.New("service unavailable") })
 	_, err = Run(t.Context(), service, "parent", "", `return subagents.list();`)
 	require.ErrorContains(t, err, "service unavailable")
+}
+
+func TestScriptSupportsWaitAnySteerWorktreeAndCleanup(t *testing.T) {
+	var requests []Request
+	service := callerFunc(func(_ context.Context, request Request) (any, error) {
+		requests = append(requests, request)
+		switch request.Action {
+		case "start":
+			return map[string]any{"id": "a11111111", "worktree_branch": "crux/subagent/12345678"}, nil
+		case "wait_any":
+			return map[string]any{"completed": []any{}, "pending": []any{}}, nil
+		case "steer":
+			return map[string]any{"id": request.TaskID}, nil
+		case "cleanup_worktree":
+			return map[string]any{"cleaned": true}, nil
+		default:
+			return map[string]any{}, nil
+		}
+	})
+	_, err := Run(t.Context(), service, "parent", "", `
+const t = subagents.start({prompt: "work", worktree: true});
+subagents.wait_any(["a1", "a2"], {timeout_ms: 500});
+subagents.steer("a1", "focus");
+subagents.cleanup_worktree("a1");
+return t;
+`)
+	require.NoError(t, err)
+	require.Len(t, requests, 4)
+	require.Equal(t, Request{Action: "start", Prompt: "work", Worktree: true}, requests[0])
+	require.Equal(t, "wait_any", requests[1].Action)
+	require.Equal(t, []string{"a1", "a2"}, requests[1].TaskIDs)
+	require.NotNil(t, requests[1].TimeoutMS)
+	require.EqualValues(t, 500, *requests[1].TimeoutMS)
+	require.Equal(t, Request{Action: "steer", TaskID: "a1", Prompt: "focus"}, requests[2])
+	require.Equal(t, Request{Action: "cleanup_worktree", TaskID: "a1"}, requests[3])
 }

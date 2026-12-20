@@ -84,7 +84,23 @@ func (p *Program) initInputReader(cancel bool) error {
 func (p *Program) readLoop() {
 	defer close(p.readLoopDone)
 
-	if err := p.inputScanner.StreamEvents(p.ctx, p.msgs); err != nil {
+	stream := func() error {
+		if p.inputCoalescer == nil {
+			return p.inputScanner.StreamEvents(p.ctx, p.msgs)
+		}
+		events := make(chan uv.Event)
+		finished := make(chan error, 1)
+		go func() {
+			err := p.inputScanner.StreamEvents(p.ctx, events)
+			close(events)
+			finished <- err
+		}()
+		p.forwardInput(events)
+		for range events {
+		}
+		return <-finished
+	}
+	if err := stream(); err != nil {
 		select {
 		case <-p.ctx.Done():
 			return

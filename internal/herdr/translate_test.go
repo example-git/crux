@@ -8,6 +8,7 @@ import (
 	"github.com/example-git/crux/internal/permission"
 	"github.com/example-git/crux/internal/proto"
 	"github.com/example-git/crux/internal/pubsub"
+	"github.com/example-git/crux/internal/question"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -142,4 +143,20 @@ func TestTranslateProtoSessionIgnored(t *testing.T) {
 func TestTranslateUnknownReturnsNil(t *testing.T) {
 	t.Parallel()
 	assert.Nil(t, Translate("not an event"))
+}
+
+func TestTranslateQuestionEvents(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, QuestionRequested{SessionID: "s1"}, Translate(pubsub.Event[question.Request]{
+		Payload: question.Request{ID: "q1", SessionID: "s1"},
+	}))
+	assert.Equal(t, QuestionResolved{}, Translate(pubsub.Event[question.Notification]{
+		Payload: question.Notification{BatchID: "q1"},
+	}))
+	assert.Equal(t, QuestionRequested{SessionID: "s2"}, Translate(pubsub.Event[proto.QuestionRequest]{
+		Payload: proto.QuestionRequest{ID: "q2", SessionID: "s2"},
+	}))
+	assert.Equal(t, QuestionResolved{}, Translate(pubsub.Event[proto.QuestionNotification]{
+		Payload: proto.QuestionNotification{BatchID: "q2"},
+	}))
 }

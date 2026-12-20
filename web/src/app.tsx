@@ -12,7 +12,7 @@ import { PathTranslation } from './privacy.tsx';
 import { taskActive } from './tasks.tsx';
 import { activeBrand, applyBrand, brandFor, Wordmark } from './brand.tsx';
 import { readStored, writeStored } from './storage.ts';
-import { errorText, Icon, Modal, pageHidden, Toasts } from './ui.tsx';
+import { alt, errorText, Icon, isMac, Modal, mod, pageHidden, Toasts } from './ui.tsx';
 import type { Message, Session, Workspace } from './types.ts';
 import { DesktopProjectSidebar, type DesktopProjects } from './desktop-projects.tsx';
 
@@ -40,7 +40,9 @@ declare global { interface Window { cruxDesktop?: { windowControl: (action: 'min
 export function App(props: { client?: CruxState } = {}) {
   const client = props.client ?? createCruxState();
   const { state, api, attempt } = client;
-  const [panel, setPanel] = createSignal(window.innerWidth >= 860);
+  const dockedPanelWidth = 1180;
+  const [panel, setPanel] = createSignal(window.innerWidth >= dockedPanelWidth && readStored<boolean>('panel-open') !== false);
+  createEffect(on(panel, open => { if (window.innerWidth >= dockedPanelWidth) writeStored('panel-open', open); }, { defer: true }));
   const [sections, setSections] = createSignal<Record<PanelSection, boolean>>({ ...defaultSections, ...readStored<Partial<Record<PanelSection, boolean>>>('panel-sections') });
   const toggleSection = (section: PanelSection, open = !sections()[section]) => {
     setSections(value => ({ ...value, [section]: open }));
@@ -176,21 +178,21 @@ export function App(props: { client?: CruxState } = {}) {
 
   const commands = createMemo<Command[]>(() => {
     const items: Command[] = [
-      { id: 'new', name: 'New session', icon: 'plus', shortcut: '⌘N', group: 'Session', run: () => void newSession() },
+      { id: 'new', name: 'New session', icon: 'plus', shortcut: mod('N'), group: 'Session', run: () => void newSession() },
       { id: 'model', name: 'Switch model', icon: 'layers', group: 'Model', run: () => setSettings('models') },
       { id: 'delivery', name: state.deliveryMode === 'queue' ? 'Switch to Steer mode' : 'Switch to Queue mode', detail: 'How messages sent while working are delivered', icon: state.deliveryMode === 'queue' ? 'steer' : 'queue', group: 'Behavior', run: () => void attempt(() => client.setDeliveryMode(state.deliveryMode === 'queue' ? 'steer' : 'queue')) },
       { id: 'yolo', name: state.autoApprove ? 'Turn off auto-approve' : 'Turn on auto-approve', detail: 'Approve every tool request in this workspace', icon: 'shield', group: 'Behavior', run: () => void attempt(async () => { await api.request(api.route('/permissions/skip'), 'POST', { skip: !state.autoApprove }); await client.refreshWorkspace(); }) },
-      { id: 'shell', name: 'Toggle shell', icon: 'terminal', shortcut: '⌘J', group: 'View', run: () => setShell(!shell()) },
-      { id: 'panel', name: 'Toggle side panel', icon: 'panel', shortcut: '⌘.', group: 'View', run: () => setPanel(!panel()) },
+      { id: 'shell', name: 'Toggle shell', icon: 'terminal', shortcut: mod('J'), group: 'View', run: () => setShell(!shell()) },
+      { id: 'panel', name: 'Toggle side panel', icon: 'panel', shortcut: mod('.'), group: 'View', run: () => setPanel(!panel()) },
       { id: 'sessions', name: 'Sessions', detail: 'Browse, search and manage sessions', icon: 'chat', group: 'View', run: () => openPanel('sessions') },
       { id: 'files', name: 'Files and checkpoints', icon: 'file', group: 'View', run: () => openPanel('files') },
       { id: 'tasks', name: 'Background tasks', detail: `${runningTasks()} running`, icon: 'bolt', group: 'View', run: () => openPanel('tasks') },
       { id: 'errors', name: 'Recent errors', detail: `${state.recentErrors.length} retained`, icon: 'warning', group: 'View', run: () => setErrors(true) },
       { id: 'workspace', name: 'Open workspace…', icon: 'folder', group: 'Workspace', run: () => setWorkspaceDialog(true) },
       { id: 'init', name: 'Initialize project', detail: 'Have the agent write the project instructions file', icon: 'file', group: 'Workspace', run: () => void attempt(() => initializeProject()) },
-      { id: 'settings', name: 'Settings', icon: 'settings', shortcut: '⌘,', group: 'Settings', run: () => setSettings('models') },
+      { id: 'settings', name: 'Settings', icon: 'settings', shortcut: mod(','), group: 'Settings', run: () => setSettings('models') },
       { id: 'providers', name: 'Providers & accounts', detail: 'Sign in, switch accounts, API keys, usage', icon: 'key', group: 'Settings', run: () => setSettings('providers') },
-      { id: 'instructions', name: 'Instructions', detail: 'Instruction sources, runtime controls, sections, preview', shortcut: 'Alt+I', icon: 'file', group: 'Settings', run: () => setSettings('instructions') },
+      { id: 'instructions', name: 'Instructions', detail: 'Instruction sources, runtime controls, sections, preview', shortcut: alt('I'), icon: 'file', group: 'Settings', run: () => setSettings('instructions') },
       { id: 'summarization', name: 'Summarization settings', icon: 'database', group: 'Settings', run: () => setSettings('context') },
       { id: 'mcp', name: 'MCP servers & skills', icon: 'plug', group: 'Settings', run: () => setSettings('integrations') },
       { id: 'index', name: 'Codebase index', icon: 'search', group: 'Settings', run: () => setSettings('index') },
@@ -202,7 +204,7 @@ export function App(props: { client?: CruxState } = {}) {
       { id: 'goal-insert', name: 'Goal command', detail: '/goal set, status, pause, resume, stop, complete, clear', icon: 'target', group: 'Session', run: () => composer?.insert('/goal ') },
       { id: 'summarize', name: 'Summarize session', icon: 'refresh', group: 'Session', run: () => void attempt(client.summarize) },
       { id: 'rewind', name: 'Rewind session…', icon: 'undo', group: 'Session', run: () => setRewinding(true) },
-      { id: 'find', name: 'Find in conversation', icon: 'search', shortcut: '⌘F', group: 'Session', run: () => setFind(true) },
+      { id: 'find', name: 'Find in conversation', icon: 'search', shortcut: mod('F'), group: 'Session', run: () => setFind(true) },
       { id: 'branch', name: 'Branch session', icon: 'branch', group: 'Session', run: () => void attempt(client.forkSession) },
       { id: 'rename', name: 'Rename session', icon: 'edit', group: 'Session', run: () => setRenaming(session()) },
       { id: 'export', name: 'Export as Markdown', icon: 'file', group: 'Session', run: () => void attempt(exportSession) },
@@ -221,8 +223,9 @@ export function App(props: { client?: CruxState } = {}) {
     const keyboard = (event: KeyboardEvent) => {
       const inDialog = (event.target as HTMLElement)?.closest?.('[role="dialog"]');
       if ((event.target as HTMLElement)?.closest?.('.terminal-view') && !event.metaKey) return;
+      if (event.key === 'Escape' && !event.defaultPrevented && !inDialog && busy() && !(event.target as HTMLElement)?.closest?.('input, textarea, select, [contenteditable="true"]')) { event.preventDefault(); void attempt(client.cancelRun); return; }
       if (event.altKey && event.code === 'KeyI' && !inDialog) { event.preventDefault(); setSettings('instructions'); return; }
-      if (!(event.metaKey || event.ctrlKey)) return;
+      if (!(isMac ? event.metaKey : event.ctrlKey)) return;
       const key = event.key.toLowerCase();
       const actions: Record<string, () => void> = {
         k: () => setPalette(!palette()), n: () => void newSession(), ',': () => setSettings(settings() ? '' : 'models'), j: () => setShell(!shell()),
@@ -249,14 +252,14 @@ export function App(props: { client?: CruxState } = {}) {
   </section>;
 
   const actions = <nav class="composer-actions" aria-label="Workspace actions">
-    <button type="button" class="hint" aria-label="Command palette" title="Commands (⌘K)" onClick={() => setPalette(true)}><kbd>⌘K</kbd>commands</button>
+    <button type="button" class="hint" aria-label="Command palette" title={`Commands (${mod('K')})`} onClick={() => setPalette(true)}><kbd>{mod('K')}</kbd>commands</button>
     <button type="button" class="hint tasks-button" aria-label="Background tasks" onClick={() => { setSelectedTask(''); openPanel('tasks'); }}><Icon name="bolt" size={12} />tasks<Show when={runningTasks()}><span class="count">{runningTasks()}</span></Show></button>
-    <Show when={state.sessionID}><button type="button" class="hint" aria-label="Find in conversation" title="Find (⌘F)" onClick={() => setFind(!find())}><kbd>⌘F</kbd>find</button></Show>
-    <button type="button" class="hint" aria-label="Toggle shell" title="Shell (⌘J)" aria-pressed={shell()} onClick={() => setShell(!shell())}><kbd>⌘J</kbd>shell</button>
-    <button type="button" class="hint" aria-label="Instructions" title="Instructions (Alt+I)" onClick={() => setSettings('instructions')}><kbd>⌥I</kbd>instructions</button>
+    <Show when={state.sessionID}><button type="button" class="hint" aria-label="Find in conversation" title={`Find (${mod('F')})`} onClick={() => setFind(!find())}><kbd>{mod('F')}</kbd>find</button></Show>
+    <button type="button" class="hint" aria-label="Toggle shell" title={`Shell (${mod('J')})`} aria-pressed={shell()} onClick={() => setShell(!shell())}><kbd>{mod('J')}</kbd>shell</button>
+    <button type="button" class="hint" aria-label="Instructions" title={`Instructions (${alt('I')})`} onClick={() => setSettings('instructions')}><kbd>{alt('I')}</kbd>instructions</button>
     <Show when={state.recentErrors.length}><button type="button" class="hint bad" aria-label="Recent errors" title="Recent errors" onClick={() => setErrors(true)}><Icon name="warning" size={12} />errors<span class="count">{state.recentErrors.length}</span></button></Show>
-    <button type="button" class="hint" aria-label="Settings" title="Settings (⌘,)" onClick={() => setSettings('models')}><kbd>⌘,</kbd>settings</button>
-    <button type="button" class="hint" aria-label="Toggle details panel" title="Side panel (⌘.)" aria-pressed={panel()} onClick={() => setPanel(!panel())}><kbd>⌘.</kbd>{panel() ? 'hide' : 'show'} panel</button>
+    <button type="button" class="hint" aria-label="Settings" title={`Settings (${mod(',')})`} onClick={() => setSettings('models')}><kbd>{mod(',')}</kbd>settings</button>
+    <button type="button" class="hint" aria-label="Toggle details panel" title={`Side panel (${mod('.')})`} aria-pressed={panel()} onClick={() => setPanel(!panel())}><kbd>{mod('.')}</kbd>{panel() ? 'hide' : 'show'} panel</button>
   </nav>;
 
   return <div class="app" classList={{ 'with-panel': panel() }}>
@@ -266,6 +269,7 @@ export function App(props: { client?: CruxState } = {}) {
       <Show when={state.notice}><div class="banner" role="status"><Icon name="info" size={14} />{state.notice}</div></Show>
       <Show when={state.error}><div class="banner bad" role="alert"><Icon name="warning" size={14} /><span>{state.error}</span><button class="ghost small" onClick={() => setErrors(true)}>Recent errors</button><button class="ghost icon" aria-label="Dismiss error" onClick={() => client.set('error', '')}><Icon name="close" size={13} /></button></div></Show>
       <Show when={find()}><div class="find-bar"><Icon name="search" size={14} /><input autofocus aria-label="Find in conversation" placeholder="Find in conversation" value={search()} onInput={event => setSearch(event.currentTarget.value)} onKeyDown={event => { if (event.key === 'Enter') jump(match() + (event.shiftKey ? -1 : 1)); if (event.key === 'Escape') setFind(false); }} /><span class="muted">{matches().length ? `${match() + 1}/${matches().length}` : 'No matches'}</span><Show when={state.hasOlderMessages}><button class="ghost small" disabled={loadingOlder()} onClick={() => void searchAll()}>{loadingOlder() ? 'Loading…' : 'Search full history'}</button></Show><button class="ghost icon" aria-label="Previous match" disabled={!matches().length} onClick={() => jump(match() - 1)}><Icon name="down" size={13} class="flip" /></button><button class="ghost icon" aria-label="Next match" disabled={!matches().length} onClick={() => jump(match() + 1)}><Icon name="down" size={13} /></button><button class="ghost icon" aria-label="Close find" onClick={() => setFind(false)}><Icon name="close" size={13} /></button></div></Show>
+      <div class="conversation-frame">
       <div class="conversation" ref={scroller} onScroll={() => setAtBottom(scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 120)}>
         <div class="thread">
           <Show when={state.messageIDs.length} fallback={state.loading ? <div class="loading"><span class="spinner" />Connecting to Crux…</div> : welcome()}>
@@ -276,6 +280,7 @@ export function App(props: { client?: CruxState } = {}) {
         </div>
       </div>
       <Show when={!atBottom()}><button class="jump" onClick={toBottom} aria-label="Jump to latest"><Icon name="down" size={14} /></button></Show>
+      </div>
       <div class="bottom">
         <Decisions client={client} />
         <Composer client={client} sent={toBottom} openShell={() => setShell(true)} openErrors={() => setErrors(true)} openIndex={() => setSettings('index')} actions={actions} ref={handle => { composer = handle; }} />
@@ -284,7 +289,7 @@ export function App(props: { client?: CruxState } = {}) {
     </main>
     <Show when={panel()}><div class="scrim" onClick={() => setPanel(false)} /></Show>
     <div class="side-dock" classList={{ open: panel() }}>
-      <Show when={!window.cruxDesktop}><button class="side-tab" aria-label={panel() ? 'Close details' : 'Open details'} aria-expanded={panel()} title={`${panel() ? 'Hide' : 'Show'} side panel (⌘.)`} onClick={() => setPanel(!panel())}><Icon name="right" size={14} class={panel() ? undefined : 'flip'} /></button></Show>
+      <Show when={!window.cruxDesktop}><button class="side-tab" aria-label={panel() ? 'Close details' : 'Open details'} aria-expanded={panel()} title={`${panel() ? 'Hide' : 'Show'} side panel (${mod('.')})`} onClick={() => setPanel(!panel())}><Icon name="right" size={14} class={panel() ? undefined : 'flip'} /></button></Show>
       <Show when={panel()}><Panel client={client} sections={sections()} toggle={section => toggleSection(section)} selectedTask={selectedTask()} close={() => setPanel(false)} openWorkspace={() => setWorkspaceDialog(true)} rename={value => setRenaming(value)} remove={value => setRemoving(value)} /></Show>
     </div>
 
@@ -415,6 +420,8 @@ function WorkspaceDialog(props: { client: CruxState; close: () => void }) {
   const [attached, setAttached] = createSignal<Workspace[]>([]);
   const [creating, setCreating] = createSignal(false);
   const [created, setCreated] = createSignal('');
+  const [openError, setOpenError] = createSignal('');
+  const [opening, setOpening] = createSignal(false);
   const [listError, setListError] = createSignal('');
   const [listing, setListing] = createSignal<{ roots: string[]; path: string; parent?: string; entries: { name: string; path: string; directory: boolean }[]; truncated?: boolean }>();
   const [browseError, setBrowseError] = createSignal('');
@@ -437,7 +444,14 @@ function WorkspaceDialog(props: { client: CruxState; close: () => void }) {
   }
   onMount(() => void client.api.request<Workspace[]>('/v1/workspaces').then(value => setAttached(value ?? [])).catch(reason => setListError(errorText(reason))));
   return <Modal title="Open workspace" subtitle="Load a directory's native Crux configuration and sessions." close={props.close} size="small">
-    <form class="modal-body stack" onSubmit={event => { event.preventDefault(); void client.attempt(async () => { await client.switchWorkspace(path().trim()); props.close(); }); }}>
+    <form class="modal-body stack" onSubmit={async event => {
+      event.preventDefault();
+      if (opening()) return;
+      setOpening(true); setOpenError('');
+      try { await client.switchWorkspace(path().trim()); props.close(); }
+      catch (reason) { setOpenError(errorText(reason)); }
+      finally { setOpening(false); }
+    }}>
       <div class="inline-form"><input autofocus required aria-label="Workspace directory" placeholder="/absolute/path/to/project" value={path()} onInput={event => setPath(event.currentTarget.value)} /><Show when={window.cruxDesktop && !client.state.workspace?.connection_name}><button type="button" onClick={() => client.attempt(async () => { const chosen = await window.cruxDesktop!.selectDirectory(); if (chosen) setPath(chosen); })}><Icon name="folder" size={14} />Choose…</button></Show></div>
       <div class="actions"><button type="button" disabled={browsing()} onClick={() => void browse(path().trim())}><Icon name="folder" size={14} />Browse directories</button><button type="button" disabled={browsing()} onClick={() => void browse('')}>Browse roots</button><button type="button" onClick={() => setCreating(!creating())}>{creating() ? 'Hide creation form' : 'Create or clone…'}</button></div>
       <Show when={browsing()}><p class="muted" role="status">Loading directories…</p></Show>
@@ -452,8 +466,8 @@ function WorkspaceDialog(props: { client: CruxState; close: () => void }) {
       <Show when={created()}><p class="small-text" role="status">Created {created()}. Open it when ready.</p></Show>
       <Show when={listError()}><p class="form-error" role="alert">Could not list open workspaces: {listError()}. Enter a directory to open it directly.</p></Show>
       <Show when={attached().length}><div class="section-label">Open in this host</div><div class="list"><For each={attached()}>{workspace => <button type="button" class="list-item" onClick={() => setPath(workspace.path)}><Icon name="folder" size={14} /><span><strong>{workspace.path.split(/[\\/]/).filter(Boolean).pop()}</strong><small>{workspace.path}</small></span></button>}</For></div></Show>
-      <Show when={client.state.error}><p class="form-error">{client.state.error}</p></Show>
-      <div class="actions"><span class="spacer" /><button type="button" onClick={props.close}>Cancel</button><button class="primary" disabled={client.state.loading || !path().trim()}>Open</button></div>
+      <Show when={openError()}><p class="form-error" role="alert">{openError()}</p></Show>
+      <div class="actions"><span class="spacer" /><button type="button" onClick={props.close}>Cancel</button><button class="primary" disabled={opening() || client.state.loading || !path().trim()}>Open</button></div>
     </form>
     <Show when={creating()}><CreateWorkspaceDirectory client={client} created={directory => { setPath(directory); setCreated(directory); setCreating(false); }} /></Show>
   </Modal>;

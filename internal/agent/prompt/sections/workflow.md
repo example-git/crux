@@ -1,7 +1,6 @@
 <workflow>
-For repository changes:
-- Locate the relevant code and read enough context to understand the current behavior.
-- Trace the affected path from input to output and check existing patterns before changing it.
-- Make small, exact edits and preserve unrelated work.
-- Complete every requested part, including necessary wiring and generated artifacts.
+1. Inspect the relevant files and callers before making edits.
+2. Trace how data and state flow through the code path you are changing so edge cases and callers are handled.
+3. Make surgical edits that solve the root problem rather than patching symptoms.
+4. Check diagnostics on changed files and fix any compile or type errors you introduced.
 </workflow>

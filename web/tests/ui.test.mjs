@@ -11,7 +11,7 @@ import { Window } from 'happy-dom';
 
 const root = path.resolve(import.meta.dirname, '..');
 const directory = await mkdtemp(path.join(tmpdir(), 'crux-ui-tests-'));
-const window = new Window({ url: 'http://127.0.0.1:8080' });
+const window = new Window({ url: 'http://127.0.0.1:8080', width: 1280, height: 900 });
 for (const key of ['window', 'document', 'navigator', 'location', 'history', 'Node', 'Element', 'HTMLElement', 'DocumentFragment', 'MutationObserver', 'CustomEvent', 'Event', 'KeyboardEvent', 'FormData', 'FileReader', 'DOMParser', 'ResizeObserver']) {
   Object.defineProperty(globalThis, key, { configurable: true, value: key === 'window' ? window : window[key] });
 }

@@ -33,7 +33,7 @@ func NewGitInspectTool(workingDir string, environments ...[]string) fantasy.Agen
 	if len(environments) > 0 {
 		environment = append([]string(nil), environments[0]...)
 	}
-	return fantasy.NewAgentTool(
+	return fantasy.NewParallelAgentTool(
 		GitInspectToolName,
 		gitInspectDescription,
 		func(ctx context.Context, params GitInspectParams, _ fantasy.ToolCall) (fantasy.ToolResponse, error) {

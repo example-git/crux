@@ -495,6 +495,7 @@ func (c *Commands) defaultCommands() []*CommandItem {
 		commands = append(commands, NewCommandItem(c.com.Styles, "toggle_plan", "Toggle Plan Mode", "shift+tab", ActionTogglePlanMode{}).WithAliases("plan"))
 		commands = append(commands, NewCommandItem(c.com.Styles, "cancel_plan", "Cancel Plan Mode", "", ActionCancelPlanMode{}).WithAliases("exit plan", "stop plan"))
 		commands = append(commands, NewCommandItem(c.com.Styles, "summarize", "Summarize Session", "", ActionSummarize{SessionID: c.sessionID}))
+		commands = append(commands, NewCommandItem(c.com.Styles, "diff", "View Session Diffs", "", ActionOpenDialog{DiffID}).WithAliases("changes", "files"))
 		commands = append(commands, NewCommandItem(c.com.Styles, "rewind", "Rewind Session", "esc esc", ActionOpenDialog{RewindID}))
 	}
 

@@ -137,6 +137,17 @@ type Chat struct {
 	resizing        bool
 	resizeSettleSeq int
 	warmNext        int
+
+	// Active in-transcript search match highlight (itemIdx < 0 when inactive).
+	searchMatch chatSearchMatch
+}
+
+type chatSearchMatch struct {
+	itemIdx   int
+	startLine int
+	startCol  int
+	endLine   int
+	endCol    int
 }
 
 // scrollbarHideDuration is how long the scrollbar remains visible after scroll activity.
@@ -177,6 +188,7 @@ func NewChat(com *common.Common, scrollbarMode string) *Chat {
 	c.list = l
 	c.mouseDownItem = -1
 	c.mouseDragItem = -1
+	c.searchMatch.itemIdx = -1
 	return c
 }
 
@@ -227,10 +239,14 @@ func (m *Chat) Draw(scr uv.Screen, area uv.Rectangle) {
 		listArea.Max.X -= scrollbarWidth
 	}
 
+	// Anchor to the bottom before rendering when follow mode is active so
+	// streaming frames do not render twice.
+	if m.follow {
+		m.list.ScrollToBottom()
+	}
 	rendered := m.list.Render()
-	// If we're in follow mode but the render revealed we're no longer at
-	// the bottom (e.g. streaming content grew an item), re-anchor and
-	// re-render so the view stays pinned to the end.
+	// If lazy height measurement during Render revealed we're still not at
+	// the bottom, re-anchor and re-render so the view stays pinned to the end.
 	if m.follow && !m.list.AtBottom() {
 		m.list.ScrollToBottom()
 		rendered = m.list.Render()
@@ -861,6 +877,94 @@ func (m *Chat) ToggleExpandedSelectedItem() {
 	}
 }
 
+// SelectedMessageID returns the backing persisted message ID for the currently
+// selected chat item (user message, assistant message, or tool call item).
+func (m *Chat) SelectedMessageID() string {
+	selected := m.list.SelectedItem()
+	if selected == nil {
+		return ""
+	}
+	if toolItem, ok := selected.(chat.ToolMessageItem); ok {
+		if id := toolItem.MessageID(); id != "" {
+			return id
+		}
+		return toolItem.ID()
+	}
+	if msgItem, ok := selected.(chat.MessageItem); ok {
+		return msgItem.ID()
+	}
+	return ""
+}
+
+// SelectedAgentToolItem returns the selected item if it is an AgentToolMessageItem.
+func (m *Chat) SelectedAgentToolItem() *chat.AgentToolMessageItem {
+	if agentItem, ok := m.list.SelectedItem().(*chat.AgentToolMessageItem); ok {
+		return agentItem
+	}
+	return nil
+}
+
+// SearchMatches scans every chat item's stripped render for case-insensitive
+// occurrences of query and returns their (itemIdx, line, startCol, endCol) spans.
+func (m *Chat) SearchMatches(query string) []chatSearchMatch {
+	q := strings.ToLower(strings.TrimSpace(query))
+	if q == "" {
+		return nil
+	}
+	listWidth := m.list.Width()
+	if listWidth <= 0 {
+		listWidth = 80
+	}
+	var matches []chatSearchMatch
+	for idx := range m.list.Len() {
+		item := m.list.ItemAt(idx)
+		if item == nil {
+			continue
+		}
+		var rendered string
+		if rr, ok := item.(list.RawRenderable); ok {
+			rendered = rr.RawRender(listWidth)
+		} else {
+			rendered = item.Render(listWidth)
+		}
+		lines := strings.Split(rendered, "\n")
+		for lineIdx, rawLine := range lines {
+			plain := ansi.Strip(rawLine)
+			lower := strings.ToLower(plain)
+			offset := 0
+			for offset < len(lower) {
+				pos := strings.Index(lower[offset:], q)
+				if pos < 0 {
+					break
+				}
+				byteStart := offset + pos
+				byteEnd := byteStart + len(q)
+				startCol := ansi.StringWidth(plain[:byteStart]) + chat.MessageLeftPaddingTotal
+				endCol := ansi.StringWidth(plain[:byteEnd]) + chat.MessageLeftPaddingTotal
+				matches = append(matches, chatSearchMatch{
+					itemIdx:   idx,
+					startLine: lineIdx,
+					startCol:  startCol,
+					endLine:   lineIdx,
+					endCol:    endCol,
+				})
+				offset = byteEnd
+			}
+		}
+	}
+	return matches
+}
+
+// SetSearchMatch highlights the active transcript search match.
+func (m *Chat) SetSearchMatch(match chatSearchMatch) {
+	m.searchMatch = match
+}
+
+// ClearSearchMatch clears any active transcript search match highlight.
+func (m *Chat) ClearSearchMatch() {
+	m.searchMatch = chatSearchMatch{itemIdx: -1}
+}
+
 // IsSelectedShellItem returns true if the currently selected item is a
 // ShellItem (bang-mode result).
 func (m *Chat) IsSelectedShellItem() bool {
@@ -1085,6 +1189,23 @@ func (m *Chat) ClearMouse() {
 // applyHighlightRange applies the current highlight range to the chat items.
 func (m *Chat) applyHighlightRange(idx, selectedIdx int, item list.Item) list.Item {
 	if hi, ok := item.(list.Highlightable); ok {
+		type customHighlighter interface {
+			SetCustomHighlighter(list.Highlighter)
+		}
+		if m.mouseDownItem < 0 && m.searchMatch.itemIdx >= 0 {
+			if ch, ok := item.(customHighlighter); ok {
+				ch.SetCustomHighlighter(list.ToHighlighter(m.com.Styles.Tool.SummaryMatch))
+			}
+			if idx == m.searchMatch.itemIdx {
+				hi.SetHighlight(m.searchMatch.startLine, m.searchMatch.startCol, m.searchMatch.endLine, m.searchMatch.endCol)
+			} else {
+				hi.SetHighlight(-1, -1, -1, -1)
+			}
+			return hi.(list.Item)
+		}
+		if ch, ok := item.(customHighlighter); ok {
+			ch.SetCustomHighlighter(nil)
+		}
 		// Apply highlight
 		startItemIdx, startLine, startCol, endItemIdx, endLine, endCol := m.getHighlightRange()
 		sLine, sCol, eLine, eCol := -1, -1, -1, -1

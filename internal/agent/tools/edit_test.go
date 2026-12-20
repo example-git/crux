@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -84,4 +85,30 @@ func TestDeleteContentRejectsMultipleMatchesWithoutReplaceAll(t *testing.T) {
 	content, err := os.ReadFile(filePath)
 	require.NoError(t, err)
 	require.Equal(t, "alpha\nbeta\nalpha\n", string(content))
+}
+
+func TestSlimEditMetadataContentWindowsLargeFiles(t *testing.T) {
+	t.Parallel()
+
+	// Small files stay untouched.
+	smallOld, smallNew := slimEditMetadataContent("a\nb\n", "a\nB\n")
+	require.Equal(t, "a\nb\n", smallOld)
+	require.Equal(t, "a\nB\n", smallNew)
+
+	// Large files (>64 KiB combined) retain a bounded window around the change.
+	var oldB, newB strings.Builder
+	for i := range 2000 {
+		line := "unchanged-line-payload-0123456789abcdefghijklmnopqrstuvwxyz\n"
+		if i == 1000 {
+			oldB.WriteString("TARGET_OLD_LINE\n")
+			newB.WriteString("TARGET_NEW_LINE\n")
+			continue
+		}
+		oldB.WriteString(line)
+		newB.WriteString(line)
+	}
+	winOld, winNew := slimEditMetadataContent(oldB.String(), newB.String())
+	require.Contains(t, winOld, "TARGET_OLD_LINE")
+	require.Contains(t, winNew, "TARGET_NEW_LINE")
+	require.Less(t, len(winOld)+len(winNew), 20*1024)
 }

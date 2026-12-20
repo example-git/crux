@@ -7,10 +7,53 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
+	"strings"
 
 	fantasy "github.com/example-git/crux/foundation"
+	"github.com/example-git/crux/internal/agent/tools/mcp"
 	"github.com/example-git/crux/internal/config"
 )
+
+const sessionRuntimeCacheMaxSize = 64
+
+type cachedSessionRuntime struct {
+	modelRevision  int64
+	modelsRaw      []byte
+	generationSeq  uint64
+	mcpFingerprint string
+	baseSnapshot   config.RuntimeSnapshot
+	installed      InstalledRuntime
+}
+
+func mcpToolsFingerprint(store *config.ConfigStore) string {
+	if store == nil {
+		return ""
+	}
+	states := mcp.For(store).GetStates()
+	if len(states) == 0 {
+		return ""
+	}
+	names := make([]string, 0, len(states))
+	for name := range states {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	var b strings.Builder
+	for _, name := range names {
+		st := states[name]
+		fmt.Fprintf(&b, "%s:%d:%d:%d;", name, st.State, st.Counts.Tools, st.Counts.Prompts)
+	}
+	return b.String()
+}
+
+func cloneCachedRuntime(installed InstalledRuntime) InstalledRuntime {
+	installed.LargeModel = cloneModelEfficiency(installed.LargeModel)
+	installed.LargeModel.authRefreshConsumed = false
+	installed.SmallModel = cloneModelEfficiency(installed.SmallModel)
+	installed.SmallModel.authRefreshConsumed = false
+	return installed
+}
 
 type (
 	sessionRuntimeKey          struct{}
@@ -67,6 +110,21 @@ func (c *coordinator) runtimeForSession(ctx context.Context, sessionID string) (
 	}
 	var runtime InstalledRuntime
 	err = c.cfg.WithRuntimeSnapshot(func(snapshot config.RuntimeSnapshot) error {
+		genSeq := c.runtimeGenerationSeq.Load()
+		mcpFP := mcpToolsFingerprint(c.cfg)
+		c.sessionRuntimeMu.RLock()
+		if cached, ok := c.sessionRuntimes[sessionID]; ok &&
+			cached.modelRevision == current.ModelRevision &&
+			bytes.Equal(cached.modelsRaw, current.Models) &&
+			cached.generationSeq == genSeq &&
+			cached.mcpFingerprint == mcpFP &&
+			snapshot.SamePublication(cached.baseSnapshot) {
+			runtime = cloneCachedRuntime(cached.installed)
+			c.sessionRuntimeMu.RUnlock()
+			return nil
+		}
+		c.sessionRuntimeMu.RUnlock()
+
 		scoped, err := snapshot.WithAgentModels(models.AgentModelState)
 		if err != nil {
 			return &sessionModelSelectionError{cause: err}
@@ -81,6 +139,22 @@ func (c *coordinator) runtimeForSession(ctx context.Context, sessionID string) (
 		}
 		runtime = generation.installed
 		runtime.SessionID, runtime.ModelRevision = current.ID, current.ModelRevision
+
+		c.sessionRuntimeMu.Lock()
+		if c.sessionRuntimes == nil {
+			c.sessionRuntimes = make(map[string]cachedSessionRuntime)
+		} else if len(c.sessionRuntimes) >= sessionRuntimeCacheMaxSize {
+			clear(c.sessionRuntimes)
+		}
+		c.sessionRuntimes[sessionID] = cachedSessionRuntime{
+			modelRevision:  current.ModelRevision,
+			modelsRaw:      append([]byte(nil), current.Models...),
+			generationSeq:  genSeq,
+			mcpFingerprint: mcpFP,
+			baseSnapshot:   snapshot,
+			installed:      cloneCachedRuntime(runtime),
+		}
+		c.sessionRuntimeMu.Unlock()
 		return nil
 	})
 	return runtime, err

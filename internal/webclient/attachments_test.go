@@ -29,7 +29,7 @@ func TestWorkspaceFileAttachment(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /ui/workspaces/{id}/files/attachment", fileAttachment(attachmentFixture{directory: directory}))
 	response := httptest.NewRecorder()
-	mux.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/ui/workspaces/workspace/files/attachment", strings.NewReader(`{"path":"notes.md"}`)))
+	mux.ServeHTTP(response, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/ui/workspaces/workspace/files/attachment", strings.NewReader(`{"path":"notes.md"}`)))
 	if response.Code != http.StatusOK {
 		t.Fatalf("unexpected status: %d", response.Code)
 	}
@@ -60,7 +60,7 @@ func TestWorkspaceFileAttachmentRejectsOutsideFiles(t *testing.T) {
 				t.Fatal(err)
 			}
 			response := httptest.NewRecorder()
-			mux.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/ui/workspaces/workspace/files/attachment", strings.NewReader(string(body))))
+			mux.ServeHTTP(response, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/ui/workspaces/workspace/files/attachment", strings.NewReader(string(body))))
 			if response.Code != http.StatusBadRequest {
 				t.Fatalf("expected rejection, got %d", response.Code)
 			}

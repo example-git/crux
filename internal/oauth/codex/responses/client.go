@@ -559,35 +559,35 @@ func (c *client) streamWithProfile(ctx context.Context, logical *requestFrame, p
 				attempt++
 			}
 
-			logicalRequestBytes, _ := json.Marshal(logical)
-			wireRequestBytes, _ := json.Marshal(wire)
-			toolSchemaBytes, _ := json.Marshal(logical.Tools)
-			slog.Debug("Codex request prepared",
-				"session", shortHash(conversationID),
-				"connection_reused", connectionReused,
-				"incremental", incremental,
-				"fallback_reason", fallbackReason,
-				"logical_items", len(logical.Input),
-				"wire_items", len(wire.Input),
-				"logical_request_bytes", len(logicalRequestBytes),
-				"wire_request_bytes", len(wireRequestBytes),
-				"budget_original_bytes", budgetStats.originalBytes,
-				"budget_final_bytes", budgetStats.finalBytes,
-				"budget_compressed_images", budgetStats.compressedImages,
-				"budget_omitted_images", budgetStats.omittedImages,
-				"instruction_bytes", len(logical.Instructions),
-				"tool_count", len(logical.Tools),
-				"tool_schema_bytes", len(toolSchemaBytes),
-				"logical_tool_output_bytes", toolOutputBytes(logical.Input),
-				"wire_tool_output_bytes", toolOutputBytes(wire.Input),
-				"prompt_cache_key", shortHash(logical.PromptCacheKey),
-				"previous_response", wire.PreviousResponseID != "",
-			)
-
 			wireData, marshalErr := json.Marshal(wire)
 			if marshalErr != nil {
 				yield(nil, fmt.Errorf("codex: encode WebSocket request: %w", marshalErr))
 				return
+			}
+			if slog.Default().Enabled(ctx, slog.LevelDebug) {
+				logicalRequestBytes, _ := json.Marshal(logical)
+				toolSchemaBytes, _ := json.Marshal(logical.Tools)
+				slog.Debug("Codex request prepared",
+					"session", shortHash(conversationID),
+					"connection_reused", connectionReused,
+					"incremental", incremental,
+					"fallback_reason", fallbackReason,
+					"logical_items", len(logical.Input),
+					"wire_items", len(wire.Input),
+					"logical_request_bytes", len(logicalRequestBytes),
+					"wire_request_bytes", len(wireData),
+					"budget_original_bytes", budgetStats.originalBytes,
+					"budget_final_bytes", budgetStats.finalBytes,
+					"budget_compressed_images", budgetStats.compressedImages,
+					"budget_omitted_images", budgetStats.omittedImages,
+					"instruction_bytes", len(logical.Instructions),
+					"tool_count", len(logical.Tools),
+					"tool_schema_bytes", len(toolSchemaBytes),
+					"logical_tool_output_bytes", toolOutputBytes(logical.Input),
+					"wire_tool_output_bytes", toolOutputBytes(wire.Input),
+					"prompt_cache_key", shortHash(logical.PromptCacheKey),
+					"previous_response", wire.PreviousResponseID != "",
+				)
 			}
 			if err := ctx.Err(); err != nil {
 				state.closeLocked()

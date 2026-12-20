@@ -40,7 +40,10 @@ func terminalPair(t *testing.T, command *exec.Cmd) *websocket.Conn {
 			t.Error("terminal handler did not finish")
 		}
 	})
-	client, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(host.URL, "http"), nil)
+	client, response, err := websocket.DefaultDialer.DialContext(t.Context(), "ws"+strings.TrimPrefix(host.URL, "http"), nil)
+	if response != nil {
+		response.Body.Close()
+	}
 	require.NoError(t, err)
 	t.Cleanup(func() { client.Close() })
 	return client
@@ -70,7 +73,7 @@ func readTerminal(t *testing.T, client *websocket.Conn, until func(string, *term
 }
 
 func TestTerminalRunsInteractiveInputAndReportsExit(t *testing.T) {
-	client := terminalPair(t, exec.Command("/bin/sh", "-c", `stty size; read line; echo "got:$line"; exit 3`))
+	client := terminalPair(t, exec.CommandContext(t.Context(), "/bin/sh", "-c", `stty size; read line; echo "got:$line"; exit 3`))
 	output, _ := readTerminal(t, client, func(value string, _ *terminalExit) bool { return strings.Contains(value, "24 80") })
 	require.Contains(t, output, "24 80")
 	require.NoError(t, client.WriteMessage(websocket.BinaryMessage, []byte("hello\r")))
@@ -81,7 +84,7 @@ func TestTerminalRunsInteractiveInputAndReportsExit(t *testing.T) {
 }
 
 func TestTerminalResizeReachesTheProcess(t *testing.T) {
-	client := terminalPair(t, exec.Command("/bin/sh", "-c", `read line; stty size`))
+	client := terminalPair(t, exec.CommandContext(t.Context(), "/bin/sh", "-c", `read line; stty size`))
 	require.NoError(t, client.WriteMessage(websocket.TextMessage, []byte(`{"type":"resize","cols":132,"rows":40}`)))
 	time.Sleep(100 * time.Millisecond)
 	require.NoError(t, client.WriteMessage(websocket.BinaryMessage, []byte("\r")))
@@ -92,8 +95,10 @@ func TestTerminalResizeReachesTheProcess(t *testing.T) {
 }
 
 func TestTerminalDisconnectStopsTheProcessGroup(t *testing.T) {
-	client := terminalPair(t, exec.Command("/bin/sh", "-c", `sleep 300 & echo "child:$!"; wait`))
-	output, _ := readTerminal(t, client, func(value string, _ *terminalExit) bool { return strings.Contains(value, "\n") && strings.Contains(value, "child:") })
+	client := terminalPair(t, exec.CommandContext(t.Context(), "/bin/sh", "-c", `sleep 300 & echo "child:$!"; wait`))
+	output, _ := readTerminal(t, client, func(value string, _ *terminalExit) bool {
+		return strings.Contains(value, "\n") && strings.Contains(value, "child:")
+	})
 	fields := strings.Fields(strings.SplitN(output, "child:", 2)[1])
 	require.NotEmpty(t, fields)
 	child, err := strconv.Atoi(fields[0])
@@ -103,7 +108,7 @@ func TestTerminalDisconnectStopsTheProcessGroup(t *testing.T) {
 }
 
 func TestTerminalRejectsInvalidControlFrames(t *testing.T) {
-	command := exec.Command("/bin/sh", "-c", `sleep 300`)
+	command := exec.CommandContext(t.Context(), "/bin/sh", "-c", `sleep 300`)
 	client := terminalPair(t, command)
 	require.NoError(t, client.WriteMessage(websocket.TextMessage, []byte(`{"type":"resize","cols":0,"rows":40}`)))
 	_, exit := readTerminal(t, client, func(string, *terminalExit) bool { return false })
@@ -131,7 +136,7 @@ func TestTerminalEnvironmentAdvertisesColorTerminal(t *testing.T) {
 
 func TestTerminalRefusesCrossOriginUpgrades(t *testing.T) {
 	handler := Handler(server.NewServer(nil, "tcp", "127.0.0.1:9090"), "127.0.0.1:9090", Startup{})
-	request := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:9090/ui/workspaces/any/terminal", nil)
+	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://127.0.0.1:9090/ui/workspaces/any/terminal", nil)
 	request.Header.Set("Origin", "https://attacker.invalid")
 	request.Header.Set("Upgrade", "websocket")
 	response := httptest.NewRecorder()

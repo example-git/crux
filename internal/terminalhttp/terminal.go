@@ -179,7 +179,7 @@ func Handler(native *backend.Backend) http.HandlerFunc {
 			}
 			command.Env = Environment(command.Env)
 		} else {
-			command = exec.Command(terminalShell(), "-l")
+			command = exec.CommandContext(r.Context(), terminalShell(), "-l")
 			command.Env = Environment(os.Environ())
 		}
 		command.Dir = ws.Path

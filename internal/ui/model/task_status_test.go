@@ -92,6 +92,16 @@ func TestTaskStatusErrorRetainsLastKnownCount(t *testing.T) {
 	require.Equal(t, 2, ui.runningTaskCount)
 }
 
+func TestTaskStatusPausesRefreshWhenIdle(t *testing.T) {
+	ui := newTestUI()
+	ui.agentBusyCache.set(false)
+
+	cmd := ui.applyTaskStatus(taskStatusMsg{})
+	require.Nil(t, cmd)
+	require.False(t, ui.taskRefreshLoopActive)
+	require.Zero(t, ui.runningTaskCount)
+}
+
 type assertTaskStatusError struct{}
 
 func (assertTaskStatusError) Error() string {

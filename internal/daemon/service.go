@@ -224,6 +224,7 @@ func managedServicePaths() (map[Manager]string, error) {
 		return nil, fmt.Errorf("resolve home directory: %w", err)
 	}
 	return map[Manager]string{
+		ManagerLaunchd: filepath.Join(home, "Library", "LaunchAgents", launchdServiceLabel+".plist"),
 		ManagerSystemd: filepath.Join(configHome, "systemd", "user", "crux-server.service"),
 		ManagerOpenRC:  filepath.Join(configHome, "rc", "init.d", "crux-server"),
 		ManagerRunit:   filepath.Join(home, "service", "crux-server", "run"),
@@ -233,6 +234,8 @@ func managedServicePaths() (map[Manager]string, error) {
 func serviceActive(ctx context.Context, metadata Metadata) (bool, string) {
 	var err error
 	switch metadata.Manager {
+	case ManagerLaunchd:
+		err = runManagerCommand(ctx, "launchctl", "print", launchdTarget())
 	case ManagerSystemd:
 		err = runManagerCommand(ctx, "systemctl", "--user", "is-active", "crux-server.service")
 	case ManagerOpenRC:
@@ -253,6 +256,17 @@ func serviceCommand(ctx context.Context, metadata Metadata, operation string) er
 		return err
 	}
 	switch metadata.Manager {
+	case ManagerLaunchd:
+		switch operation {
+		case "start":
+			return runManagerCommand(ctx, "launchctl", "bootstrap", launchdDomain(), metadata.Path)
+		case "stop":
+			return runManagerCommand(ctx, "launchctl", "bootout", launchdDomain(), metadata.Path)
+		case "restart":
+			return runManagerCommand(ctx, "launchctl", "kickstart", "-k", launchdTarget())
+		default:
+			return fmt.Errorf("unsupported launchd operation: %s", operation)
+		}
 	case ManagerSystemd:
 		return runManagerCommand(ctx, "systemctl", "--user", operation, "crux-server.service")
 	case ManagerOpenRC:
@@ -270,6 +284,14 @@ func serviceCommand(ctx context.Context, metadata Metadata, operation string) er
 
 func uninstallService(ctx context.Context, metadata Metadata) error {
 	switch metadata.Manager {
+	case ManagerLaunchd:
+		if err := runManagerCommand(ctx, "launchctl", "bootout", launchdDomain(), metadata.Path); err != nil {
+			return err
+		}
+		if err := os.Remove(metadata.Path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		return nil
 	case ManagerSystemd:
 		if err := runManagerCommand(ctx, "systemctl", "--user", "disable", "--now", "crux-server.service"); err != nil {
 			return err

@@ -135,7 +135,7 @@ func TestDeliverTaskNotificationQueuesStructuredParentMessage(t *testing.T) {
 	}
 
 	require.NoError(t, coordinator.DeliverTaskNotification(t.Context(), notification, func() { persisted = true }, func() { discarded = true }))
-	queued, ok := parentAgent.messageQueue.Get(parent.ID)
+	queued, ok := parentAgent.notificationQueue.Get(parent.ID)
 	require.True(t, ok)
 	require.Len(t, queued, 1)
 	require.Contains(t, queued[0].Prompt, "<task-notification>")

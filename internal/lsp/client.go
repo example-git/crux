@@ -355,15 +355,23 @@ func (c *Client) WaitForServerReady(ctx context.Context) error {
 	// Set initial state
 	c.SetServerState(StateStarting)
 
-	// Try to ping the server with a simple request
-	ticker := time.NewTicker(500 * time.Millisecond)
-	defer ticker.Stop()
-
 	if c.debug {
 		slog.Debug("Waiting for LSP server to be ready...")
 	}
 
 	c.openKeyConfigFiles(ctx)
+
+	if c.client.IsRunning() {
+		c.SetServerState(StateReady)
+		if c.debug {
+			slog.Debug("LSP server is ready")
+		}
+		return nil
+	}
+
+	// Try to ping the server with a simple request
+	ticker := time.NewTicker(500 * time.Millisecond)
+	defer ticker.Stop()
 
 	for {
 		select {
@@ -427,8 +435,10 @@ func (c *Client) OpenFile(ctx context.Context, filepath string) error {
 	}
 
 	// Notify the server about the opened document
-	if err = c.client.NotifyDidOpenTextDocument(ctx, uri, string(powernap.DetectLanguage(filepath)), 1, string(content)); err != nil {
-		return err
+	if c.client != nil {
+		if err = c.client.NotifyDidOpenTextDocument(ctx, uri, string(powernap.DetectLanguage(filepath)), 1, string(content)); err != nil {
+			return err
+		}
 	}
 
 	c.openFiles.Set(uri, &OpenFileInfo{
@@ -467,8 +477,25 @@ func (c *Client) NotifyChange(ctx context.Context, filepath string) error {
 			},
 		},
 	}
+	if c.client == nil {
+		return nil
+	}
 
 	return c.client.NotifyDidChangeTextDocument(ctx, uri, int(fileInfo.Version), changes)
+}
+
+// NewHeadlessClient creates an LSP Client without launching an external
+// language server process. Useful for deterministic unit tests.
+func NewHeadlessClient(name, cwd string, fileTypes []string) *Client {
+	c := &Client{
+		name:        name,
+		cwd:         cwd,
+		fileTypes:   slices.Clone(fileTypes),
+		diagnostics: csync.NewVersionedMap[protocol.DocumentURI, []protocol.Diagnostic](),
+		openFiles:   csync.NewMap[string, *OpenFileInfo](),
+	}
+	c.serverState.Store(StateStopped)
+	return c
 }
 
 // IsFileOpen checks if a file is currently open.

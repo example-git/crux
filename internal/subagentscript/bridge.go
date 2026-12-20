@@ -30,7 +30,7 @@ func NewBridge(service Caller, sessionID, parentSessionID string) (*Bridge, erro
 		return nil, err
 	}
 	token := hex.EncodeToString(secret)
-	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	listener, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp4", "127.0.0.1:0")
 	if err != nil {
 		return nil, err
 	}

@@ -436,6 +436,8 @@ func TestAntigravityStreamContextOccupancy(t *testing.T) {
 		{name: "above threshold", promptTokens: 180000, cachedTokens: 160000, contextTokens: 183000, compact: true},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
 			metadata := fmt.Sprintf(`{"promptTokenCount":%d,"cachedContentTokenCount":%d,"candidatesTokenCount":1000,"thoughtsTokenCount":2000,"totalTokenCount":%d}`,
 				testCase.promptTokens, testCase.cachedTokens, testCase.contextTokens)
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

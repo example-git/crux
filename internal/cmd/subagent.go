@@ -28,7 +28,7 @@ func newSubagentCommand() *cobra.Command {
 		}
 		return nil
 	}
-	for _, action := range []string{"types", "list", "start", "output", "wait", "stop", "continue", "call", "script"} {
+	for _, action := range []string{"types", "list", "start", "output", "wait", "wait-any", "stop", "continue", "steer", "cleanup-worktree", "call", "script"} {
 		child := &cobra.Command{Use: action, Args: cobra.NoArgs}
 		switch action {
 		case "types":
@@ -39,14 +39,23 @@ func newSubagentCommand() *cobra.Command {
 			child.Use, child.Short, child.Args = "start [prompt...]", "Start a background subagent", cobra.ArbitraryArgs
 			child.Flags().String("type", "", "Subagent preset; omitted uses the generic task agent")
 			child.Flags().String("prompt-file", "", "Read the prompt from a file, or - for stdin")
+			child.Flags().Bool("worktree", false, "Run the subagent in an isolated git worktree")
 		case "output", "wait", "stop":
 			child.Use, child.Short, child.Args = action+" <task-id>", action+" a session-owned subagent", cobra.ExactArgs(1)
 			if action == "wait" {
 				child.Flags().Duration("timeout", 0, "Optional wait limit, from 0 to 10m; omitted waits until terminal")
 			}
+		case "wait-any":
+			child.Use, child.Aliases, child.Short, child.Args = "wait-any <task-id>...", []string{"wait_any"}, "Wait until any listed subagent reaches a terminal state", cobra.MinimumNArgs(1)
+			child.Flags().Duration("timeout", 0, "Optional wait limit, from 0 to 10m; omitted waits until any task finishes")
 		case "continue":
 			child.Use, child.Short, child.Args = "continue <task-id> [prompt...]", "Continue a terminal subagent transcript", cobra.MinimumNArgs(1)
 			child.Flags().String("prompt-file", "", "Read the prompt from a file, or - for stdin")
+		case "steer":
+			child.Use, child.Short, child.Args = "steer <task-id> [prompt...]", "Steer a running subagent mid-turn (or continue if terminal)", cobra.MinimumNArgs(1)
+			child.Flags().String("prompt-file", "", "Read the prompt from a file, or - for stdin")
+		case "cleanup-worktree":
+			child.Use, child.Aliases, child.Short, child.Args = "cleanup-worktree <task-id>", []string{"cleanup_worktree"}, "Remove the git worktree and branch created for a terminal subagent", cobra.ExactArgs(1)
 		case "call":
 			child.Short = "Read one JSON API request from stdin"
 		case "script":
@@ -95,7 +104,14 @@ func readSubagentInput(cmd *cobra.Command, path string) ([]byte, error) {
 }
 
 func subagentRequest(cmd *cobra.Command, action string, args []string) (subagentscript.Request, error) {
-	request := subagentscript.Request{Action: action}
+	apiAction := action
+	switch action {
+	case "wait-any":
+		apiAction = "wait_any"
+	case "cleanup-worktree":
+		apiAction = "cleanup_worktree"
+	}
+	request := subagentscript.Request{Action: apiAction}
 	if action == "call" {
 		data, err := io.ReadAll(cmd.InOrStdin())
 		if err != nil {
@@ -106,10 +122,13 @@ func subagentRequest(cmd *cobra.Command, action string, args []string) (subagent
 		}
 		return request, request.Validate()
 	}
-	if action == "output" || action == "wait" || action == "stop" || action == "continue" {
+	if action == "wait-any" {
+		request.TaskIDs = append([]string(nil), args...)
+	}
+	if action == "output" || action == "wait" || action == "stop" || action == "continue" || action == "steer" || action == "cleanup-worktree" {
 		request.TaskID, args = args[0], args[1:]
 	}
-	if action == "start" || action == "continue" {
+	if action == "start" || action == "continue" || action == "steer" {
 		file, _ := cmd.Flags().GetString("prompt-file")
 		if cmd.Flags().Changed("prompt-file") {
 			if file == "" || len(args) != 0 {
@@ -126,8 +145,9 @@ func subagentRequest(cmd *cobra.Command, action string, args []string) (subagent
 	}
 	if action == "start" {
 		request.SubagentType, _ = cmd.Flags().GetString("type")
+		request.Worktree, _ = cmd.Flags().GetBool("worktree")
 	}
-	if action == "wait" && cmd.Flags().Changed("timeout") {
+	if (action == "wait" || action == "wait-any") && cmd.Flags().Changed("timeout") {
 		timeout, _ := cmd.Flags().GetDuration("timeout")
 		if timeout < 0 || timeout > 10*time.Minute || timeout%time.Millisecond != 0 {
 			return request, fmt.Errorf("--timeout must be whole milliseconds between 0 and 10m")

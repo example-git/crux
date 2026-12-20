@@ -46,7 +46,7 @@ type MemoryRemoveParams struct {
 }
 
 func NewMemoryListTool(memory *automemory.Service) fantasy.AgentTool {
-	return fantasy.NewAgentTool(
+	return fantasy.NewParallelAgentTool(
 		MemoryListToolName,
 		memoryListDescription,
 		func(ctx context.Context, params MemoryListParams, _ fantasy.ToolCall) (fantasy.ToolResponse, error) {

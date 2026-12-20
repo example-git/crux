@@ -485,6 +485,14 @@ func (w *ClientWorkspace) SessionRollback(ctx context.Context, sessionID, messag
 	return message.RollbackResult{Session: protoToSession(result.Session), Messages: protoToMessages(result.Messages)}, nil
 }
 
+func (w *ClientWorkspace) BranchSession(ctx context.Context, sessionID, upToMessageID string) (session.Session, error) {
+	forked, err := w.client.ForkSessionAt(ctx, w.workspaceID(), sessionID, upToMessageID, true)
+	if err != nil {
+		return session.Session{}, err
+	}
+	return protoToSession(*forked), nil
+}
+
 func (w *ClientWorkspace) AgentSuggestPrompt(ctx context.Context, sessionID string) (string, error) {
 	return w.client.AgentSuggestPrompt(ctx, w.workspaceID(), sessionID)
 }

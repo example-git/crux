@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"path/filepath"
@@ -20,6 +21,7 @@ import (
 	"github.com/example-git/crux/internal/stringext"
 	"github.com/example-git/crux/internal/ui/anim"
 	"github.com/example-git/crux/internal/ui/common"
+	fimage "github.com/example-git/crux/internal/ui/image"
 	"github.com/example-git/crux/internal/ui/list"
 	"github.com/example-git/crux/internal/ui/styles"
 )
@@ -686,8 +688,30 @@ func toolHeader(sty *styles.Styles, status ToolStatus, name string, width int, o
 	return prefix + paramsStr
 }
 
+// preSliceCollapsedLines returns at most maxLines lines from content when
+// collapsed, avoiding full-string normalization/ANSI-remapping on huge outputs.
+func preSliceCollapsedLines(content string, maxLines int) (string, bool) {
+	if maxLines <= 0 || len(content) <= 4096 {
+		return content, false
+	}
+	seen := 0
+	for i := 0; i < len(content); i++ {
+		if content[i] == '\n' {
+			seen++
+			if seen >= maxLines {
+				return content[:i], i+1 < len(content)
+			}
+		}
+	}
+	return content, false
+}
+
 // toolOutputPlainContent renders plain text with optional expansion support.
 func toolOutputPlainContent(sty *styles.Styles, content string, width int, expanded bool) string {
+	preClipped := false
+	if !expanded {
+		content, preClipped = preSliceCollapsedLines(content, responseContextHeight+2)
+	}
 	content = stringext.NormalizeSpace(content)
 	content = common.StripCursorControl(content)
 	content = common.RemapANSI16(content, sty.ANSI)
@@ -701,7 +725,7 @@ func toolOutputPlainContent(sty *styles.Styles, content string, width int, expan
 	}
 	innerWidth := summaryContentWidth(sty, width)
 	rows := make([]string, 0, limit)
-	clipped := limit < len(lines)
+	clipped := preClipped || limit < len(lines)
 	for _, line := range lines[:limit] {
 		if expanded {
 			line = ansi.Hardwrap(line, innerWidth, true)
@@ -787,6 +811,45 @@ func toolOutputImageContent(sty *styles.Styles, data, mediaType string) string {
 		sty.Tool.MediaType.Render(mediaType),
 		sty.Tool.ResourceSize.Render(sizeStr),
 	))
+}
+
+func inlineImagePreviewDimensions(bodyWidth int, expanded bool) (cols, rows int) {
+	cols = max(12, min(48, bodyWidth-4))
+	rows = 8
+	if expanded {
+		rows = 16
+	}
+	return cols, rows
+}
+
+func renderInlineImagePanel(sty *styles.Styles, preview string, bodyWidth int, expanded bool) string {
+	panel := lipgloss.NewStyle().
+		Background(sty.PanelBackground).
+		Padding(0, 1).
+		Width(max(1, bodyWidth)).
+		Render(preview)
+	footer := renderOutputFooter(sty, bodyWidth, summaryDisclosure("Image preview", expanded), sty.PanelBackground)
+	return panel + "\n" + footer
+}
+
+func toolOutputImagePreviewContent(sty *styles.Styles, id, data, mediaType string, width int, expanded bool) string {
+	header := toolOutputImageContent(sty, data, mediaType)
+	bodyWidth := toolBodyWidth(sty, width)
+	if id == "" || data == "" || bodyWidth < 16 {
+		return header
+	}
+	cols, rows := inlineImagePreviewDimensions(bodyWidth, expanded)
+	previewID := "tool:" + id
+	if !fimage.HasTransmitted(previewID, cols, rows) {
+		if raw, err := base64.StdEncoding.DecodeString(data); err == nil {
+			fimage.CachePreviewBytes(previewID, raw, cols, rows)
+		}
+	}
+	preview := fimage.RenderInlinePreview(previewID, cols, rows)
+	if preview == "" {
+		return header
+	}
+	return header + "\n" + sty.Tool.Body.Render(renderInlineImagePanel(sty, preview, bodyWidth, expanded))
 }
 
 // toolOutputSkillContent renders a skill loaded indicator.
@@ -1008,6 +1071,10 @@ func toolOutputDiffContent(sty *styles.Styles, file, oldContent, newContent stri
 		Wrap(expanded).
 		Width(bodyWidth)
 
+	if !expanded {
+		formatter = formatter.Height(responseContextHeight + 1)
+	}
+
 	// Use split view for wide terminals.
 	if width > maxTextWidth {
 		formatter = formatter.Split()
@@ -1056,6 +1123,10 @@ func toolOutputMultiEditDiffContent(sty *styles.Styles, file string, meta tools.
 		After(file, meta.NewContent).
 		Wrap(expanded).
 		Width(bodyWidth)
+
+	if !expanded {
+		formatter = formatter.Height(responseContextHeight + 1)
+	}
 
 	// Use split view for wide terminals.
 	if width > maxTextWidth {

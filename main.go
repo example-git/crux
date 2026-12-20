@@ -14,8 +14,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"net/http"
-	_ "net/http/pprof"
 	"os"
 
 	"github.com/example-git/crux/internal/cmd"
@@ -69,7 +67,7 @@ func main() {
 	if os.Getenv("CRUX_PROFILE") != "" {
 		go func() {
 			slog.Info("Serving pprof at localhost:6060")
-			if httpErr := http.ListenAndServe("localhost:6060", nil); httpErr != nil {
+			if httpErr := servePprof("localhost:6060"); httpErr != nil {
 				slog.Error("Failed to pprof listen", "error", httpErr)
 			}
 		}()

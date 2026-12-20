@@ -22,6 +22,163 @@ import (
 	managedtask "github.com/example-git/crux/internal/task"
 )
 
+// wrapPeerEvent converts a raw tea.Msg directly into its peer-channel message
+// type and typed proto.PeerResourceEvent[T] without an intermediate JSON
+// marshal/unmarshal round-trip.
+func wrapPeerEvent(ev any) (proto.PeerMessageType, any, error) {
+	switch e := ev.(type) {
+	case pubsub.Event[app.LSPEvent]:
+		return proto.PeerTypeEventLSP, proto.PeerResourceEvent[proto.LSPEvent]{
+			Type: string(e.Type),
+			Payload: proto.LSPEvent{
+				Type:            proto.LSPEventType(e.Payload.Type),
+				Name:            e.Payload.Name,
+				State:           e.Payload.State,
+				Error:           e.Payload.Error,
+				DiagnosticCount: e.Payload.DiagnosticCount,
+			},
+		}, nil
+	case pubsub.Event[mcp.Event]:
+		pt := mcpEventTypeToProto(e.Payload.Type)
+		if pt == "" {
+			slog.Debug("Dropping unsupported MCP event type for workspace channel", "type", e.Payload.Type)
+			return "", nil, errors.New("workspace event has no registered peer message type")
+		}
+		return proto.PeerTypeEventMCP, proto.PeerResourceEvent[proto.MCPEvent]{
+			Type: string(e.Type),
+			Payload: proto.MCPEvent{
+				Type:      pt,
+				Name:      e.Payload.Name,
+				State:     proto.MCPState(e.Payload.State),
+				Error:     e.Payload.Error,
+				ToolCount: e.Payload.Counts.Tools,
+			},
+		}, nil
+	case pubsub.Event[permission.PermissionRequest]:
+		return proto.PeerTypeEventPermissionRequest, proto.PeerResourceEvent[proto.PermissionRequest]{
+			Type: string(e.Type),
+			Payload: proto.PermissionRequest{
+				ID:          e.Payload.ID,
+				SessionID:   e.Payload.SessionID,
+				ToolCallID:  e.Payload.ToolCallID,
+				ToolName:    e.Payload.ToolName,
+				Description: e.Payload.Description,
+				Action:      e.Payload.Action,
+				Path:        e.Payload.Path,
+				Params:      e.Payload.Params,
+			},
+		}, nil
+	case pubsub.Event[permission.PermissionNotification]:
+		return proto.PeerTypeEventPermissionResult, proto.PeerResourceEvent[proto.PermissionNotification]{
+			Type: string(e.Type),
+			Payload: proto.PermissionNotification{
+				ToolCallID: e.Payload.ToolCallID,
+				Granted:    e.Payload.Granted,
+				Denied:     e.Payload.Denied,
+			},
+		}, nil
+	case pubsub.Event[question.Request]:
+		slog.Info("Wrapping question batch event for workspace channel", "id", e.Payload.ID, "questions", len(e.Payload.Questions))
+		return proto.PeerTypeEventQuestionRequest, proto.PeerResourceEvent[proto.QuestionRequest]{
+			Type: string(e.Type),
+			Payload: proto.QuestionRequest{
+				ID:                 e.Payload.ID,
+				SessionID:          e.Payload.SessionID,
+				ToolCallID:         e.Payload.ToolCallID,
+				Questions:          questionsToProto(e.Payload.Questions),
+				ConfirmTitle:       e.Payload.ConfirmTitle,
+				ConfirmDescription: e.Payload.ConfirmDescription,
+			},
+		}, nil
+	case pubsub.Event[question.Notification]:
+		return proto.PeerTypeEventQuestionResult, proto.PeerResourceEvent[proto.QuestionNotification]{
+			Type: string(e.Type),
+			Payload: proto.QuestionNotification{
+				BatchID: e.Payload.BatchID,
+			},
+		}, nil
+	case pubsub.Event[message.Message]:
+		return proto.PeerTypeEventMessage, proto.PeerResourceEvent[proto.Message]{
+			Type:    string(e.Type),
+			Payload: messageToProto(e.Payload),
+		}, nil
+	case pubsub.Event[session.Session]:
+		return proto.PeerTypeEventSession, proto.PeerResourceEvent[proto.Session]{
+			Type:    string(e.Type),
+			Payload: sessionToProto(e.Payload),
+		}, nil
+	case pubsub.Event[history.File]:
+		return proto.PeerTypeEventFile, proto.PeerResourceEvent[proto.File]{
+			Type:    string(e.Type),
+			Payload: fileToProto(e.Payload),
+		}, nil
+	case pubsub.Event[proto.AgentEvent]:
+		return proto.PeerTypeEventAgent, proto.PeerResourceEvent[proto.AgentEvent]{
+			Type:    string(e.Type),
+			Payload: e.Payload,
+		}, nil
+	case pubsub.Event[notify.Notification]:
+		payload := proto.AgentEvent{
+			SessionID:    e.Payload.SessionID,
+			SessionTitle: e.Payload.SessionTitle,
+			RunID:        e.Payload.RunID,
+			Type:         proto.AgentEventType(e.Payload.Type),
+			ProviderID:   e.Payload.ProviderID,
+		}
+		if e.Payload.Owner.ProviderID != "" {
+			owner := e.Payload.Owner
+			payload.Owner = &owner
+		}
+		if e.Payload.Message != "" {
+			payload.Error = errors.New(e.Payload.Message)
+		}
+		if e.Payload.Type == notify.TypeAgentError {
+			payload.Type = proto.AgentEventTypeError
+		}
+		return proto.PeerTypeEventAgent, proto.PeerResourceEvent[proto.AgentEvent]{
+			Type:    string(e.Type),
+			Payload: payload,
+		}, nil
+	case pubsub.Event[managedtask.Notification]:
+		return proto.PeerTypeEventTask, proto.PeerResourceEvent[proto.TaskNotification]{
+			Type:    string(e.Type),
+			Payload: proto.TaskNotification(e.Payload),
+		}, nil
+	case pubsub.Event[notify.RunComplete]:
+		rc := proto.RunComplete{
+			SessionID: e.Payload.SessionID,
+			RunID:     e.Payload.RunID,
+			MessageID: e.Payload.MessageID,
+			Text:      e.Payload.Text,
+			Error:     e.Payload.Error,
+			Cancelled: e.Payload.Cancelled,
+		}
+		messageType := proto.PeerTypeRunCompleted
+		if rc.Cancelled {
+			messageType = proto.PeerTypeRunCancelled
+		} else if rc.Error != "" {
+			messageType = proto.PeerTypeRunFailed
+		}
+		return messageType, proto.PeerResourceEvent[proto.RunComplete]{
+			Type:    string(e.Type),
+			Payload: rc,
+		}, nil
+	case pubsub.Event[proto.ConfigChanged]:
+		return proto.PeerTypeEventConfigChanged, proto.PeerResourceEvent[proto.ConfigChanged]{
+			Type:    string(e.Type),
+			Payload: e.Payload,
+		}, nil
+	case pubsub.Event[skills.Event]:
+		return proto.PeerTypeEventSkills, proto.PeerResourceEvent[proto.SkillsEvent]{
+			Type:    string(e.Type),
+			Payload: skillsEventToProto(e.Payload),
+		}, nil
+	default:
+		slog.Warn("Unrecognized event type for workspace channel wrapping", "type", fmt.Sprintf("%T", ev))
+		return "", nil, errors.New("workspace event has no registered peer message type")
+	}
+}
+
 // wrapEvent converts a raw tea.Msg (a pubsub.Event[T] from the app
 // event fan-in) into a workspace-channel payload with the correct
 // PayloadType discriminator and a proto-typed inner payload that has

@@ -412,3 +412,23 @@ func TestTurnInstructionsReachSystemPrompt(t *testing.T) {
 	require.Contains(t, userText, "original user prompt")
 	require.NotContains(t, userText, "retrieved code context")
 }
+
+func TestAutomaticCodebaseContextSkipsTrivialConfirmations(t *testing.T) {
+	enabled := true
+	var called atomic.Bool
+	coord := testAutomaticCodebaseCoordinator(&enabled, []string{tools.CodebaseSearchToolName}, func(context.Context, string) (string, error) {
+		called.Store(true)
+		return "retrieved", nil
+	})
+	for _, prompt := range []string{"yes", "YES!", "ok.", "continue", "Go ahead!", "thanks"} {
+		require.Nil(t, coord.startAutomaticCodebaseContext(t.Context(), prompt), prompt)
+	}
+	require.False(t, called.Load())
+
+	// Short technical prompts must still trigger retrieval.
+	req := coord.startAutomaticCodebaseContext(t.Context(), "auth")
+	require.NotNil(t, req)
+	defer req.cancel()
+	require.Equal(t, "retrieved", req.wait())
+	require.True(t, called.Load())
+}

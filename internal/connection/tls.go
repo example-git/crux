@@ -50,17 +50,13 @@ func ServerTLSConfigWithAuthorization(ctx context.Context) (*tls.Config, *Client
 		ClientCAs:  clientRoots,
 	}
 	tlsConfig.GetConfigForClient = func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
-		current, err := readClientAuthorization(hello.Context(), authorization.path)
-		if err != nil {
-			return nil, ErrClientAuthorization
-		}
-		roots, err := authorization.roots(current)
+		snap, err := authorization.loadCached(hello.Context())
 		if err != nil {
 			return nil, ErrClientAuthorization
 		}
 		candidate := tlsConfig.Clone()
 		candidate.GetConfigForClient = nil
-		candidate.ClientCAs = roots
+		candidate.ClientCAs = snap.roots
 		verifyConnection := candidate.VerifyConnection
 		// VerifyConnection also runs for resumed sessions, whose verified
 		// certificate chains otherwise come from the earlier handshake.

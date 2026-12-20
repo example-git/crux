@@ -824,7 +824,15 @@ func (dv *DiffView) getChromaLexer() chroma.Lexer {
 		dv.cachedLexer = l
 		return dv.cachedLexer
 	}
-	l := lexers.Analyse(dv.before.content)
+	sample := dv.before.content
+	if len(sample) > 8192 {
+		end := 8192
+		for end > 0 && (sample[end]&0xc0) == 0x80 {
+			end--
+		}
+		sample = sample[:end]
+	}
+	l := lexers.Analyse(sample)
 	if l == nil {
 		l = lexers.Fallback
 	}

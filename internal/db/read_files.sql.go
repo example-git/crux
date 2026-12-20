@@ -63,17 +63,18 @@ INSERT INTO read_files (
 ) VALUES (
     ?,
     ?,
-    strftime('%s', 'now')
+    ?
 ) ON CONFLICT(path, session_id) DO UPDATE SET
-    read_at = excluded.read_at
+    read_at = MAX(read_files.read_at, excluded.read_at)
 `
 
 type RecordFileReadParams struct {
 	SessionID string `json:"session_id"`
 	Path      string `json:"path"`
+	ReadAt    int64  `json:"read_at"`
 }
 
 func (q *Queries) RecordFileRead(ctx context.Context, arg RecordFileReadParams) error {
-	_, err := q.exec(ctx, q.recordFileReadStmt, recordFileRead, arg.SessionID, arg.Path)
+	_, err := q.exec(ctx, q.recordFileReadStmt, recordFileRead, arg.SessionID, arg.Path, arg.ReadAt)
 	return err
 }

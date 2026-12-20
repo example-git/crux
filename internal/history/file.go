@@ -3,6 +3,7 @@ package history
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"io/fs"
 	"strings"
@@ -277,24 +278,27 @@ func (s *service) Checkpoint(ctx context.Context, sessionID, messageID, path, co
 	if s.snapshots == nil {
 		return nil
 	}
-	messages, err := s.q.ListMessagesBySession(ctx, sessionID)
+	var turnID string
+	err := db.ReaderFor(s.db).QueryRowContext(ctx, `
+SELECT u.id
+FROM messages target
+JOIN messages u ON u.session_id = target.session_id
+WHERE target.session_id = ? AND target.id = ?
+  AND u.role = 'user'
+  AND (
+    u.created_at < target.created_at
+    OR (u.created_at = target.created_at AND u.rowid <= target.rowid)
+  )
+ORDER BY u.created_at DESC, u.rowid DESC
+LIMIT 1`, sessionID, messageID).Scan(&turnID)
+	if errors.Is(err, sql.ErrNoRows) || turnID == "" {
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		return fmt.Errorf("find user turn for message %q", messageID)
+	}
 	if err != nil {
 		return err
-	}
-	turnID := ""
-	for index := len(messages) - 1; index >= 0; index-- {
-		if messages[index].ID == messageID {
-			for turnIndex := index; turnIndex >= 0; turnIndex-- {
-				if messages[turnIndex].Role == "user" {
-					turnID = messages[turnIndex].ID
-					break
-				}
-			}
-			break
-		}
-	}
-	if turnID == "" {
-		return fmt.Errorf("find user turn for message %q", messageID)
 	}
 	return s.snapshots.capture(ctx, sessionID, turnID, path, content, exists, mode)
 }

@@ -61,14 +61,18 @@ func (b *Backend) CreateSession(ctx context.Context, workspaceID, title string) 
 // ForkSession creates a new top-level session containing an independent copy
 // of the source session's persisted messages and metadata.
 func (b *Backend) ForkSession(ctx context.Context, workspaceID, sessionID string) (session.Session, error) {
-	return b.forkSession(ctx, workspaceID, sessionID, false)
+	return b.forkSession(ctx, workspaceID, sessionID, "", false)
 }
 
 func (b *Backend) ForkSessionWithOrigin(ctx context.Context, workspaceID, sessionID string) (session.Session, error) {
-	return b.forkSession(ctx, workspaceID, sessionID, true)
+	return b.forkSession(ctx, workspaceID, sessionID, "", true)
 }
 
-func (b *Backend) forkSession(ctx context.Context, workspaceID, sessionID string, recordOrigin bool) (session.Session, error) {
+func (b *Backend) ForkSessionAt(ctx context.Context, workspaceID, sessionID, upToMessageID string, recordOrigin bool) (session.Session, error) {
+	return b.forkSession(ctx, workspaceID, sessionID, upToMessageID, recordOrigin)
+}
+
+func (b *Backend) forkSession(ctx context.Context, workspaceID, sessionID, upToMessageID string, recordOrigin bool) (session.Session, error) {
 	ws, err := b.GetWorkspace(workspaceID)
 	if err != nil {
 		return session.Session{}, err
@@ -86,6 +90,29 @@ func (b *Backend) forkSession(ctx context.Context, workspaceID, sessionID string
 	messages, err := ws.Messages.List(ctx, sessionID)
 	if err != nil {
 		return session.Session{}, err
+	}
+	if upToMessageID != "" {
+		found := false
+		for i, msg := range messages {
+			if msg.ID == upToMessageID {
+				messages = messages[:i+1]
+				found = true
+				break
+			}
+			for _, tc := range msg.ToolCalls() {
+				if tc.ID == upToMessageID {
+					messages = messages[:i+1]
+					found = true
+					break
+				}
+			}
+			if found {
+				break
+			}
+		}
+		if !found {
+			return session.Session{}, fmt.Errorf("message %q not found in session", upToMessageID)
+		}
 	}
 	return ws.Messages.CloneSession(ctx, message.CloneSessionParams{
 		Source: source, Messages: messages, RecordOrigin: recordOrigin,

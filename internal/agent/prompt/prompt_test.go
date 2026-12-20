@@ -433,3 +433,50 @@ func TestProviderInstructionsRemainSeparateFromProjectAndMemory(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "provider context\n", string(content))
 }
+
+func TestBuildInstructionsContextFilesOrderIsDeterministic(t *testing.T) {
+	workingDir := t.TempDir()
+	globalDir := t.TempDir()
+	files := map[string]string{
+		filepath.Join(workingDir, "AGENTS.md"):  "agents rules",
+		filepath.Join(workingDir, "CRUX.md"):    "crux rules",
+		filepath.Join(workingDir, "CLAUDE.md"):  "claude rules",
+		filepath.Join(globalDir, "GLOBAL_A.md"): "global a",
+		filepath.Join(globalDir, "GLOBAL_B.md"): "global b",
+	}
+	for path, body := range files {
+		require.NoError(t, os.WriteFile(path, []byte(body), 0o600))
+	}
+
+	tpl := `{{define "project-context"}}{{range .ContextFiles}}[{{.Path}}:{{.Content}}]{{end}}{{end}}` +
+		`{{define "user-context"}}{{range .GlobalContextFiles}}[{{.Path}}:{{.Content}}]{{end}}{{end}}` +
+		`base`
+	builder, err := NewPrompt("coder", tpl, WithWorkingDir(workingDir))
+	require.NoError(t, err)
+	store := config.NewTestStore(&config.Config{
+		Options: &config.Options{
+			ContextPaths: []string{
+				filepath.Join(workingDir, "AGENTS.md"),
+				filepath.Join(workingDir, "CRUX.md"),
+				filepath.Join(workingDir, "CLAUDE.md"),
+			},
+			GlobalContextPaths: []string{
+				filepath.Join(globalDir, "GLOBAL_A.md"),
+				filepath.Join(globalDir, "GLOBAL_B.md"),
+			},
+		},
+	})
+
+	first, err := builder.BuildInstructions(t.Context(), "anthropic", "claude-sonnet", store)
+	require.NoError(t, err)
+	baseline := first.String()
+	require.Contains(t, baseline, "agents rules")
+	require.Contains(t, baseline, "crux rules")
+	require.Contains(t, baseline, "claude rules")
+
+	for range 30 {
+		next, err := builder.BuildInstructions(t.Context(), "anthropic", "claude-sonnet", store)
+		require.NoError(t, err)
+		require.Equal(t, baseline, next.String())
+	}
+}

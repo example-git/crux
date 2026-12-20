@@ -14,9 +14,11 @@ type AccessFilter interface {
 	File(context.Context, string, string) error
 }
 
-type accessFilterKey struct{}
-type redirectCaptureKey struct{}
-type redirectWriterKey struct{}
+type (
+	accessFilterKey    struct{}
+	redirectCaptureKey struct{}
+	redirectWriterKey  struct{}
+)
 
 func WithRedirectCapture(ctx context.Context) context.Context {
 	return context.WithValue(ctx, redirectCaptureKey{}, true)

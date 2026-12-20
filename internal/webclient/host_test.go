@@ -127,7 +127,7 @@ func TestWebHostNativeSettingsAndAgent(t *testing.T) {
 			encoded, err = json.Marshal(body)
 			require.NoError(t, err)
 		}
-		r, err := http.NewRequest(method, hs.URL+path, bytes.NewReader(encoded))
+		r, err := http.NewRequestWithContext(t.Context(), method, hs.URL+path, bytes.NewReader(encoded))
 		require.NoError(t, err)
 		r.Header.Set("Origin", hs.URL)
 		r.Header.Set("Content-Type", "application/json")
@@ -155,7 +155,7 @@ func TestWebHostNativeSettingsAndAgent(t *testing.T) {
 	require.Equal(t, config.GlobalConfigData(), bootstrap.SettingsPath)
 
 	for _, mutation := range []func(*http.Request){func(r *http.Request) { r.Host = "attacker.invalid" }, func(r *http.Request) { r.Header.Set("Origin", "https://attacker.invalid") }, func(r *http.Request) { r.Header.Set("Sec-Fetch-Site", "cross-site") }} {
-		r, _ := http.NewRequest("GET", hs.URL+"/ui/bootstrap", nil)
+		r, _ := http.NewRequestWithContext(t.Context(), "GET", hs.URL+"/ui/bootstrap", nil)
 		mutation(r)
 		response, err := hs.Client().Do(r)
 		require.NoError(t, err)
@@ -179,7 +179,10 @@ func TestWebHostNativeSettingsAndAgent(t *testing.T) {
 	require.Empty(t, configured["options"].(map[string]any)["disabled_tools"])
 	channelURL := "ws" + strings.TrimPrefix(hs.URL, "http") + base + "/channel?client_id=" + clientID
 	dialer := websocket.Dialer{Subprotocols: []string{proto.WorkspaceChannelProtocol}}
-	channel, _, err := dialer.Dial(channelURL, http.Header{"Origin": {hs.URL}})
+	channel, channelResponse, err := dialer.DialContext(t.Context(), channelURL, http.Header{"Origin": {hs.URL}})
+	if channelResponse != nil {
+		channelResponse.Body.Close()
+	}
 	require.NoError(t, err)
 	defer channel.Close()
 	readEvent := func(kind string, accept func(json.RawMessage) bool) json.RawMessage {
@@ -327,7 +330,10 @@ func TestWebHostNativeSettingsAndAgent(t *testing.T) {
 	require.NoError(t, <-questionDone)
 
 	require.NoError(t, channel.Close())
-	reconnected, _, err := dialer.Dial(channelURL, http.Header{"Origin": {hs.URL}})
+	reconnected, reconnectedResponse, err := dialer.DialContext(t.Context(), channelURL, http.Header{"Origin": {hs.URL}})
+	if reconnectedResponse != nil {
+		reconnectedResponse.Body.Close()
+	}
 	require.NoError(t, err)
 	defer reconnected.Close()
 	var restored proto.Session

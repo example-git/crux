@@ -335,6 +335,10 @@ func (w *AppWorkspace) SessionRollback(ctx context.Context, sessionID, messageID
 	return w.app.RollbackSession(ctx, sessionID, messageID)
 }
 
+func (w *AppWorkspace) BranchSession(ctx context.Context, sessionID, upToMessageID string) (session.Session, error) {
+	return w.app.BranchSession(ctx, sessionID, upToMessageID)
+}
+
 func (w *AppWorkspace) AgentSuggestPrompt(ctx context.Context, sessionID string) (string, error) {
 	coordinator := w.app.CurrentAgentCoordinator()
 	if coordinator == nil {

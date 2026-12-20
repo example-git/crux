@@ -112,19 +112,41 @@ func ApplyCachePolicy(document map[string]any, policy RequestCachePolicy) error 
 			delete(block, "cache_control")
 		}
 	}
+	existingMarkers := 0
+	toolHasMarker := false
+	systemHasOneHour := false
 	for _, surface := range []string{"tools", "system"} {
 		for _, block := range cacheBlocks(document[surface]) {
 			if !policy.Enabled {
 				delete(block, "cache_control")
 				continue
 			}
-			if cache, ok := block["cache_control"].(map[string]any); ok && policy.TTL != "" {
-				cache["ttl"] = policy.TTL
+			if cache, ok := block["cache_control"].(map[string]any); ok {
+				if policy.TTL != "" {
+					cache["ttl"] = policy.TTL
+				}
+				existingMarkers++
+				if surface == "tools" {
+					toolHasMarker = true
+				}
+				if surface == "system" {
+					if ttl, _ := cache["ttl"].(string); ttl == "1h" {
+						systemHasOneHour = true
+					}
+				}
 			}
 		}
 	}
 	if !policy.Enabled {
 		return nil
+	}
+	toolBlocks := cacheBlocks(document["tools"])
+	if len(toolBlocks) > 0 && !toolHasMarker && existingMarkers+2 <= 4 && (!systemHasOneHour || policy.TTL == "1h") {
+		cache := map[string]any{"type": "ephemeral"}
+		if policy.TTL != "" {
+			cache["ttl"] = policy.TTL
+		}
+		toolBlocks[len(toolBlocks)-1]["cache_control"] = cache
 	}
 	index := len(messages) - 1
 	if policy.SkipCacheWrite {

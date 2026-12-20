@@ -95,6 +95,16 @@ func (d *Tasks) PanelInfoLines() []string {
 	} else if task.AgentType != "" {
 		lines = append(lines, fmt.Sprintf("%s · %d input / %d output tokens · %d tools", task.AgentType, task.Usage.PromptTokens, task.Usage.CompletionTokens, task.Usage.ToolUseCount))
 	}
+	if task.WorktreeBranch != "" || task.WorktreeDiffSummary != "" {
+		wt := task.WorktreeBranch
+		if wt == "" {
+			wt = task.WorktreePath
+		}
+		if task.WorktreeDiffSummary != "" {
+			wt += " · " + task.WorktreeDiffSummary
+		}
+		lines = append(lines, "worktree: "+wt)
+	}
 	return lines
 }
 

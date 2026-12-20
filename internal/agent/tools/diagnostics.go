@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"fmt"
 	"log/slog"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -25,7 +26,7 @@ const DiagnosticsToolName = "lsp_diagnostics"
 var diagnosticsDescription string
 
 func NewDiagnosticsTool(lspManager *lsp.Manager) fantasy.AgentTool {
-	return fantasy.NewAgentTool(
+	return fantasy.NewParallelAgentTool(
 		DiagnosticsToolName,
 		diagnosticsDescription,
 		func(ctx context.Context, params DiagnosticsParams, call fantasy.ToolCall) (fantasy.ToolResponse, error) {
@@ -80,10 +81,94 @@ func notifyLSPs(
 	wg.Wait()
 }
 
+const fastLSPDiagnosticSettle = 250 * time.Millisecond
+
 func queueLSPChange(manager *lsp.Manager, path string) {
 	if manager != nil {
 		manager.QueueChange(path)
 	}
+}
+
+// warmLSPAsync triggers lazy LSP server startup in the background without
+// blocking file reads or edits.
+func warmLSPAsync(manager *lsp.Manager, filePath string) {
+	if manager == nil || strings.TrimSpace(filePath) == "" {
+		return
+	}
+	if abs, err := filepath.Abs(filePath); err == nil {
+		filePath = abs
+	}
+	go manager.Start(context.Background(), filePath)
+}
+
+// notifyAndCollectFastFileErrors notifies already-ready LSP servers about an
+// edit, waits up to fastLSPDiagnosticSettle (250ms) for fresh diagnostics, and
+// returns a formatted <file_diagnostics> block ONLY when the edited file has
+// SeverityError diagnostics. If no matching LSP client is ready yet, it kicks
+// off background warming and returns "" in 0ms.
+func notifyAndCollectFastFileErrors(ctx context.Context, manager *lsp.Manager, filePath string) string {
+	queueLSPChange(manager, filePath)
+	if manager == nil || strings.TrimSpace(filePath) == "" {
+		return ""
+	}
+	absPath := filePath
+	if abs, err := filepath.Abs(filePath); err == nil {
+		absPath = abs
+	}
+	evalPath, _ := filepath.EvalSymlinks(absPath)
+
+	var readyClients []*lsp.Client
+	for client := range manager.Clients().Seq() {
+		if client.GetServerState() == lsp.StateReady && (client.HandlesFile(absPath) || (evalPath != "" && client.HandlesFile(evalPath))) {
+			readyClients = append(readyClients, client)
+		}
+	}
+	if len(readyClients) == 0 {
+		warmLSPAsync(manager, absPath)
+		return ""
+	}
+
+	var wg sync.WaitGroup
+	for _, client := range readyClients {
+		wg.Go(func() {
+			targetPath := absPath
+			if !client.HandlesFile(targetPath) && evalPath != "" && client.HandlesFile(evalPath) {
+				targetPath = evalPath
+			}
+			_ = client.OpenFileOnDemand(ctx, targetPath)
+			_ = client.NotifyChange(ctx, targetPath)
+			client.WaitForDiagnostics(ctx, fastLSPDiagnosticSettle)
+		})
+	}
+	wg.Wait()
+
+	var fileErrors diagnosticWindow
+	for name, client := range manager.Clients().Seq2() {
+		if client.GetServerState() != lsp.StateReady {
+			continue
+		}
+		client.RangeDiagnostics(func(location protocol.DocumentURI, diagnostic protocol.Diagnostic) {
+			if diagnostic.Severity != protocol.SeverityError {
+				return
+			}
+			path, err := location.Path()
+			if err != nil {
+				return
+			}
+			if path != absPath && (evalPath == "" || path != evalPath) {
+				if resolved, resolveErr := filepath.EvalSymlinks(path); resolveErr != nil || (resolved != absPath && (evalPath == "" || resolved != evalPath)) {
+					return
+				}
+			}
+			fileErrors.add(diagnosticEntry{path: path, source: name, diagnostic: diagnostic})
+		})
+	}
+	if fileErrors.errors == 0 {
+		return ""
+	}
+	var output strings.Builder
+	fileErrors.write(&output, "file_diagnostics")
+	return output.String()
 }
 
 type diagnosticEntry struct {

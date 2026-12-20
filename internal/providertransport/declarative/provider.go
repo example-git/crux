@@ -91,6 +91,7 @@ type Provider struct {
 	Values          providertransport.TemplateValues
 	HTTPClient      *http.Client
 	RuntimeControl  map[string]any
+	wsPool          *wsConnectionPool
 }
 
 func (p *Provider) Name() string { return p.ID }
@@ -112,11 +113,19 @@ func (p *Provider) LanguageModel(_ context.Context, modelID string) (fantasy.Lan
 			return nil, fmt.Errorf("provider %s operation %q SSE event mappings: %w", p.ID, p.Operation.ID, err)
 		}
 	case "websocket-json":
-		return nil, fmt.Errorf("provider %s operation %q requires websocket-json; this protocol has no native declarative WebSocket adapter", p.ID, p.Operation.ID)
+		if p.Operation.Streaming == nil || p.Operation.Streaming.EventSource != "websocket-json" {
+			return nil, fmt.Errorf("provider %s operation %q WebSocket transport requires a streaming policy using websocket-json", p.ID, p.Operation.ID)
+		}
+		if err := manifest.ValidateEventMappings(p.Operation.Streaming.Mappings); err != nil {
+			return nil, fmt.Errorf("provider %s operation %q WebSocket event mappings: %w", p.ID, p.Operation.ID, err)
+		}
 	default:
 		return nil, fmt.Errorf("provider %s operation %q uses unsupported transport %q", p.ID, p.Operation.ID, p.Operation.Key.Transport)
 	}
 	provider := *p
+	if provider.Operation.Key.Transport == "websocket-json" && provider.wsPool == nil {
+		provider.wsPool = newWSConnectionPool()
+	}
 	if len(provider.Metadata) > 0 && len(provider.MetadataSchemas) == 0 {
 		schemas, err := manifest.CompileMetadataContracts(provider.Metadata)
 		if err != nil {
@@ -294,6 +303,8 @@ func (m *languageModel) Generate(ctx context.Context, call fantasy.Call) (*fanta
 		return m.generateHTTPJSON(ctx, call)
 	case "sse":
 		return m.generateSSE(ctx, call)
+	case "websocket-json":
+		return m.generateStream(ctx, call, m.streamWebSocket)
 	default:
 		return nil, fmt.Errorf("provider %s operation %q uses unsupported transport %q", m.provider.ID, m.provider.Operation.ID, m.provider.Operation.Key.Transport)
 	}
@@ -353,7 +364,11 @@ func (m *languageModel) generateHTTPJSON(ctx context.Context, call fantasy.Call)
 }
 
 func (m *languageModel) generateSSE(ctx context.Context, call fantasy.Call) (*fantasy.Response, error) {
-	stream, err := m.streamSSE(ctx, call)
+	return m.generateStream(ctx, call, m.streamSSE)
+}
+
+func (m *languageModel) generateStream(ctx context.Context, call fantasy.Call, open func(context.Context, fantasy.Call) (fantasy.StreamResponse, error)) (*fantasy.Response, error) {
+	stream, err := open(ctx, call)
 	if err != nil {
 		return nil, err
 	}
@@ -378,6 +393,8 @@ func (m *languageModel) Stream(ctx context.Context, call fantasy.Call) (fantasy.
 		return m.streamHTTPJSON(ctx, call)
 	case "sse":
 		return m.streamSSE(ctx, call)
+	case "websocket-json":
+		return m.streamWebSocket(ctx, call)
 	default:
 		return nil, fmt.Errorf("provider %s operation %q uses unsupported transport %q", m.provider.ID, m.provider.Operation.ID, m.provider.Operation.Key.Transport)
 	}

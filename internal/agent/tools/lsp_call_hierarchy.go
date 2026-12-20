@@ -23,7 +23,7 @@ const CallHierarchyToolName = "lsp_call_hierarchy"
 var callHierarchyDescription string
 
 func NewCallHierarchyTool(lspManager *lsp.Manager) fantasy.AgentTool {
-	return fantasy.NewAgentTool(
+	return fantasy.NewParallelAgentTool(
 		CallHierarchyToolName,
 		callHierarchyDescription,
 		func(ctx context.Context, params CallHierarchyParams, call fantasy.ToolCall) (fantasy.ToolResponse, error) {

@@ -70,7 +70,7 @@ func TestPathTranslationSettingsValidateScopeAndPreserveRevisions(t *testing.T) 
 		require.Error(t, err)
 	}
 	var count int
-	require.NoError(t, conn.QueryRow(`SELECT count(*) FROM path_translation_names`).Scan(&count))
+	require.NoError(t, conn.QueryRowContext(t.Context(), `SELECT count(*) FROM path_translation_names`).Scan(&count))
 	require.Zero(t, count)
 	data, err := json.Marshal(recreated)
 	require.NoError(t, err)

@@ -52,6 +52,7 @@ type oneShotStream struct {
 	parentID       string
 	startedAt      time.Time
 	usage          nativeCompatUsage
+	codexStarted   bool
 	capture        bytes.Buffer
 }
 
@@ -125,6 +126,14 @@ func (s *oneShotStream) Write(data []byte) (int, error) {
 	}
 	var err error
 	switch s.request.Source {
+	case "codex":
+		if !s.codexStarted {
+			s.codexStarted = true
+			if startErr := s.output.write(map[string]any{"type": "item.started", "item": map[string]any{"id": s.itemID, "type": "agent_message", "text": ""}}); startErr != nil {
+				return 0, startErr
+			}
+		}
+		err = s.output.write(map[string]any{"type": "item.updated", "item": map[string]any{"id": s.itemID, "type": "agent_message", "text": s.capture.String()}})
 	case "claude":
 		if s.request.Metadata["include-partial-messages"] == "true" {
 			err = s.claudeStreamEvent(map[string]any{"type": "content_block_delta", "index": 0, "delta": map[string]any{"type": "text_delta", "text": chunk}})
@@ -150,7 +159,7 @@ func (s *oneShotStream) complete() error {
 		if err := s.output.write(map[string]any{"type": "item.completed", "item": map[string]any{"id": s.itemID, "type": "agent_message", "text": text}}); err != nil {
 			return err
 		}
-		return s.output.write(map[string]any{"type": "turn.completed", "usage": map[string]int{"input_tokens": 0, "cached_input_tokens": 0, "output_tokens": 0, "reasoning_output_tokens": 0}})
+		return s.output.write(map[string]any{"type": "turn.completed", "usage": map[string]int64{"input_tokens": s.usage.InputTokens, "cached_input_tokens": 0, "output_tokens": s.usage.OutputTokens, "reasoning_output_tokens": 0}})
 	case "claude":
 		if s.request.Metadata["include-partial-messages"] == "true" {
 			if err := s.claudeStreamEvent(map[string]any{"type": "content_block_stop", "index": 0}); err != nil {

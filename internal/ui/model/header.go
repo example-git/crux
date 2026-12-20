@@ -1,6 +1,7 @@
 package model
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 
@@ -28,10 +29,15 @@ type header struct {
 	logo        string
 	compactLogo string
 
-	com     *common.Common
-	width   int
-	compact bool
-	brand   *providerBrand
+	com              *common.Common
+	width            int
+	compact          bool
+	brand            *providerBrand
+	parentBreadcrumb string
+}
+
+func (h *header) setParentBreadcrumb(parentTitle string) {
+	h.parentBreadcrumb = strings.TrimSpace(parentTitle)
 }
 
 // newHeader creates a new header model.
@@ -111,6 +117,15 @@ func (h *header) drawHeader(
 
 	var b strings.Builder
 	b.WriteString(h.compactLogo)
+	if h.parentBreadcrumb != "" {
+		subTitle := cmp.Or(strings.TrimSpace(session.Title), "SUBAGENT")
+		crumb := fmt.Sprintf("%s %s %s ",
+			ansi.Truncate(strings.ToUpper(h.parentBreadcrumb), 18, "…"),
+			headerDiag,
+			ansi.Truncate(strings.ToUpper(subTitle), 18, "…"),
+		)
+		b.WriteString(t.Header.Percentage.Bold(true).Render(crumb))
+	}
 
 	availDetailWidth := width - leftPadding - rightPadding - lipgloss.Width(b.String()) - minHeaderDiags - diagToDetailsSpacing
 	details := renderHeaderDetails(

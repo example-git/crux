@@ -97,6 +97,7 @@ const (
 	PeerTypeEventQuestionRequest          PeerMessageType = "event.question.request"
 	PeerTypeEventQuestionResult           PeerMessageType = "event.question.result"
 	PeerTypeEventMessage                  PeerMessageType = "event.message"
+	PeerTypeEventMessageDelta             PeerMessageType = "event.message.delta"
 	PeerTypeEventSession                  PeerMessageType = "event.session"
 	PeerTypeEventFile                     PeerMessageType = "event.file"
 	PeerTypeEventAgent                    PeerMessageType = "event.agent"
@@ -229,10 +230,28 @@ func (s PeerWorkspaceSummary) Validate() error {
 	return nil
 }
 
+const PeerFeatureMessageDelta = "message_delta"
+
 type PeerHello struct {
 	ClientID             string                 `json:"client_id"`
 	LastReceivedSequence uint64                 `json:"last_received_sequence"`
 	Workspaces           []PeerWorkspaceSummary `json:"workspaces"`
+	Features             []string               `json:"features,omitempty"`
+}
+
+type MessageDeltaPart struct {
+	Index  int    `json:"index"`
+	Field  string `json:"field"`
+	Append string `json:"append"`
+}
+
+type MessageDelta struct {
+	ID        string             `json:"id"`
+	SessionID string             `json:"session_id"`
+	UpdatedAt int64              `json:"updated_at"`
+	Base      uint64             `json:"base"`
+	Revision  uint64             `json:"revision"`
+	Parts     []MessageDeltaPart `json:"parts"`
 }
 
 type PeerReady struct {
@@ -533,6 +552,7 @@ var peerMessageRegistry = map[PeerMessageType]PeerMessageSpec{
 	PeerTypeEventQuestionRequest:          peerEventSpec(PeerDeliveryCritical, func() any { return new(PeerResourceEvent[QuestionRequest]) }),
 	PeerTypeEventQuestionResult:           peerEventSpec(PeerDeliveryCritical, func() any { return new(PeerResourceEvent[QuestionNotification]) }),
 	PeerTypeEventMessage:                  peerEventSpec(PeerDeliveryWorkspace, func() any { return new(PeerResourceEvent[Message]) }),
+	PeerTypeEventMessageDelta:             peerEventSpec(PeerDeliveryWorkspace, func() any { return new(PeerResourceEvent[MessageDelta]) }),
 	PeerTypeEventSession:                  peerEventSpec(PeerDeliveryWorkspace, func() any { return new(PeerResourceEvent[Session]) }),
 	PeerTypeEventFile:                     peerEventSpec(PeerDeliveryWorkspace, func() any { return new(PeerResourceEvent[File]) }),
 	PeerTypeEventAgent:                    peerEventSpec(PeerDeliveryWorkspace, func() any { return new(PeerResourceEvent[AgentEvent]) }),
@@ -693,6 +713,11 @@ func validateHello(payload any) error {
 	value, ok := peerPayload[PeerHello](payload)
 	if !ok || !validPeerText(value.ClientID, 128, true) {
 		return errors.New("invalid peer hello")
+	}
+	for _, feature := range value.Features {
+		if !validPeerText(feature, 64, true) {
+			return errors.New("invalid peer hello feature")
+		}
 	}
 	return validateWorkspaceSummaries(value.Workspaces)
 }

@@ -89,7 +89,7 @@ func TestRemoteMessagePaginationHeaders(t *testing.T) {
 			owner := remoteOwner{connection: "fixture", clientID: "renderer"}
 			manager := &remoteWorkspaces{owners: map[remoteOwner]*remoteSlot{owner: {attachment: &remoteAttachment{client: native, workspace: selected}}}}
 			response := httptest.NewRecorder()
-			request := httptest.NewRequest(http.MethodGet, "/ui/connections/fixture/v1/workspaces/remote/sessions/session/messages?client_id=renderer&limit=120&before=anchor", nil)
+			request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/ui/connections/fixture/v1/workspaces/remote/sessions/session/messages?client_id=renderer&limit=120&before=anchor", nil)
 			request.SetPathValue("name", "fixture")
 			manager.ServeHTTP(response, request)
 			require.Equal(t, http.StatusOK, response.Code)
@@ -112,7 +112,7 @@ func TestRemoteSessionSelectionRetriesRetainNativeIntent(t *testing.T) {
 	attachment := &remoteAttachment{client: native, workspace: selected}
 	send := func(body string) int {
 		response := httptest.NewRecorder()
-		request := httptest.NewRequest(http.MethodPost, "/current-session", strings.NewReader(body))
+		request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/current-session", strings.NewReader(body))
 		attachment.selectSession(response, request)
 		return response.Code
 	}
@@ -155,7 +155,7 @@ func TestRemoteConfigViewUsesCollectedClientProvenance(t *testing.T) {
 	owner := remoteOwner{connection: "fixture", clientID: "renderer"}
 	manager := &remoteWorkspaces{owners: map[remoteOwner]*remoteSlot{owner: {attachment: &remoteAttachment{client: native, workspace: selected}}}}
 	response := httptest.NewRecorder()
-	request := httptest.NewRequest(http.MethodGet, "/ui/connections/fixture/v1/workspaces/remote/config-view?client_id=renderer", nil)
+	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/ui/connections/fixture/v1/workspaces/remote/config-view?client_id=renderer", nil)
 	request.SetPathValue("name", "fixture")
 	manager.ServeHTTP(response, request)
 	require.Equal(t, http.StatusOK, response.Code)
@@ -190,7 +190,7 @@ func TestRemoteSettingsRequireNativeClientOwner(t *testing.T) {
 	manager := &remoteWorkspaces{owners: map[remoteOwner]*remoteSlot{owner: {attachment: &remoteAttachment{client: native, workspace: selected}}}}
 	send := func(method, body string) *httptest.ResponseRecorder {
 		response := httptest.NewRecorder()
-		request := httptest.NewRequest(method, "/ui/connections/fixture/v1/workspaces/remote/codebase-index?client_id=renderer", strings.NewReader(body))
+		request := httptest.NewRequestWithContext(t.Context(), method, "/ui/connections/fixture/v1/workspaces/remote/codebase-index?client_id=renderer", strings.NewReader(body))
 		request.SetPathValue("name", "fixture")
 		manager.ServeHTTP(response, request)
 		return response
@@ -204,13 +204,13 @@ func TestRemoteSettingsRequireNativeClientOwner(t *testing.T) {
 	require.Equal(t, http.StatusOK, response.Code)
 	require.Contains(t, response.Body.String(), `"state":"ready"`)
 	response = httptest.NewRecorder()
-	request := httptest.NewRequest(http.MethodGet, "/ui/connections/fixture/v1/workspaces/remote/agent/default-small-model?client_id=renderer&provider_id=fixture", nil)
+	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/ui/connections/fixture/v1/workspaces/remote/agent/default-small-model?client_id=renderer&provider_id=fixture", nil)
 	request.SetPathValue("name", "fixture")
 	manager.ServeHTTP(response, request)
 	require.Equal(t, http.StatusBadGateway, response.Code)
 	require.Contains(t, response.Body.String(), "owning client catalog is unavailable")
 	response = httptest.NewRecorder()
-	request = httptest.NewRequest(http.MethodGet, "/ui/connections/fixture/v1/workspaces/remote/config-view?client_id=renderer", nil)
+	request = httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/ui/connections/fixture/v1/workspaces/remote/config-view?client_id=renderer", nil)
 	request.SetPathValue("name", "fixture")
 	manager.ServeHTTP(response, request)
 	require.Equal(t, http.StatusBadRequest, response.Code)

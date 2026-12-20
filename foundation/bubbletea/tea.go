@@ -64,6 +64,13 @@ type Model interface {
 	View() View
 }
 
+// ScreenBufferModel may be implemented by models that draw onto an Ultraviolet
+// ScreenBuffer directly so Program avoids string flattening and ANSI re-parsing.
+type ScreenBufferModel interface {
+	Model
+	ViewBuffer() View
+}
+
 // NewView is a helper function to create a new [View] with the given styled
 // string. A styled string represents text with styles and hyperlinks encoded
 // as ANSI escape codes.
@@ -94,6 +101,11 @@ type View struct {
 	//  v := tea.NewView("Hello, World!")
 	//  ```
 	Content string
+
+	// Screen is an optional pre-drawn Ultraviolet screen buffer. When non-nil,
+	// the cursed renderer consumes its cells directly instead of flattening
+	// Content and re-parsing ANSI sequences.
+	Screen *uv.ScreenBuffer
 
 	// OnMouse is an optional mouse message handler that can be used to
 	// intercept mouse messages that depends on view content from last render.
@@ -469,7 +481,8 @@ type Program struct {
 	//		fmt.Println("Error running program:", err)
 	//		os.Exit(1)
 	//	}
-	filter func(Model, Msg) Msg
+	filter         func(Model, Msg) Msg
+	inputCoalescer func(Msg, Msg) (Msg, bool)
 
 	// fps sets a custom maximum fps at which the renderer should run. If less
 	// than 1, the default value of 60 will be used. If over 120, the fps will
@@ -741,13 +754,46 @@ func (p *Program) handleCommands(cmds chan Cmd) chan struct{} {
 // eventLoop is the central message loop. It receives and handles the default
 // Bubble Tea messages, update the model and triggers redraws.
 func (p *Program) eventLoop(model Model, cmds chan Cmd) (Model, error) {
+	frameInterval := time.Second / time.Duration(max(1, p.fps))
+	var (
+		lastRender  time.Time
+		dirty       bool
+		renderTimer *time.Timer
+		renderTick  <-chan time.Time
+	)
+	stopRenderTimer := func() {
+		if renderTimer != nil {
+			renderTimer.Stop()
+		}
+		renderTick = nil
+	}
+	defer func() {
+		if renderTimer != nil {
+			renderTimer.Stop()
+		}
+	}()
+	flushDirty := func() {
+		if !dirty {
+			return
+		}
+		stopRenderTimer()
+		dirty = false
+		lastRender = time.Now()
+		p.render(model)
+	}
+
 	for {
 		select {
 		case <-p.ctx.Done():
+			flushDirty()
 			return model, nil
 
 		case err := <-p.errs:
+			flushDirty()
 			return model, err
+
+		case <-renderTick:
+			flushDirty()
 
 		case msg := <-p.msgs:
 			msg = p.translateInputEvent(msg)
@@ -763,12 +809,15 @@ func (p *Program) eventLoop(model Model, cmds chan Cmd) (Model, error) {
 			// Handle special internal messages.
 			switch msg := msg.(type) {
 			case QuitMsg:
+				flushDirty()
 				return model, nil
 
 			case InterruptMsg:
+				flushDirty()
 				return model, ErrInterrupted
 
 			case SuspendMsg:
+				flushDirty()
 				if suspendSupported {
 					p.suspend()
 				}
@@ -829,6 +878,7 @@ func (p *Program) eventLoop(model Model, cmds chan Cmd) (Model, error) {
 				p.execute(ansi.RequestCursorColor)
 
 			case execMsg:
+				flushDirty()
 				// NB: this blocks.
 				p.exec(msg.cmd, msg.fn)
 
@@ -877,7 +927,23 @@ func (p *Program) eventLoop(model Model, cmds chan Cmd) (Model, error) {
 			case cmds <- cmd: // process command (if any)
 			}
 
-			p.render(model) // render view
+			if elapsed := time.Since(lastRender); elapsed >= frameInterval {
+				stopRenderTimer()
+				dirty = false
+				lastRender = time.Now()
+				p.render(model) // render view
+			} else {
+				dirty = true
+				if renderTick == nil {
+					delay := frameInterval - elapsed
+					if renderTimer == nil {
+						renderTimer = time.NewTimer(delay)
+					} else {
+						renderTimer.Reset(delay)
+					}
+					renderTick = renderTimer.C
+				}
+			}
 		}
 	}
 }
@@ -885,6 +951,10 @@ func (p *Program) eventLoop(model Model, cmds chan Cmd) (Model, error) {
 // render renders the given view to the renderer.
 func (p *Program) render(model Model) {
 	if p.renderer != nil {
+		if sbm, ok := model.(ScreenBufferModel); ok {
+			p.renderer.render(sbm.ViewBuffer()) // send direct screen buffer to renderer
+			return
+		}
 		p.renderer.render(model.View()) // send view to renderer
 	}
 }

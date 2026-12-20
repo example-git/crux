@@ -12,7 +12,7 @@ func (b *Backend) LoadPathTranslation(ctx context.Context, workspaceID string, s
 	if err != nil {
 		return pathtranslate.Policy{}, err
 	}
-	return ws.App.LoadPathTranslation(ctx, scope, attachment)
+	return ws.LoadPathTranslation(ctx, scope, attachment)
 }
 
 func (b *Backend) SavePathTranslation(ctx context.Context, workspaceID string, policy pathtranslate.Policy, attachment *proto.WorkspaceAttachment) (pathtranslate.Policy, error) {
@@ -20,5 +20,5 @@ func (b *Backend) SavePathTranslation(ctx context.Context, workspaceID string, p
 	if err != nil {
 		return pathtranslate.Policy{}, err
 	}
-	return ws.App.SavePathTranslation(ctx, policy, attachment)
+	return ws.SavePathTranslation(ctx, policy, attachment)
 }

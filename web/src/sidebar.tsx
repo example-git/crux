@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createSignal, For, Show } from 'solid-js';
 import type { CruxState } from './state.ts';
 import type { Session } from './types.ts';
-import { Icon, Kbd, Menu, relativeTime } from './ui.tsx';
+import { Icon, Kbd, Menu, mod, relativeTime } from './ui.tsx';
 
 function group(session: Session) {
   const day = 86400;
@@ -46,7 +46,7 @@ export function SessionList(props: { client: CruxState; rename: (session: Sessio
   const open = (id: string) => { props.close(); void client.attempt(() => client.selectSession(id)); };
   return <div class="session-browser" aria-label="Sessions">
     <div class="session-tools">
-      <button class="primary" disabled={!state.connected} onClick={() => { props.close(); void client.attempt(() => client.selectSession('')); }}><Icon name="plus" size={14} />New session<Kbd>⌘N</Kbd></button>
+      <button class="primary" disabled={!state.connected} onClick={() => { props.close(); void client.attempt(() => client.selectSession('')); }}><Icon name="plus" size={14} />New session<Kbd>{mod('N')}</Kbd></button>
     </div>
     <div class="search"><Icon name="search" size={14} /><input aria-label="Search sessions" placeholder="Search sessions" value={query()} onInput={event => setQuery(event.currentTarget.value)} /></div>
     <div class="tabs small" role="tablist" aria-label="Session filter">

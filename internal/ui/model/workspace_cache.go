@@ -286,18 +286,26 @@ func (m *UI) staleWorkspaceRefreshCmds() []tea.Cmd {
 	if m.com == nil || m.com.Workspace == nil {
 		return nil
 	}
+	busyTTL := busyCacheTTL
+	queueTTL := promptQueueTTL
+	lspTTL := lspStatesTTL
+	if m.terminalBlurred && !m.isAgentBusy() {
+		busyTTL *= 10
+		queueTTL *= 10
+		lspTTL *= 10
+	}
 	var cmds []tea.Cmd
-	if !m.agentBusyCache.fresh(busyCacheTTL) || !m.yoloCache.fresh(busyCacheTTL) {
+	if !m.agentBusyCache.fresh(busyTTL) || !m.yoloCache.fresh(busyTTL) {
 		if cmd := m.dispatchBusyRefresh(); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
 	}
-	if m.hasSession() && time.Since(m.promptQueueCheckedAt) >= promptQueueTTL {
+	if m.hasSession() && time.Since(m.promptQueueCheckedAt) >= queueTTL {
 		if cmd := m.dispatchPromptQueueRefresh(); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
 	}
-	if time.Since(m.lspCheckedAt) >= lspStatesTTL {
+	if time.Since(m.lspCheckedAt) >= lspTTL {
 		if cmd := m.dispatchLSPRefresh(); cmd != nil {
 			cmds = append(cmds, cmd)
 		}

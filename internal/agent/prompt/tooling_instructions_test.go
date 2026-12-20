@@ -27,8 +27,8 @@ func TestToolingInstructionsDefaultsToCrux(t *testing.T) {
 	if instructions != expected {
 		t.Fatal("default tooling instructions did not use Crux sections")
 	}
-	if !strings.Contains(instructions, "Do not inspect Git as a routine start/end step") {
-		t.Fatal("default tooling instructions did not discourage routine Git inspection")
+	if !strings.Contains(instructions, "Do not run builds, test suites, or git commands unless the user asks you to.") {
+		t.Fatal("default tooling instructions did not include operating constraints")
 	}
 }
 
@@ -118,7 +118,7 @@ func TestToolingInstructionsOnlyFiltersCruxSections(t *testing.T) {
 	if err != nil {
 		t.Fatalf("select Crux tooling instructions: %v", err)
 	}
-	if strings.Contains(cruxInstructions, "You are a token engine:") {
+	if strings.Contains(cruxInstructions, "You are an expert software engineer and coding assistant working in Crux.") {
 		t.Fatal("disabled Crux identity section remained in tooling instructions")
 	}
 

@@ -115,7 +115,7 @@ func TestPathTranslationWithoutFilesystemDiscovery(t *testing.T) {
 	translator, err := New(names, policy.Settings, "/private")
 	require.NoError(t, err)
 	var count int
-	require.NoError(t, conn.QueryRow(`SELECT count(*) FROM path_translation_names`).Scan(&count))
+	require.NoError(t, conn.QueryRowContext(t.Context(), `SELECT count(*) FROM path_translation_names`).Scan(&count))
 	require.Zero(t, count)
 	for _, path := range []string{"/private/library/a/item.txt", "library/a/item.txt", "/private/library/spaces and 日本語.txt"} {
 		translated, err := translator.Path(ctx, path)
@@ -139,7 +139,7 @@ func TestPathTranslationWithoutFilesystemDiscovery(t *testing.T) {
 	require.NoError(t, translator.CheckMove("/unrelated/a", "/unrelated/b"))
 	_, err = translator.ResolvePath(ctx, AliasPrefix+strings.Repeat("0", 64))
 	require.ErrorContains(t, err, "unknown")
-	require.NoError(t, conn.QueryRow(`SELECT count(*) FROM path_translation_names`).Scan(&count))
+	require.NoError(t, conn.QueryRowContext(t.Context(), `SELECT count(*) FROM path_translation_names`).Scan(&count))
 	require.Equal(t, 4, count)
 }
 
@@ -210,6 +210,7 @@ func TestMillionStoredNamesUseIndexedLookup(t *testing.T) {
 	} {
 		rows, err := conn.QueryContext(ctx, "EXPLAIN QUERY PLAN "+query, "unused")
 		require.NoError(t, err)
+		defer rows.Close()
 		for rows.Next() {
 			var id, parent, unused int
 			var detail string
@@ -316,7 +317,7 @@ func TestSelectedSymlinkProtectsCanonicalResultsWithoutInventory(t *testing.T) {
 	translator, err := New(names, settings, root)
 	require.NoError(t, err)
 	var count int
-	require.NoError(t, conn.QueryRow(`SELECT count(*) FROM path_translation_names`).Scan(&count))
+	require.NoError(t, conn.QueryRowContext(t.Context(), `SELECT count(*) FROM path_translation_names`).Scan(&count))
 	require.Zero(t, count)
 	for _, path := range []string{filepath.Join(realRoot, "new file.png"), filepath.Join(selected, "new file.png")} {
 		require.True(t, translator.Protected(path))
@@ -361,7 +362,7 @@ func TestTextTranslatesSelectedRootWithSpacesWithoutInventory(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, ordinary, translated)
 	var mappings int
-	require.NoError(t, conn.QueryRow(`SELECT count(*) FROM path_translation_names`).Scan(&mappings))
+	require.NoError(t, conn.QueryRowContext(t.Context(), `SELECT count(*) FROM path_translation_names`).Scan(&mappings))
 	require.Equal(t, 3, mappings)
 }
 

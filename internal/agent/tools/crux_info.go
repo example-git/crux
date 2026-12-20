@@ -28,7 +28,7 @@ func NewCruxInfoTool(
 	activeSkills []*skills.Skill,
 	skillTracker *skills.Tracker,
 ) fantasy.AgentTool {
-	return fantasy.NewAgentTool(
+	return fantasy.NewParallelAgentTool(
 		CruxInfoToolName,
 		cruxInfoDescription,
 		func(ctx context.Context, _ CruxInfoParams, _ fantasy.ToolCall) (fantasy.ToolResponse, error) {

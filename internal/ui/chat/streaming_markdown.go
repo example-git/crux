@@ -719,13 +719,22 @@ func isFenceLine(line string) bool {
 // lastNonBlankLine returns the last non-blank line of s, or ""
 // when every line is blank.
 func lastNonBlankLine(s string) string {
-	last := ""
-	for line := range splitLines(s) {
+	end := len(s)
+	for end > 0 {
+		start := strings.LastIndexByte(s[:end], '\n')
+		var line string
+		if start < 0 {
+			line = s[:end]
+			end = 0
+		} else {
+			line = s[start+1 : end]
+			end = start
+		}
 		if strings.TrimSpace(line) != "" {
-			last = line
+			return line
 		}
 	}
-	return last
+	return ""
 }
 
 // firstNonBlankLine returns the first non-blank line of s, or ""

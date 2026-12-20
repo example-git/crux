@@ -770,3 +770,75 @@ func TestParseStdoutClaudeCodeFormat(t *testing.T) {
 		require.Equal(t, "hello", r.Context)
 	})
 }
+
+func TestValidateHooksNormalizesAllLifecycleEvents(t *testing.T) {
+	t.Parallel()
+
+	cfg := &config.Config{
+		Hooks: map[string][]config.HookConfig{
+			"PreToolUse":         {{Command: "true"}},
+			"post_tool_use":      {{Command: "true"}},
+			"PostToolUseFailure": {{Command: "true"}},
+			"user-prompt-submit": {{Command: "true"}},
+			"stop":               {{Command: "true"}},
+			"SubagentStop":       {{Command: "true"}},
+			"session_start":      {{Command: "true"}},
+			"PreCompact":         {{Command: "true"}},
+		},
+	}
+	require.NoError(t, cfg.ValidateHooks())
+	for _, want := range []string{
+		EventPreToolUse,
+		EventPostToolUse,
+		EventPostToolUseFailure,
+		EventUserPromptSubmit,
+		EventStop,
+		EventSubagentStop,
+		EventSessionStart,
+		EventPreCompact,
+	} {
+		require.Contains(t, cfg.Hooks, want)
+	}
+}
+
+func TestRunWithOptionsPassesPromptAndToolResponse(t *testing.T) {
+	t.Parallel()
+
+	t.Run("UserPromptSubmit receives CRUX_USER_PROMPT and stdin prompt", func(t *testing.T) {
+		t.Parallel()
+		r := NewRunner([]config.HookConfig{{
+			Command: `cat > /dev/null; printf '{"context":"prompt=%s"}' "$CRUX_USER_PROMPT"`,
+		}}, t.TempDir(), t.TempDir())
+		res, err := r.RunWithOptions(context.Background(), EventUserPromptSubmit, "sess-1", RunOptions{
+			Prompt: "deploy prod",
+		})
+		require.NoError(t, err)
+		require.Equal(t, "prompt=deploy prod", res.Context)
+
+		payload := string(BuildPayloadWithOptions(EventUserPromptSubmit, "sess-1", "/work", RunOptions{
+			Prompt: "deploy prod",
+		}))
+		require.Contains(t, payload, `"prompt":"deploy prod"`)
+	})
+
+	t.Run("PostToolUse receives CRUX_TOOL_RESPONSE and stdin tool_response", func(t *testing.T) {
+		t.Parallel()
+		r := NewRunner([]config.HookConfig{{
+			Command: `case "$CRUX_TOOL_RESPONSE" in *"edited ok"*) printf '{"context":"matched-tool-response"}' ;; esac`,
+		}}, t.TempDir(), t.TempDir())
+		res, err := r.RunWithOptions(context.Background(), EventPostToolUse, "sess-1", RunOptions{
+			ToolName:         "edit",
+			ToolInputJSON:    `{"file_path":"a.go"}`,
+			ToolResponseJSON: `{"content":"edited ok","is_error":false}`,
+		})
+		require.NoError(t, err)
+		require.Equal(t, "matched-tool-response", res.Context)
+
+		payload := string(BuildPayloadWithOptions(EventPostToolUse, "sess-1", "/work", RunOptions{
+			ToolName:         "edit",
+			ToolInputJSON:    `{"file_path":"a.go"}`,
+			ToolResponseJSON: `{"content":"edited ok","is_error":false}`,
+		}))
+		require.Contains(t, payload, `"tool_response":{"content":"edited ok","is_error":false}`)
+	})
+}

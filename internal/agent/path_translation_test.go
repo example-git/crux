@@ -523,7 +523,7 @@ func TestPathTranslationLargeDirectoryAdmission(t *testing.T) {
 	require.NotNil(t, response)
 	t.Logf("enabled policy and completed actual SessionAgent turn with %d files present in %s", count, time.Since(started))
 	var mappings int
-	require.NoError(t, conn.QueryRow(`SELECT count(*) FROM path_translation_names`).Scan(&mappings))
+	require.NoError(t, conn.QueryRowContext(t.Context(), `SELECT count(*) FROM path_translation_names`).Scan(&mappings))
 	require.Zero(t, mappings)
 	translator, err := resolve(t.Context())
 	require.NoError(t, err)
@@ -533,7 +533,7 @@ func TestPathTranslationLargeDirectoryAdmission(t *testing.T) {
 	require.NoError(t, err)
 	_, err = os.Stat(original)
 	require.NoError(t, err)
-	require.NoError(t, conn.QueryRow(`SELECT count(*) FROM path_translation_names`).Scan(&mappings))
+	require.NoError(t, conn.QueryRowContext(t.Context(), `SELECT count(*) FROM path_translation_names`).Scan(&mappings))
 	require.Equal(t, 3, mappings)
 }
 

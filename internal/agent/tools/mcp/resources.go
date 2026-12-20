@@ -54,9 +54,21 @@ func (runtime *Manager) ListResources(ctx context.Context, cfg *config.ConfigSto
 	}
 
 	resources, err := getResources(ctx, session)
+	if err != nil && ctx.Err() == nil {
+		runtime.lastHealthy.Del(name)
+		renewed, renewErr := runtime.getOrRenewClient(ctx, cfg, name)
+		if renewErr != nil {
+			return nil, renewErr
+		}
+		if renewed != session {
+			session = renewed
+			resources, err = getResources(ctx, session)
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
+	runtime.recordHealthy(name, session)
 
 	_, release, err := runtime.serverOperation(ctx, name)
 	if err != nil {
@@ -88,9 +100,21 @@ func (runtime *Manager) ReadResource(ctx context.Context, cfg *config.ConfigStor
 		return nil, err
 	}
 	result, err := session.ReadResource(ctx, &mcp.ReadResourceParams{URI: uri})
+	if err != nil && ctx.Err() == nil {
+		runtime.lastHealthy.Del(name)
+		renewed, renewErr := runtime.getOrRenewClient(ctx, cfg, name)
+		if renewErr != nil {
+			return nil, renewErr
+		}
+		if renewed != session {
+			session = renewed
+			result, err = session.ReadResource(ctx, &mcp.ReadResourceParams{URI: uri})
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
+	runtime.recordHealthy(name, session)
 	return result.Contents, nil
 }
 
