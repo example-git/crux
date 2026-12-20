@@ -5061,16 +5061,16 @@
                 "responses": {
                     "200": {
                         "description": "OK",
-                        "headers": {
-                            "Crux-Messages-More": {
-                                "type": "boolean",
-                                "description": "Present for paged requests; true when older messages exist"
-                            }
-                        },
                         "schema": {
                             "type": "array",
                             "items": {
                                 "$ref": "#/definitions/proto.Message"
+                            }
+                        },
+                        "headers": {
+                            "Crux-Messages-More": {
+                                "type": "boolean",
+                                "description": "Present for paged requests; true when older messages exist"
                             }
                         }
                     },
@@ -7195,6 +7195,12 @@
                 "id": {
                     "type": "string"
                 },
+                "instruction_update": {
+                    "$ref": "#/definitions/session.Instructions"
+                },
+                "instructions": {
+                    "$ref": "#/definitions/session.Instructions"
+                },
                 "is_busy": {
                     "type": "boolean"
                 },
@@ -7206,6 +7212,15 @@
                 },
                 "model": {
                     "type": "string"
+                },
+                "model_revision": {
+                    "type": "integer"
+                },
+                "model_selection": {
+                    "$ref": "#/definitions/proto.SessionModelsRequest"
+                },
+                "models": {
+                    "type": "object"
                 },
                 "parent_session_id": {
                     "type": "string"
@@ -8657,29 +8672,9 @@
                 }
             }
         },
-        "session.Instructions": {
-            "type": "object",
-            "properties": {
-                "mode": {
-                    "type": "string"
-                },
-                "revision": {
-                    "type": "integer"
-                },
-                "text": {
-                    "type": "string"
-                }
-            }
-        },
         "proto.Session": {
             "type": "object",
             "properties": {
-                "instruction_update": {
-                    "$ref": "#/definitions/session.Instructions"
-                },
-                "instructions": {
-                    "$ref": "#/definitions/session.Instructions"
-                },
                 "analysis_effort": {
                     "type": "string"
                 },
@@ -8709,6 +8704,12 @@
                 },
                 "id": {
                     "type": "string"
+                },
+                "instruction_update": {
+                    "$ref": "#/definitions/session.Instructions"
+                },
+                "instructions": {
+                    "$ref": "#/definitions/session.Instructions"
                 },
                 "is_busy": {
                     "type": "boolean"
@@ -9765,6 +9766,20 @@
                     "items": {
                         "type": "string"
                     }
+                }
+            }
+        },
+        "session.Instructions": {
+            "type": "object",
+            "properties": {
+                "mode": {
+                    "type": "string"
+                },
+                "revision": {
+                    "type": "integer"
+                },
+                "text": {
+                    "type": "string"
                 }
             }
         },

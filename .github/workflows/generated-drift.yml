@@ -38,15 +38,18 @@ jobs:
 
       - name: Regenerate configuration and provider-plugin schemas
         run: |
-          go run main.go schema > schema.json
-          go run main.go schema provider-plugin > provider-plugin.schema.json
-          go run main.go schema provider-preset-plugin > provider-preset-plugin.schema.json
-          go run main.go schema image-provider-plugin > image-provider-plugin.schema.json
-          go run main.go schema provider-branding > provider-branding.schema.json
-          go run main.go schema remote-runtime > remote-workspace-runtime.schema.json
+          go run . schema > schema.json
+          go run . schema provider-plugin > provider-plugin.schema.json
+          go run . schema provider-preset-plugin > provider-preset-plugin.schema.json
+          go run . schema image-provider-plugin > image-provider-plugin.schema.json
+          cp provider-plugin.schema.json internal/providerplugin/manifest/embedded/provider-plugin.schema.json
+          cp provider-preset-plugin.schema.json internal/providerplugin/manifest/embedded/provider-preset-plugin.schema.json
+          cp image-provider-plugin.schema.json internal/providerplugin/manifest/embedded/image-provider-plugin.schema.json
+          go run . schema provider-branding > provider-branding.schema.json
+          go run . schema remote-runtime > remote-workspace-runtime.schema.json
 
       - name: Regenerate swagger spec
-        run: go run github.com/swaggo/swag/cmd/swag@v1.16.6 init --generalInfo main.go --dir . --output internal/swagger --packageName swagger --parseDependency --parseInternal --parseDepth 5
+        run: go run github.com/swaggo/swag/cmd/swag@v1.16.6 init --generalInfo main.go --dir . --output internal/swagger --packageName swagger --outputTypes json,yaml --parseDependency --parseInternal --parseDepth 5
 
       - name: Fail on generated file drift
         run: git diff --exit-code

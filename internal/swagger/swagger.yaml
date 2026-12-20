@@ -1322,6 +1322,10 @@ definitions:
         $ref: '#/definitions/proto.Goal'
       id:
         type: string
+      instruction_update:
+        $ref: '#/definitions/session.Instructions'
+      instructions:
+        $ref: '#/definitions/session.Instructions'
       is_busy:
         type: boolean
       message_count:
@@ -1330,6 +1334,12 @@ definitions:
         type: string
       model:
         type: string
+      model_revision:
+        type: integer
+      model_selection:
+        $ref: '#/definitions/proto.SessionModelsRequest'
+      models:
+        type: object
       parent_session_id:
         type: string
       plan:
@@ -2291,21 +2301,8 @@ definitions:
       command:
         type: string
     type: object
-  session.Instructions:
-    properties:
-      mode:
-        type: string
-      revision:
-        type: integer
-      text:
-        type: string
-    type: object
   proto.Session:
     properties:
-      instruction_update:
-        $ref: '#/definitions/session.Instructions'
-      instructions:
-        $ref: '#/definitions/session.Instructions'
       analysis_effort:
         type: string
       archived:
@@ -2326,6 +2323,10 @@ definitions:
         $ref: '#/definitions/proto.Goal'
       id:
         type: string
+      instruction_update:
+        $ref: '#/definitions/session.Instructions'
+      instructions:
+        $ref: '#/definitions/session.Instructions'
       is_busy:
         type: boolean
       message_count:
@@ -3041,6 +3042,15 @@ definitions:
         items:
           type: string
         type: array
+    type: object
+  session.Instructions:
+    properties:
+      mode:
+        type: string
+      revision:
+        type: integer
+      text:
+        type: string
     type: object
   time.Duration:
     enum:
@@ -6514,8 +6524,7 @@ paths:
           description: OK
           headers:
             Crux-Messages-More:
-              description: Present for paged requests; true when older messages
-                exist
+              description: Present for paged requests; true when older messages exist
               type: boolean
           schema:
             items:

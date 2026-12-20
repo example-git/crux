@@ -76,7 +76,7 @@ func TestOneShotStreamCodexEmitsDeltasAndUsage(t *testing.T) {
 func TestCodexNativeBridgeCloseUsesGracefulIdleShutdownAndPreservesBusyServer(t *testing.T) {
 	t.Run("idle server shuts down gracefully without SIGKILL", func(t *testing.T) {
 		var shutdownRequested atomic.Bool
-		cmd := exec.Command("sleep", "30")
+		cmd := exec.CommandContext(t.Context(), "sleep", "30")
 		require.NoError(t, cmd.Start())
 		done := make(chan error, 1)
 		go func() { done <- cmd.Wait() }()
@@ -116,7 +116,7 @@ func TestCodexNativeBridgeCloseUsesGracefulIdleShutdownAndPreservesBusyServer(t 
 
 	t.Run("busy shared server is not killed on Close", func(t *testing.T) {
 		var shutdownRequested atomic.Bool
-		cmd := exec.Command("sleep", "30")
+		cmd := exec.CommandContext(t.Context(), "sleep", "30")
 		require.NoError(t, cmd.Start())
 		done := make(chan error, 1)
 		go func() { done <- cmd.Wait() }()
