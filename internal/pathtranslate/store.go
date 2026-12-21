@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 )
 
 const AliasPrefix = "pt_"
@@ -29,6 +30,9 @@ type Names struct {
 	store        *Store
 	secret       []byte
 	databasePath string
+	mu           sync.RWMutex
+	byIdentity   map[string]Name
+	byAlias      map[string]string
 }
 
 type Name struct {
@@ -124,7 +128,13 @@ func (s *Store) Names(ctx context.Context) (*Names, error) {
 	if err := s.db.QueryRowContext(ctx, `SELECT file FROM pragma_database_list WHERE name = 'main'`).Scan(&databasePath); err != nil {
 		return nil, fmt.Errorf("locate path translation identity store: %w", err)
 	}
-	return &Names{store: s, secret: secret, databasePath: databasePath}, nil
+	return &Names{
+		store:        s,
+		secret:       secret,
+		databasePath: databasePath,
+		byIdentity:   make(map[string]Name),
+		byAlias:      make(map[string]string),
+	}, nil
 }
 
 func (n *Names) identity(path string) string {
@@ -135,7 +145,19 @@ func (n *Names) identity(path string) string {
 }
 
 func (n *Names) Register(ctx context.Context, path string) (Name, error) {
+	if err := ctx.Err(); err != nil {
+		return Name{}, err
+	}
 	id := n.identity(path)
+	n.mu.RLock()
+	cached, ok := n.byIdentity[id]
+	n.mu.RUnlock()
+	if ok {
+		if cached.Path != path {
+			return Name{}, errors.New("path translation identity collision")
+		}
+		return cached, nil
+	}
 	name := Name{Identity: id, Alias: AliasPrefix + id, Path: path}
 	var storedPath string
 	err := n.store.db.QueryRowContext(ctx, `SELECT alias, path FROM path_translation_names WHERE identity = ?`, id).Scan(&name.Alias, &storedPath)
@@ -153,11 +175,23 @@ func (n *Names) Register(ctx context.Context, path string) (Name, error) {
 	if storedPath != path {
 		return Name{}, errors.New("path translation identity collision")
 	}
+	n.mu.Lock()
+	n.byIdentity[name.Identity] = name
+	n.byAlias[name.Alias] = name.Path
+	n.mu.Unlock()
 	return name, nil
 }
 
 func (n *Names) Resolve(ctx context.Context, alias string) (string, error) {
-	var path string
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	n.mu.RLock()
+	path, ok := n.byAlias[alias]
+	n.mu.RUnlock()
+	if ok {
+		return path, nil
+	}
 	err := n.store.db.QueryRowContext(ctx, `SELECT path FROM path_translation_names WHERE alias = ?`, alias).Scan(&path)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", errors.New("unknown path translation alias")
@@ -165,6 +199,9 @@ func (n *Names) Resolve(ctx context.Context, alias string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("resolve translated path: %w", err)
 	}
+	n.mu.Lock()
+	n.byAlias[alias] = path
+	n.mu.Unlock()
 	return path, nil
 }
 

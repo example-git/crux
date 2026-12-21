@@ -39,7 +39,11 @@ func TestPathTranslationRejectsInvalidSettingsBeforeBackend(t *testing.T) {
 func TestPathTranslationHTTPPersistsIsolatedSessionPolicy(t *testing.T) {
 	h := newRealCreateHarness(t)
 	defer h.backend.Shutdown()
-	workspace := h.postWorkspace(t, proto.Workspace{Path: t.TempDir(), DataDir: t.TempDir(), ClientID: uuid.NewString()})
+	clientID := uuid.NewString()
+	workspace := h.postWorkspace(t, proto.Workspace{Path: t.TempDir(), DataDir: t.TempDir(), ClientID: clientID})
+	defer func() {
+		require.NoError(t, h.backend.DeleteWorkspace(workspace.ID, clientID))
+	}()
 	one, err := h.backend.CreateSession(t.Context(), workspace.ID, "protected")
 	require.NoError(t, err)
 	two, err := h.backend.CreateSession(t.Context(), workspace.ID, "plain")

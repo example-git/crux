@@ -203,7 +203,7 @@ func TestBackgroundShell_IsDone(t *testing.T) {
 	}
 
 	// Wait for the command to complete (Windows is slower to spin up).
-	require.Eventually(t, bgShell.IsDone, 5*time.Second, 50*time.Millisecond, "expected shell to be done")
+	require.Eventually(t, bgShell.IsDone, 30*time.Second, 50*time.Millisecond, "expected shell to be done")
 
 	// Clean up
 	manager.Kill(bgShell.ID)

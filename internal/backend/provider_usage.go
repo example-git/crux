@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	tea "github.com/example-git/crux/foundation/bubbletea"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/proto"
 	"github.com/example-git/crux/internal/pubsub"
@@ -43,8 +44,9 @@ func (ws *Workspace) startProviderUsage() {
 	}
 	if ws.providerUsageWake == nil {
 		ws.providerUsageWake = make(chan struct{}, 1)
+		events := ws.Events(ws.ctx)
 		ws.providerUsageWG.Add(1)
-		go ws.publishProviderUsage()
+		go ws.publishProviderUsage(events)
 	}
 	select {
 	case ws.providerUsageWake <- struct{}{}:
@@ -52,17 +54,21 @@ func (ws *Workspace) startProviderUsage() {
 	}
 }
 
-func (ws *Workspace) publishProviderUsage() {
+func (ws *Workspace) publishProviderUsage(events <-chan pubsub.Event[tea.Msg]) {
 	defer ws.providerUsageWG.Done()
-	events := ws.Events(ws.ctx)
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
+	var lastPolled config.RuntimeSnapshot
+	var hasPolled bool
 	for {
+		var forcePoll bool
 		select {
 		case <-ws.ctx.Done():
 			return
 		case <-ws.providerUsageWake:
+			forcePoll = true
 		case <-ticker.C:
+			forcePoll = true
 		case event, ok := <-events:
 			if !ok {
 				return
@@ -71,11 +77,30 @@ func (ws *Workspace) publishProviderUsage() {
 				continue
 			}
 		}
+	drain:
+		for {
+			select {
+			case <-ws.ctx.Done():
+				return
+			case <-ws.providerUsageWake:
+				forcePoll = true
+			case _, ok := <-events:
+				if !ok {
+					return
+				}
+			default:
+				break drain
+			}
+		}
 		if ws.Cfg == nil {
 			continue
 		}
 		snapshot := ws.Cfg.RuntimeSnapshot()
+		if !forcePoll && hasPolled && lastPolled.SamePublication(snapshot) {
+			continue
+		}
 		cfg := snapshot.Config()
+		completed := true
 		for _, surface := range config.ProviderSurfaces(cfg) {
 			if !surface.Available || !surface.UsageAvailable || surface.Owner == nil {
 				continue
@@ -92,12 +117,17 @@ func (ws *Workspace) publishProviderUsage() {
 				return
 			}
 			if !snapshot.SamePublication(ws.Cfg.RuntimeSnapshot()) {
+				completed = false
 				break
 			}
 			if err == nil {
 				result = usage
 			}
 			ws.SendEvent(pubsub.Event[proto.AgentEvent]{Type: pubsub.UpdatedEvent, Payload: proto.AgentEvent{Type: proto.AgentEventTypeUsage, ProviderID: surface.ID, Owner: surface.Owner, Usage: result}})
+		}
+		if completed {
+			lastPolled = snapshot
+			hasPolled = true
 		}
 	}
 }

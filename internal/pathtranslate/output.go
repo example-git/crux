@@ -46,6 +46,18 @@ func (t *Translator) OutputReferences(text string, paths []string) ([]PathRefere
 		roots = append(roots, directory)
 	}
 	sort.Strings(roots)
+	dirEntries := make(map[string]map[string]bool, len(roots))
+	for _, directory := range roots {
+		entries, err := os.ReadDir(directory)
+		if err != nil {
+			continue
+		}
+		names := make(map[string]bool, len(entries))
+		for _, entry := range entries {
+			names[strings.ToLower(entry.Name())] = true
+		}
+		dirEntries[directory] = names
+	}
 	cache := make(map[string]string)
 	resolve := func(value string) (string, error) {
 		if cached, exists := cache[value]; exists {
@@ -58,6 +70,14 @@ func (t *Translator) OutputReferences(text string, paths []string) ([]PathRefere
 		for _, directory := range roots {
 			candidate := value
 			if !filepath.IsAbs(candidate) {
+				trimmed := strings.TrimLeft(value, pathSeparators())
+				first := trimmed
+				if idx := strings.IndexAny(first, pathSeparators()); idx >= 0 {
+					first = first[:idx]
+				}
+				if entries := dirEntries[directory]; entries != nil && first != "" && first != "." && first != ".." && !strings.Contains(first, "~") && !entries[strings.ToLower(first)] {
+					continue
+				}
 				candidate = filepath.Join(directory, candidate)
 			}
 			if !t.Protected(candidate) {

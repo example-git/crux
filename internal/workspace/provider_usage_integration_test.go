@@ -92,13 +92,13 @@ func TestProviderUsageThroughTLS(t *testing.T) {
 			var barrier atomic.Pointer[quotaBarrier]
 			var reject atomic.Bool
 			var expected atomic.Value
-			expected.Store("Bearer synthetic-quota-access")
+			expected.Store([]string{"Bearer synthetic-quota-access"})
 			if mode == "copilot" {
-				expected.Store("Bearer synthetic-quota-refresh")
+				expected.Store([]string{"Bearer synthetic-quota-refresh"})
 			}
 			provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				calls.Add(1)
-				assert.Equal(t, expected.Load(), r.Header.Get("Authorization"))
+				assert.Contains(t, expected.Load().([]string), r.Header.Get("Authorization"))
 				assert.Contains(t, []string{"/quota", "/copilot_internal/user"}, r.URL.Path)
 				if wait := barrier.Swap(nil); wait != nil {
 					close(wait.started)
@@ -274,6 +274,28 @@ func TestProviderUsageThroughTLS(t *testing.T) {
 				}
 			}
 
+			eventsCtx, cancelEvents := context.WithCancel(t.Context())
+			defer cancelEvents()
+			events, err := c.SubscribeEvents(eventsCtx, created.ID, *discovery.Authority)
+			require.NoError(t, err)
+			waitForUsageRevision := func(revision uint64) {
+				t.Helper()
+				timeout := time.After(5 * time.Second)
+				for {
+					select {
+					case <-timeout:
+						t.Fatalf("background usage poll for revision %d did not complete", revision)
+					case value, ok := <-events:
+						require.True(t, ok, "usage event stream closed")
+						event, ok := value.(pubsub.Event[proto.AgentEvent])
+						if ok && event.Payload.Type == proto.AgentEventTypeUsage && event.Payload.ProviderID == id && event.Payload.Usage != nil && event.Payload.Usage.Revision == revision {
+							return
+						}
+					}
+				}
+			}
+			waitForUsageRevision(discovery.Authority.Revision)
+
 			startBlocked := func(fetch oauthusage.Request) (*quotaBarrier, <-chan error) {
 				t.Helper()
 				wait := &quotaBarrier{started: make(chan struct{}), release: make(chan struct{}), canceled: make(chan struct{})}
@@ -291,7 +313,12 @@ func TestProviderUsageThroughTLS(t *testing.T) {
 			// Publish a new exact credential while the old request is admitted.
 			entry.AccessToken, entry.RefreshToken = "synthetic-next-access", "synthetic-next-refresh"
 			require.NoError(t, accounts.Save(t.Context(), namespace, entry))
+			expected.Store([]string{"Bearer synthetic-quota-access", "Bearer synthetic-next-access"})
 			require.NoError(t, w.SetProviderAPIKey(config.ScopeGlobal, id, config.ProviderOAuthCredential{Owner: owner, Token: entry.Token()}))
+			updated, err := c.GetWorkspace(t.Context(), created.ID)
+			require.NoError(t, err)
+			waitForUsageRevision(updated.Authority.Revision)
+			expected.Store([]string{"Bearer synthetic-next-access"})
 			close(wait.release)
 			select {
 			case err := <-done:
@@ -303,7 +330,6 @@ func TestProviderUsageThroughTLS(t *testing.T) {
 			_, err = fetch(t.Context())
 			require.ErrorIs(t, err, config.ErrProviderUsageAuthority)
 			require.Equal(t, before, calls.Load(), "stale prepared command must not dispatch")
-			expected.Store("Bearer synthetic-next-access")
 			u, err = w.PrepareProviderUsage(owner)(t.Context())
 			require.NoError(t, err)
 			require.Equal(t, 75, u.Windows[0].Percent)
@@ -325,6 +351,9 @@ func TestProviderUsageThroughTLS(t *testing.T) {
 			}
 			// Explicit removal preserves absence even with another global account.
 			require.NoError(t, w.RemoveProviderCredentials(config.ScopeGlobal, owner))
+			updated, err = c.GetWorkspace(t.Context(), created.ID)
+			require.NoError(t, err)
+			waitForUsageRevision(updated.Authority.Revision)
 			before = calls.Load()
 			u, err = w.PrepareProviderUsage(owner)(t.Context())
 			require.ErrorContains(t, err, "status code 502")
@@ -332,6 +361,9 @@ func TestProviderUsageThroughTLS(t *testing.T) {
 			require.Equal(t, before, calls.Load())
 			// Restore credentials and tear down while the server is inside quota.
 			require.NoError(t, w.SetProviderAPIKey(config.ScopeGlobal, id, config.ProviderOAuthCredential{Owner: owner, Token: entry.Token()}))
+			updated, err = c.GetWorkspace(t.Context(), created.ID)
+			require.NoError(t, err)
+			waitForUsageRevision(updated.Authority.Revision)
 			wait, done = startBlocked(w.PrepareProviderUsage(owner))
 			w.Shutdown()
 			select {
