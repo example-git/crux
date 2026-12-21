@@ -110,7 +110,7 @@ func (t *Translator) selectedSpellings(ctx context.Context, text string, roots *
 			return "", errors.New("selected filename is ambiguous; use its full path")
 		}
 		path := matched.path
-		if end < len(text) && text[end] == filepath.Separator {
+		if end < len(text) && (text[end] == filepath.Separator || text[end] == '/') {
 			limit := strings.IndexAny(text[end:], "\n\r\x00")
 			if limit < 0 {
 				limit = len(text) - end
@@ -123,7 +123,7 @@ func (t *Translator) selectedSpellings(ctx context.Context, text string, roots *
 						continue
 					}
 				}
-				candidate := path + suffix[:candidateEnd]
+				candidate := filepath.Join(path, filepath.FromSlash(suffix[:candidateEnd]))
 				if _, err := os.Lstat(t.absolute(candidate)); err == nil {
 					path = candidate
 					end += candidateEnd
@@ -173,9 +173,15 @@ func (t *Translator) withToolPaths(ctx context.Context, input string) (*Translat
 	}
 	for _, path := range paths {
 		copy.roots.add(path, path)
+		if filepath.Separator == '\\' {
+			copy.roots.add(filepath.ToSlash(path), path)
+		}
 		copy.basenames.addBasename(path)
 		if relative, err := filepath.Rel(t.cwd, path); err == nil && relative != "." {
 			copy.roots.add(relative, relative)
+			if filepath.Separator == '\\' {
+				copy.roots.add(filepath.ToSlash(relative), relative)
+			}
 		}
 	}
 	return &copy, nil

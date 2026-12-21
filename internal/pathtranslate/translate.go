@@ -75,9 +75,15 @@ func New(names *Names, settings Settings, cwd string) (*Translator, error) {
 				translator.labelSpellings.add(target.Label, identity)
 			}
 			translator.roots.add(target.Path, target.Path)
+			if filepath.Separator == '\\' {
+				translator.roots.add(filepath.ToSlash(target.Path), target.Path)
+			}
 			translator.basenames.addBasename(target.Path)
 			if relative, err := filepath.Rel(translator.cwd, target.Path); err == nil && relative != "." {
 				translator.roots.add(relative, relative)
+				if filepath.Separator == '\\' {
+					translator.roots.add(filepath.ToSlash(relative), relative)
+				}
 			}
 		}
 	}
@@ -153,19 +159,25 @@ func (t *Translator) Path(ctx context.Context, path string) (string, error) {
 	if !t.settings.Enabled || path == "" {
 		return path, nil
 	}
-	for _, component := range strings.Split(path, string(filepath.Separator)) {
+	cleanInput := filepath.FromSlash(path)
+	for _, component := range strings.Split(cleanInput, string(filepath.Separator)) {
 		if IsAlias(component) {
-			resolved, err := t.ResolvePath(ctx, path)
+			resolved, err := t.ResolvePath(ctx, cleanInput)
 			if err != nil {
 				return "", err
 			}
-			path = resolved
+			cleanInput = resolved
 			break
 		}
 	}
-	absolute := t.absolute(path)
-	components := strings.Split(absolute, string(filepath.Separator))
-	current := string(filepath.Separator)
+	absolute := t.absolute(cleanInput)
+	volume := filepath.VolumeName(absolute)
+	rest := strings.TrimPrefix(absolute[len(volume):], string(filepath.Separator))
+	var components []string
+	if rest != "" {
+		components = strings.Split(rest, string(filepath.Separator))
+	}
+	current := volume + string(filepath.Separator)
 	changed := false
 	for index, component := range components {
 		if component == "" {
@@ -188,8 +200,8 @@ func (t *Translator) Path(ctx context.Context, path string) (string, error) {
 	if !changed {
 		return path, nil
 	}
-	translated := strings.Join(components, string(filepath.Separator))
-	if !filepath.IsAbs(path) && !t.Protected(t.cwd) {
+	translated := volume + string(filepath.Separator) + strings.Join(components, string(filepath.Separator))
+	if !filepath.IsAbs(cleanInput) && !t.Protected(t.cwd) {
 		if relative, err := filepath.Rel(t.cwd, translated); err == nil {
 			translated = relative
 		}
@@ -201,13 +213,20 @@ func (t *Translator) ResolvePath(ctx context.Context, path string) (string, erro
 	if t.names == nil {
 		return path, nil
 	}
-	components := strings.Split(path, string(filepath.Separator))
+	normalized := filepath.FromSlash(path)
+	volume := filepath.VolumeName(normalized)
+	rest := normalized[len(volume):]
 	resolved := ""
-	if filepath.IsAbs(path) {
-		resolved = string(filepath.Separator)
+	if filepath.IsAbs(normalized) {
+		resolved = volume + string(filepath.Separator)
+		rest = strings.TrimPrefix(rest, string(filepath.Separator))
 	}
+	components := strings.Split(rest, string(filepath.Separator))
 	changed := false
 	for _, component := range components {
+		if component == "" {
+			continue
+		}
 		if identity, ok := t.labels[component]; ok {
 			resolved = t.labelPaths[identity]
 			changed = true
@@ -253,7 +272,7 @@ func (t *Translator) Text(ctx context.Context, text string) (string, error) {
 		return "", err
 	}
 	return transformPathTokens(text, func(token string) (string, error) {
-		if !strings.ContainsRune(token, filepath.Separator) {
+		if !strings.ContainsRune(token, filepath.Separator) && !strings.ContainsRune(token, '/') {
 			return token, nil
 		}
 		return t.Path(ctx, token)

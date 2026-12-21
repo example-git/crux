@@ -90,7 +90,8 @@ func TestNativeOneShotTurnInstructionsOmitEmptySections(t *testing.T) {
 }
 
 func TestCodexAttachmentsMaterializeRelativeImageFiles(t *testing.T) {
-	workingDir := t.TempDir()
+	workingDir, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
 	image := filepath.Join(workingDir, "pixel.png")
 	content := []byte("\x89PNG\r\n\x1a\nfixture")
 	require.NoError(t, os.WriteFile(image, content, 0o600))

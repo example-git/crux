@@ -134,13 +134,27 @@ func TestWorkspaceChannelRejectsMalformedBinaryAndOversizedFrames(t *testing.T) 
 		_ = channel.Close()
 	})
 
+	readUntilClose := func(t *testing.T, channel *websocket.Conn) error {
+		t.Helper()
+		require.NoError(t, channel.SetReadDeadline(time.Now().Add(5*time.Second)))
+		for {
+			msgType, payload, err := channel.ReadMessage()
+			if err != nil {
+				return err
+			}
+			require.Equal(t, websocket.TextMessage, msgType)
+			var frame proto.WorkspaceChannelFrame
+			require.NoError(t, json.Unmarshal(payload, &frame))
+			require.Equal(t, proto.WorkspaceChannelEventFrame, frame.Type, "expected only unsolicited event frames before close, got %s", string(payload))
+		}
+	}
+
 	t.Run("binary", func(t *testing.T) {
 		channel := dialRemoteRuntimeChannel(t, hs.URL, clients["retained"], workspace.ID, clientID, workspace.Authority)
 		require.NoError(t, channel.SetWriteDeadline(time.Now().Add(5*time.Second)))
 		err := channel.WriteMessage(websocket.BinaryMessage, []byte(`{"type":"runtime.refresh_complete"}`))
 		if err == nil {
-			require.NoError(t, channel.SetReadDeadline(time.Now().Add(5*time.Second)))
-			_, _, err = channel.ReadMessage()
+			err = readUntilClose(t, channel)
 		}
 		require.Error(t, err)
 		_ = channel.Close()
@@ -151,8 +165,7 @@ func TestWorkspaceChannelRejectsMalformedBinaryAndOversizedFrames(t *testing.T) 
 		require.NoError(t, channel.SetWriteDeadline(time.Now().Add(15*time.Second)))
 		err := channel.WriteMessage(websocket.TextMessage, bytes.Repeat([]byte{'x'}, proto.MaxWorkspaceChannelFrameBytes+1))
 		if err == nil {
-			require.NoError(t, channel.SetReadDeadline(time.Now().Add(5*time.Second)))
-			_, _, err = channel.ReadMessage()
+			err = readUntilClose(t, channel)
 		}
 		require.Error(t, err)
 		_ = channel.Close()

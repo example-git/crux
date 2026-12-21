@@ -21,7 +21,7 @@ func TestPreviewFlagScopedSessionReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Close()
+	defer func() { _ = db.ReleaseConnection(conn) }()
 	q := db.New(conn)
 	_, err = q.CreateSession(ctx, db.CreateSessionParams{ID: "saved-session", Title: "Real persisted fixture"})
 	if err != nil {

@@ -169,7 +169,7 @@ func runStats(cmd *cobra.Command, _ []string) error {
 		if err != nil {
 			return fmt.Errorf("failed to connect to database: %w", err)
 		}
-		defer conn.Close()
+		defer func() { _ = db.ReleaseConnection(conn) }()
 
 		stats, err := gatherStats(ctx, conn)
 		if err != nil {

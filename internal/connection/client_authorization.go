@@ -52,6 +52,9 @@ func (a *ClientAuthorization) loadCached(ctx context.Context) (*cachedAuthorizat
 	if a == nil || a.path == "" {
 		return nil, ErrClientAuthorization
 	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -181,6 +184,9 @@ func readClientAuthorization(ctx context.Context, path string) (*store, error) {
 }
 
 func readClientAuthorizationWithInfo(ctx context.Context, path string) (*store, os.FileInfo, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}

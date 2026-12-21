@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -26,6 +27,21 @@ import (
 	"github.com/example-git/crux/internal/pathtranslate"
 	"github.com/stretchr/testify/require"
 )
+
+func testTranslatedPath(parts ...string) string {
+	root := string(filepath.Separator)
+	if filepath.Separator == '\\' {
+		root = `C:\`
+	}
+	return filepath.Join(append([]string{root}, parts...)...)
+}
+
+func jsonEscapedString(t *testing.T, value string) string {
+	t.Helper()
+	encoded, err := json.Marshal(value)
+	require.NoError(t, err)
+	return strings.Trim(string(encoded), "\"")
+}
 
 type translationSequenceModel struct {
 	finishStreamModel
@@ -124,7 +140,10 @@ func TestPathTranslationSessionListsAndReadsActualFile(t *testing.T) {
 				if msg.Role == message.Assistant {
 					for _, call := range msg.ToolCalls() {
 						if call.Name == "view" {
-							readOriginal = strings.Contains(call.Input, filePath)
+							var params map[string]any
+							if json.Unmarshal([]byte(call.Input), &params) == nil {
+								readOriginal = params["file_path"] == filePath
+							}
 						}
 					}
 				}
@@ -146,10 +165,12 @@ func TestPathTranslationRemoteCompactionUsesProtectedPrompt(t *testing.T) {
 	store := pathtranslate.NewStore(conn)
 	current, err := env.sessions.Create(t.Context(), "compaction")
 	require.NoError(t, err)
+	compactionDir := testTranslatedPath("private", "compaction-library")
+	privateRoot := testTranslatedPath("private")
 	policy, err := store.Save(t.Context(), pathtranslate.Policy{
 		Scope: pathtranslate.Scope{Kind: "session", SessionID: current.ID},
 		Settings: pathtranslate.Settings{Enabled: true, Targets: []pathtranslate.Target{
-			{Path: "/private/compaction-library", Recursive: true},
+			{Path: compactionDir, Recursive: true},
 		}},
 	})
 	require.NoError(t, err)
@@ -162,11 +183,11 @@ func TestPathTranslationRemoteCompactionUsesProtectedPrompt(t *testing.T) {
 		if err != nil {
 			return nil, err
 		}
-		return pathtranslate.New(names, policy.Settings, "/private")
+		return pathtranslate.New(names, policy.Settings, privateRoot)
 	}
 	agent.largeModel.Set(configured)
 	_, err = env.messages.Create(t.Context(), current.ID, message.CreateMessageParams{
-		Role: message.User, Parts: []message.ContentPart{message.TextContent{Text: "Read /private/compaction-library/confidential.txt"}},
+		Role: message.User, Parts: []message.ContentPart{message.TextContent{Text: "Read " + filepath.Join(compactionDir, "confidential.txt")}},
 	})
 	require.NoError(t, err)
 	require.NoError(t, agent.Summarize(t.Context(), current.ID, nil, nil))
@@ -224,14 +245,18 @@ func TestPathTranslationChildInheritsParentWithoutAffectingIndependentSession(t 
 	require.NoError(t, err)
 	fork, err := env.sessions.CreateFork(t.Context(), parent.ID, "fork")
 	require.NoError(t, err)
+	libraryDir := testTranslatedPath("private", "library")
+	childFile := filepath.Join(libraryDir, "child.txt")
 	policy, err := store.Save(t.Context(), pathtranslate.Policy{
 		Scope: pathtranslate.Scope{Kind: "session", SessionID: parent.ID},
 		Settings: pathtranslate.Settings{Enabled: true, Targets: []pathtranslate.Target{
-			{Path: "/private/library", Recursive: true},
+			{Path: libraryDir, Recursive: true},
 		}},
 	})
 	require.NoError(t, err)
-	_, err = conn.ExecContext(t.Context(), `INSERT INTO path_translation_scopes(scope_key, settings) VALUES (?, ?), (?, ?)`, `{"kind":"provider","provider":"provider"}`, `{"enabled":true,"targets":[{"path":"/private/library","recursive":true}]}`, `{"kind":"model","provider":"provider","model":"model"}`, `{"enabled":true,"targets":[{"path":"/private/library","recursive":true}]}`)
+	legacySettings, err := json.Marshal(pathtranslate.Settings{Enabled: true, Targets: []pathtranslate.Target{{Path: libraryDir, Recursive: true}}})
+	require.NoError(t, err)
+	_, err = conn.ExecContext(t.Context(), `INSERT INTO path_translation_scopes(scope_key, settings) VALUES (?, ?), (?, ?)`, `{"kind":"provider","provider":"provider"}`, string(legacySettings), `{"kind":"model","provider":"provider","model":"model"}`, string(legacySettings))
 	require.NoError(t, err)
 	coordinator := &coordinator{sessions: env.sessions, pathTranslations: store}
 	coordinator.cfg = initTestConfig(t, env.workingDir)
@@ -242,7 +267,7 @@ func TestPathTranslationChildInheritsParentWithoutAffectingIndependentSession(t 
 	bound := coordinator.bindPathTranslation(Model{Model: provider, ModelCfg: config.SelectedModel{Provider: "provider", Model: "model"}})
 	for _, sessionID := range []string{parent.ID, child.ID, other.ID, fork.ID, ""} {
 		ctx := context.WithValue(t.Context(), tools.SessionIDContextKey, sessionID)
-		_, err := bound.Model.Stream(ctx, fantasy.Call{Prompt: fantasy.Prompt{{Role: fantasy.MessageRoleUser, Content: []fantasy.MessagePart{fantasy.TextPart{Text: "Read /private/library/child.txt"}}}}})
+		_, err := bound.Model.Stream(ctx, fantasy.Call{Prompt: fantasy.Prompt{{Role: fantasy.MessageRoleUser, Content: []fantasy.MessagePart{fantasy.TextPart{Text: "Read " + childFile}}}}})
 		require.NoError(t, err)
 	}
 	calls, _ := provider.snapshot()
@@ -253,7 +278,7 @@ func TestPathTranslationChildInheritsParentWithoutAffectingIndependentSession(t 
 		if index < 2 {
 			require.NotContains(t, string(encoded), "child.txt")
 		} else {
-			require.Contains(t, string(encoded), "/private/library/child.txt")
+			require.Contains(t, string(encoded), jsonEscapedString(t, childFile))
 		}
 	}
 	effective, err = coordinator.effectivePathTranslation(t.Context(), other.ID)
@@ -285,8 +310,10 @@ func TestPathTranslationPolicyChangesResetContinuationOnlyWhenNeeded(t *testing.
 	provider := &summaryCaptureModel{finishStreamModel: finishStreamModel{text: "done"}}
 	bound := coordinator.bindPathTranslation(Model{Model: provider, ModelCfg: config.SelectedModel{Provider: "provider", Model: "model"}})
 	ctx := context.WithValue(t.Context(), tools.SessionIDContextKey, current.ID)
+	libraryDir := testTranslatedPath("private", "library")
+	filePath := filepath.Join(libraryDir, "file.txt")
 	send := func() {
-		_, err := bound.Model.Stream(ctx, fantasy.Call{Prompt: fantasy.Prompt{{Role: fantasy.MessageRoleUser, Content: []fantasy.MessagePart{fantasy.TextPart{Text: "Read /private/library/file.txt"}}}}})
+		_, err := bound.Model.Stream(ctx, fantasy.Call{Prompt: fantasy.Prompt{{Role: fantasy.MessageRoleUser, Content: []fantasy.MessagePart{fantasy.TextPart{Text: "Read " + filePath}}}}})
 		require.NoError(t, err)
 	}
 	send()
@@ -296,7 +323,7 @@ func TestPathTranslationPolicyChangesResetContinuationOnlyWhenNeeded(t *testing.
 	policy, err := store.Save(t.Context(), pathtranslate.Policy{
 		Scope: pathtranslate.Scope{Kind: "session", SessionID: current.ID},
 		Settings: pathtranslate.Settings{Enabled: true, Targets: []pathtranslate.Target{
-			{Path: "/private/library", Recursive: true},
+			{Path: libraryDir, Recursive: true},
 		}},
 	})
 	require.NoError(t, err)
@@ -327,8 +354,10 @@ func TestPathTranslationRebuildsOpaqueCheckpointBeforeContinuing(t *testing.T) {
 	store := pathtranslate.NewStore(conn)
 	current, err := env.sessions.Create(t.Context(), "checkpoint policy")
 	require.NoError(t, err)
+	libraryDir := testTranslatedPath("private", "library")
+	confidentialFile := filepath.Join(libraryDir, "confidential.txt")
 	original, err := env.messages.Create(t.Context(), current.ID, message.CreateMessageParams{
-		Role: message.User, Parts: []message.ContentPart{message.TextContent{Text: "Read /private/library/confidential.txt"}},
+		Role: message.User, Parts: []message.ContentPart{message.TextContent{Text: "Read " + confidentialFile}},
 	})
 	require.NoError(t, err)
 	provider := &remoteCompactionModel{}
@@ -341,7 +370,7 @@ func TestPathTranslationRebuildsOpaqueCheckpointBeforeContinuing(t *testing.T) {
 	policy, err := store.Save(t.Context(), pathtranslate.Policy{
 		Scope: pathtranslate.Scope{Kind: "session", SessionID: current.ID},
 		Settings: pathtranslate.Settings{Enabled: true, Targets: []pathtranslate.Target{
-			{Path: "/private/library", Recursive: true},
+			{Path: libraryDir, Recursive: true},
 		}},
 	})
 	require.NoError(t, err)
@@ -363,7 +392,7 @@ func TestPathTranslationRebuildsOpaqueCheckpointBeforeContinuing(t *testing.T) {
 		payload, err := json.Marshal(prompt)
 		require.NoError(t, err)
 		require.NotContains(t, string(payload), "confidential.txt")
-		require.NotContains(t, string(payload), "/private/library")
+		require.NotContains(t, string(payload), jsonEscapedString(t, libraryDir))
 	}
 	savedOriginal, err := env.messages.Get(t.Context(), original.ID)
 	require.NoError(t, err)
@@ -378,7 +407,7 @@ func TestPathTranslationRebuildsOpaqueCheckpointBeforeContinuing(t *testing.T) {
 	_, compactCall = provider.snapshot()
 	payload, err := json.Marshal(compactCall.Prompt)
 	require.NoError(t, err)
-	require.Contains(t, string(payload), "/private/library/confidential.txt")
+	require.Contains(t, string(payload), jsonEscapedString(t, confidentialFile))
 }
 
 func TestPathTranslationSearchResultsPreserveWholeNames(t *testing.T) {
@@ -414,8 +443,16 @@ func TestPathTranslationSearchResultsPreserveWholeNames(t *testing.T) {
 		response, err := search.Run(ctx, fantasy.ToolCall{ID: "search", Name: tools.SearchToolName, Input: string(input)})
 		require.NoError(t, err)
 		require.False(t, response.IsError)
-		require.Contains(t, response.Content, "秘密 name.txt")
+		require.NotContains(t, response.Content, "秘密 name.txt")
+		require.NotContains(t, response.Content, "private library")
 		prompt := fantasy.Prompt{{Role: fantasy.MessageRoleTool, Content: []fantasy.MessagePart{fantasy.ToolResultPart{ToolCallID: "search", ClientMetadata: response.Metadata, Output: fantasy.ToolResultOutputContentText{Text: response.Content}}}}}
+		disabled, err := pathtranslate.New(names, pathtranslate.Settings{}, workingDir)
+		require.NoError(t, err)
+		restored, err := disabled.Prompt(ctx, prompt)
+		require.NoError(t, err)
+		restoredPayload, err := json.Marshal(restored)
+		require.NoError(t, err)
+		require.Contains(t, string(restoredPayload), "秘密 name.txt")
 		translated, err := translator.Prompt(ctx, prompt)
 		require.NoError(t, err)
 		payload, err := json.Marshal(translated)
@@ -442,7 +479,9 @@ func TestPathTranslationSearchResultsPreserveWholeNames(t *testing.T) {
 			name := fmt.Sprintf("confidential item %03d with a deliberately long filename.txt", index)
 			require.NoError(t, os.WriteFile(filepath.Join(protected, name), nil, 0o600))
 		}
-		require.NoError(t, os.WriteFile(filepath.Join(protected, "line\nbreak.txt"), nil, 0o600))
+		if runtime.GOOS != "windows" {
+			require.NoError(t, os.WriteFile(filepath.Join(protected, "line\nbreak.txt"), nil, 0o600))
+		}
 		listing := translateTools(codexBoundedTools([]fantasy.AgentTool{tools.NewLsTool(env.permissions, workingDir, config.ToolLs{})}, Model{InstructionPolicy: fantasy.InstructionPolicyCodex}))[0]
 		input, err := json.Marshal(tools.LSParams{Path: protected})
 		require.NoError(t, err)

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/pressly/goose/v3"
@@ -63,6 +64,7 @@ type connEntry struct {
 	reader   *sql.DB
 	refCount int
 	lock     *dataDirLock
+	evicted  atomic.Bool
 }
 
 var (
@@ -146,7 +148,25 @@ func Connect(ctx context.Context, dataDir string, opts ...ConnectOption) (*sql.D
 		}
 	}
 
-	conn, err := openDB(dbPath)
+	var entry *connEntry
+	conn, err := openDB(dbPath, func() error {
+		if entry == nil || !entry.evicted.CompareAndSwap(false, true) {
+			return nil
+		}
+		poolMu.Lock()
+		if pool[absPath] == entry {
+			delete(pool, absPath)
+		}
+		poolMu.Unlock()
+		var closeErr error
+		if entry.reader != nil {
+			closeErr = entry.reader.Close()
+		}
+		if entry.lock != nil {
+			entry.lock.release()
+		}
+		return closeErr
+	})
 	if err != nil {
 		if lock != nil {
 			lock.release()
@@ -200,7 +220,8 @@ func Connect(ctx context.Context, dataDir string, opts ...ConnectOption) (*sql.D
 		slog.Debug("Failed to open read-only SQLite pool; falling back to writer", "error", rErr)
 	}
 
-	pool[absPath] = &connEntry{db: conn, reader: reader, refCount: 1, lock: lock}
+	entry = &connEntry{db: conn, reader: reader, refCount: 1, lock: lock}
+	pool[absPath] = entry
 	return conn, nil
 }
 
@@ -249,6 +270,7 @@ func releaseEntryLocked(path string, entry *connEntry) error {
 		return nil
 	}
 
+	entry.evicted.Store(true)
 	delete(pool, path)
 	if entry.reader != nil {
 		_ = entry.reader.Close()
@@ -266,6 +288,7 @@ func ResetPool() {
 	poolMu.Lock()
 	defer poolMu.Unlock()
 	for path, entry := range pool {
+		entry.evicted.Store(true)
 		if entry.reader != nil {
 			_ = entry.reader.Close()
 		}

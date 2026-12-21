@@ -41,7 +41,7 @@ var daemonInstallCmd = &cobra.Command{
 		if hostURL.Scheme != "tcp" || server.IsLoopbackHost(hostURL) {
 			return errors.New("server daemon host must be a non-loopback TCP address")
 		}
-		if _, err := connection.ServerTLSConfig(cmd.Context()); err != nil {
+		if _, err := connection.ServerTLSConfig(commandContext(cmd)); err != nil {
 			return fmt.Errorf("network authentication is not ready: %w", err)
 		}
 		executable, err := os.Executable()
@@ -51,7 +51,7 @@ var daemonInstallCmd = &cobra.Command{
 		if resolved, err := filepath.EvalSymlinks(executable); err == nil {
 			executable = resolved
 		}
-		result, err := daemon.Install(cmd.Context(), daemon.Manager(daemonManager), executable, daemonHost, daemonWorkspaceRoots)
+		result, err := daemon.Install(commandContext(cmd), daemon.Manager(daemonManager), executable, daemonHost, daemonWorkspaceRoots)
 		if err != nil {
 			return err
 		}
@@ -68,7 +68,7 @@ var daemonStatusCmd = &cobra.Command{
 		if err := requireSupportedDaemonOS(); err != nil {
 			return err
 		}
-		status, err := daemon.Status(cmd.Context())
+		status, err := daemon.Status(commandContext(cmd))
 		if err != nil {
 			return err
 		}
@@ -101,7 +101,7 @@ var daemonUninstallCmd = &cobra.Command{
 		if err := requireSupportedDaemonOS(); err != nil {
 			return err
 		}
-		if err := daemon.Uninstall(cmd.Context()); err != nil {
+		if err := daemon.Uninstall(commandContext(cmd)); err != nil {
 			return err
 		}
 		cmd.Println("Uninstalled the Crux server service. Identities and authorized clients were retained.")
@@ -137,13 +137,20 @@ func daemonActionCommand(use, short string, action func(context.Context) error) 
 			if err := requireSupportedDaemonOS(); err != nil {
 				return err
 			}
-			if err := action(cmd.Context()); err != nil {
+			if err := action(commandContext(cmd)); err != nil {
 				return err
 			}
 			cmd.Printf("Crux server service %s completed.\n", use)
 			return nil
 		},
 	}
+}
+
+func commandContext(cmd *cobra.Command) context.Context {
+	if cmd != nil && cmd.Context() != nil {
+		return cmd.Context()
+	}
+	return context.Background()
 }
 
 func requireSupportedDaemonOS() error {

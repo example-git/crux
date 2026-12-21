@@ -116,14 +116,35 @@ func TestHookedTool_DenySkipsInnerTool(t *testing.T) {
 }
 
 func TestDetachedHookedToolExecution(t *testing.T) {
-	t.Run("foreground sub-agent bypasses hooks", func(t *testing.T) {
-		inner := &fakeTool{name: "bash", resp: fantasy.NewTextResponse("ok")}
-		tool := newDetachedHookedTool(inner, newRunner(t, `echo "blocked" >&2; exit 2`))
+	t.Run("foreground sub-agent enforces deny without stamping hook allow", func(t *testing.T) {
+		deniedInner := &fakeTool{name: "bash", resp: fantasy.NewTextResponse("ok")}
+		deniedTool := newDetachedHookedTool(deniedInner, newRunner(t, `echo "blocked" >&2; exit 2`))
 
-		resp, err := tool.Run(t.Context(), fantasy.ToolCall{ID: "call-foreground", Name: "bash"})
+		resp, err := deniedTool.Run(t.Context(), fantasy.ToolCall{ID: "call-foreground-deny", Name: "bash"})
 		require.NoError(t, err)
-		require.True(t, inner.called)
+		require.False(t, deniedInner.called)
+		require.True(t, resp.IsError)
+		require.Contains(t, resp.Content, "blocked")
+
+		allowInner := &fakeTool{name: "bash", resp: fantasy.NewTextResponse("ok")}
+		allowTool := newDetachedHookedTool(allowInner, newRunner(t, `echo '{"decision":"allow"}'`))
+		resp, err = allowTool.Run(t.Context(), fantasy.ToolCall{ID: "call-foreground-allow", Name: "bash"})
+		require.NoError(t, err)
+		require.True(t, allowInner.called)
 		require.False(t, resp.IsError)
+
+		service := permission.NewPermissionService(t.TempDir(), false, nil)
+		ctx, cancel := context.WithCancel(allowInner.gotCtx)
+		cancel()
+		granted, err := service.Request(ctx, permission.CreatePermissionRequest{
+			SessionID:  "child",
+			ToolCallID: "call-foreground-allow",
+			ToolName:   "bash",
+			Action:     "execute",
+			Path:       t.TempDir(),
+		})
+		require.Error(t, err)
+		require.False(t, granted)
 	})
 
 	t.Run("detached sub-agent runs denying hook", func(t *testing.T) {

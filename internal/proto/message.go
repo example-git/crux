@@ -571,7 +571,10 @@ func UnmarshalParts(data []byte) ([]ContentPart, error) {
 		return nil, err
 	}
 
-	parts := make([]ContentPart, 0)
+	var parts []ContentPart
+	if len(temp) > 0 {
+		parts = make([]ContentPart, 0, len(temp))
+	}
 
 	for _, rawPart := range temp {
 		var wrapper struct {

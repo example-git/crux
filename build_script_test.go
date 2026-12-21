@@ -27,7 +27,7 @@ func TestBuildScriptOptionalTags(t *testing.T) {
 		flag string
 		args string
 	}{
-		{flag: "--build", args: "go <build> <-v>"},
+		{flag: "--build", args: "go <build> <-v> <-ldflags=-s -w>"},
 		{flag: "--test", args: "go <test> <-race> <-failfast>"},
 		{flag: "--check", args: "go <build> <-race>"},
 	} {

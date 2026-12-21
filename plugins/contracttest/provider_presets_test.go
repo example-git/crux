@@ -139,7 +139,7 @@ func TestCoreCopilotCatalogIsFoundationOwned(t *testing.T) {
 	require.Equal(t, "https://api.githubcopilot.com", provider.APIEndpoint)
 	require.Empty(t, provider.APIKey)
 	require.Empty(t, provider.DefaultHeaders)
-	require.Len(t, provider.Models, 30)
+	require.Len(t, provider.Models, 27)
 
 	modelIDs := make(map[string]struct{}, len(provider.Models))
 	for _, model := range provider.Models {

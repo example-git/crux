@@ -108,7 +108,7 @@ func TestClientOAuthRefreshInferenceThroughTLS(t *testing.T) {
 						capturedTitleRequests.Add(1)
 					}
 					if strings.Contains(string(body), "controls-instructions") {
-						require.Contains(t, string(body), "You are a token engine.", "enabling the client instruction section must affect inference")
+						require.Contains(t, string(body), "You are an expert software engineer and coding assistant working in Crux.", "enabling the client instruction section must affect inference")
 					}
 				}
 				credential := r.Header.Get("Authorization")
@@ -351,11 +351,11 @@ func TestClientOAuthRefreshInferenceThroughTLS(t *testing.T) {
 							require.NoError(t, err)
 							return string(data)
 						}
-						require.NotContains(t, instructions(), "You are a token engine.")
+						require.NotContains(t, instructions(), "You are an expert software engineer and coding assistant working in Crux.")
 						require.NoError(t, w.SetConfigField(config.ScopeGlobal, "options.instruction_mode", "native"))
-						require.NotContains(t, instructions(), "You are a token engine.", "the explicitly disabled section must remain disabled")
+						require.NotContains(t, instructions(), "You are an expert software engineer and coding assistant working in Crux.", "the explicitly disabled section must remain disabled")
 						require.NoError(t, w.RemoveConfigField(config.ScopeGlobal, "options.disabled_instruction_sections"))
-						require.Contains(t, instructions(), "You are a token engine.")
+						require.Contains(t, instructions(), "You are an expert software engineer and coding assistant working in Crux.")
 						require.NoError(t, c.SendMessageWithPermissionMode(ctx, created.ID, session.ID, "controls-instructions", "controls-instructions: return the fixture response.", proto.AgentPermissionDeny))
 						awaitRefreshFixtureRun(t, ctx, c, created.ID, events, w, "controls-instructions")
 						require.EqualValues(t, 1, exchanges.Load())

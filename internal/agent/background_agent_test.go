@@ -89,7 +89,7 @@ func (a *taskInputAgent) Run(_ context.Context, call SessionAgentCall) (*fantasy
 }
 
 func TestSendTaskTargetsRunningChildAndChecksParent(t *testing.T) {
-	manager := NewBackgroundAgentManager(t.TempDir())
+	manager := newTestBackgroundAgentManager(t, t.TempDir())
 	task, err := manager.Reserve("work", "task", "Worker", managedtask.Ownership{ParentSessionID: "parent"})
 	require.NoError(t, err)
 	defer manager.StopAll(context.Background())
@@ -215,7 +215,7 @@ func requireImageTask(t *testing.T, tasks []managedtask.View, id string) managed
 func TestBackgroundAgentManagerLifecycle(t *testing.T) {
 	t.Parallel()
 
-	manager := NewBackgroundAgentManager("workspace")
+	manager := newTestBackgroundAgentManager(t, "workspace")
 	notifications := manager.SubscribeNotifications(t.Context())
 	ownership := managedtask.Ownership{ParentSessionID: "parent", OriginToolCallID: "call"}
 	backgroundTask, err := manager.Reserve("prompt", "task", "description", ownership)
@@ -251,7 +251,7 @@ func TestBackgroundAgentManagerLifecycle(t *testing.T) {
 }
 
 func TestBackgroundAgentManagerRunsSameParentTasksConcurrently(t *testing.T) {
-	manager := NewBackgroundAgentManager("workspace")
+	manager := newTestBackgroundAgentManager(t, "workspace")
 	ownership := managedtask.Ownership{ParentSessionID: "parent"}
 	tasks := make([]*BackgroundAgentTask, 3)
 	started := make(chan string, len(tasks))
@@ -289,8 +289,39 @@ func TestBackgroundAgentManagerRunsSameParentTasksConcurrently(t *testing.T) {
 	require.Equal(t, 0, manager.ActiveCount())
 }
 
+func newTestBackgroundAgentManager(t *testing.T, workspaceID string, backgroundShells ...*shell.BackgroundShellManager) *BackgroundAgentManager {
+	t.Helper()
+	var shellManager *shell.BackgroundShellManager
+	if len(backgroundShells) > 0 {
+		shellManager = backgroundShells[0]
+	}
+	manager, err := NewBackgroundAgentManagerWithAdmissionDirectory(workspaceID, shellManager, nil, t.TempDir())
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		manager.StopAll(context.Background())
+	})
+	return manager
+}
+
+func newTestBackgroundAgentManagerWithStore(t *testing.T, workspaceID string, backgroundShells *shell.BackgroundShellManager, store *managedtask.Store) (*BackgroundAgentManager, error) {
+	t.Helper()
+	manager, err := NewBackgroundAgentManagerWithAdmissionDirectory(workspaceID, backgroundShells, store, t.TempDir())
+	if err == nil {
+		t.Cleanup(func() {
+			manager.StopAll(context.Background())
+		})
+	}
+	return manager, err
+}
+
 func TestBackgroundAgentManagerAdmissionCapacityIsAtomic(t *testing.T) {
-	manager := NewBackgroundAgentManager("workspace")
+	admission, err := newBackgroundAgentAdmission(t.TempDir(), 16)
+	require.NoError(t, err)
+	manager, err := newBackgroundAgentManager("workspace", nil, nil, admission)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		manager.StopAll(context.Background())
+	})
 	manager.maxActive = 8
 	type reservation struct {
 		task *BackgroundAgentTask
@@ -448,7 +479,7 @@ func TestBackgroundAgentAdmissionHelperProcess(t *testing.T) {
 func TestBackgroundAgentManagerMarksDetachedExecution(t *testing.T) {
 	t.Parallel()
 
-	manager := NewBackgroundAgentManager("workspace")
+	manager := newTestBackgroundAgentManager(t, "workspace")
 	backgroundTask, err := manager.Reserve("prompt", "task", "description", managedtask.Ownership{ParentSessionID: "parent"})
 	require.NoError(t, err)
 	detached := make(chan bool, 1)
@@ -487,7 +518,7 @@ func TestBackgroundAgentManagerCleansOwnedShells(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			shellManager := shell.NewBackgroundShellManager("workspace")
-			manager := NewBackgroundAgentManager("workspace", shellManager)
+			manager := newTestBackgroundAgentManager(t, "workspace", shellManager)
 			if test.lost {
 				manager.stopTimeout = 20 * time.Millisecond
 			}
@@ -529,7 +560,7 @@ func TestBackgroundAgentManagerCleansOwnedShells(t *testing.T) {
 }
 
 func TestBackgroundAgentManagerStopAllIsBounded(t *testing.T) {
-	manager := NewBackgroundAgentManager("workspace")
+	manager := newTestBackgroundAgentManager(t, "workspace")
 	manager.stopTimeout = time.Second
 	backgroundTask, err := manager.Reserve("prompt", "task", "description", managedtask.Ownership{ParentSessionID: "parent"})
 	require.NoError(t, err)
@@ -553,7 +584,7 @@ func TestBackgroundAgentTerminalPersistenceFailureIsVisible(t *testing.T) {
 		for _, lost := range []bool{false, true} {
 			recordStore, err := managedtask.NewStore(filepath.Join(t.TempDir(), "metadata"))
 			require.NoError(t, err)
-			manager, err := NewBackgroundAgentManagerWithStore("workspace", nil, recordStore)
+			manager, err := newTestBackgroundAgentManagerWithStore(t, "workspace", nil, recordStore)
 			require.NoError(t, err)
 			notifications := manager.SubscribeNotifications(t.Context())
 			backgroundTask, err := manager.Reserve("prompt", "reviewer", "description", managedtask.Ownership{ParentSessionID: "parent"})
@@ -609,7 +640,7 @@ func TestBackgroundAgentManagerRecoversPersistedTasks(t *testing.T) {
 	root := t.TempDir()
 	recordStore, err := managedtask.NewStore(filepath.Join(root, "metadata"))
 	require.NoError(t, err)
-	manager, err := NewBackgroundAgentManagerWithStore("workspace", nil, recordStore)
+	manager, err := newTestBackgroundAgentManagerWithStore(t, "workspace", nil, recordStore)
 	require.NoError(t, err)
 	backgroundTask, err := manager.Reserve("prompt", "reviewer", "description", managedtask.Ownership{ParentSessionID: "parent", OriginToolCallID: "call"})
 	require.NoError(t, err)
@@ -622,7 +653,7 @@ func TestBackgroundAgentManagerRecoversPersistedTasks(t *testing.T) {
 
 	recordStore, err = managedtask.NewStore(filepath.Join(root, "metadata"))
 	require.NoError(t, err)
-	recovered, err := NewBackgroundAgentManagerWithStore("workspace", nil, recordStore)
+	recovered, err := newTestBackgroundAgentManagerWithStore(t, "workspace", nil, recordStore)
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		recovered.StopAll(t.Context())
@@ -651,7 +682,7 @@ func TestBackgroundAgentManagerRecoveryMarksActiveLost(t *testing.T) {
 		OutputRef: "session:child",
 		Agent:     &managedtask.AgentRecord{Prompt: "prompt", AgentType: "task", ChildSessionID: "child"},
 	}))
-	manager, err := NewBackgroundAgentManagerWithStore("workspace", nil, recordStore)
+	manager, err := newTestBackgroundAgentManagerWithStore(t, "workspace", nil, recordStore)
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		manager.StopAll(t.Context())
@@ -714,11 +745,11 @@ func TestManagedTaskViewsReconstructAcrossSessionsAndManagers(t *testing.T) {
 
 	firstShells, err := shell.NewBackgroundShellManagerWithStores("workspace", outputStore, recordStore)
 	require.NoError(t, err)
-	firstAgents, err := NewBackgroundAgentManagerWithStore("workspace", firstShells, recordStore)
+	firstAgents, err := newTestBackgroundAgentManagerWithStore(t, "workspace", firstShells, recordStore)
 	require.NoError(t, err)
 	secondShells, err := shell.NewBackgroundShellManagerWithStores("workspace", outputStore, recordStore)
 	require.NoError(t, err)
-	secondAgents, err := NewBackgroundAgentManagerWithStore("workspace", secondShells, recordStore)
+	secondAgents, err := newTestBackgroundAgentManagerWithStore(t, "workspace", secondShells, recordStore)
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		firstAgents.StopAll(t.Context())
@@ -766,7 +797,7 @@ func TestBackgroundAgentManagerStopAndLost(t *testing.T) {
 	t.Parallel()
 
 	t.Run("confirmed cancellation", func(t *testing.T) {
-		manager := NewBackgroundAgentManager("workspace")
+		manager := newTestBackgroundAgentManager(t, "workspace")
 		backgroundTask, err := manager.Reserve("prompt", "task", "description", managedtask.Ownership{ParentSessionID: "parent"})
 		require.NoError(t, err)
 		manager.Start(backgroundTask, "child", func(ctx context.Context) backgroundAgentResult {
@@ -784,7 +815,7 @@ func TestBackgroundAgentManagerStopAndLost(t *testing.T) {
 	})
 
 	t.Run("unconfirmed cancellation", func(t *testing.T) {
-		manager := NewBackgroundAgentManager("workspace")
+		manager := newTestBackgroundAgentManager(t, "workspace")
 		manager.stopTimeout = 20 * time.Millisecond
 		backgroundTask, err := manager.Reserve("prompt", "task", "description", managedtask.Ownership{ParentSessionID: "parent"})
 		require.NoError(t, err)
@@ -807,7 +838,7 @@ func TestBackgroundAgentManagerStopAndLost(t *testing.T) {
 func TestBackgroundAgentManagerValidation(t *testing.T) {
 	t.Parallel()
 
-	manager := NewBackgroundAgentManager("workspace")
+	manager := newTestBackgroundAgentManager(t, "workspace")
 	_, err := manager.Reserve("prompt", "task", "description", managedtask.Ownership{})
 	require.ErrorContains(t, err, "parent session ID is required")
 	_, _, err = manager.Output(t.Context(), "invalid", false, 0)
@@ -822,7 +853,7 @@ func TestStartBackgroundSubAgentPersistsAndReturnsImmediately(t *testing.T) {
 	env := testEnv(t)
 	providerID := "background-provider"
 	coord := newTestCoordinator(t, env, providerID, config.ProviderConfig{ID: providerID})
-	coord.backgroundAgents = NewBackgroundAgentManager(env.workingDir)
+	coord.backgroundAgents = newTestBackgroundAgentManager(t, env.workingDir)
 	parent, err := env.sessions.Create(t.Context(), "Parent")
 	require.NoError(t, err)
 	started := make(chan struct{})
@@ -901,7 +932,7 @@ func TestStartBackgroundSubAgentsFromSameParentRunConcurrently(t *testing.T) {
 	env := testEnv(t)
 	providerID := "parallel-background-provider"
 	coord := newTestCoordinator(t, env, providerID, config.ProviderConfig{ID: providerID})
-	coord.backgroundAgents = NewBackgroundAgentManager(env.workingDir)
+	coord.backgroundAgents = newTestBackgroundAgentManager(t, env.workingDir)
 	parent, err := env.sessions.Create(t.Context(), "Parent")
 	require.NoError(t, err)
 	started := make(chan string, 2)
@@ -969,7 +1000,7 @@ func TestContinueBackgroundSubAgentAfterRestart(t *testing.T) {
 	metadataRoot := filepath.Join(t.TempDir(), "metadata")
 	recordStore, err := managedtask.NewStore(metadataRoot)
 	require.NoError(t, err)
-	manager, err := NewBackgroundAgentManagerWithStore(env.workingDir, nil, recordStore)
+	manager, err := newTestBackgroundAgentManagerWithStore(t, env.workingDir, nil, recordStore)
 	require.NoError(t, err)
 	source, err := manager.Reserve("first", config.AgentTask, "Background", managedtask.Ownership{ParentSessionID: parent.ID, OriginToolCallID: "first-call"})
 	require.NoError(t, err)
@@ -982,7 +1013,7 @@ func TestContinueBackgroundSubAgentAfterRestart(t *testing.T) {
 
 	recordStore, err = managedtask.NewStore(metadataRoot)
 	require.NoError(t, err)
-	recovered, err := NewBackgroundAgentManagerWithStore(env.workingDir, nil, recordStore)
+	recovered, err := newTestBackgroundAgentManagerWithStore(t, env.workingDir, nil, recordStore)
 	require.NoError(t, err)
 	coord.backgroundAgents = recovered
 	source, ok := recovered.Get(source.ID)
@@ -1043,7 +1074,7 @@ func TestContinueBackgroundSubAgentAfterRestart(t *testing.T) {
 
 	recordStore, err = managedtask.NewStore(metadataRoot)
 	require.NoError(t, err)
-	reconstructed, err := NewBackgroundAgentManagerWithStore(env.workingDir, nil, recordStore)
+	reconstructed, err := newTestBackgroundAgentManagerWithStore(t, env.workingDir, nil, recordStore)
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		reconstructed.StopAll(t.Context())
@@ -1060,7 +1091,7 @@ func TestContinueBackgroundSubAgentAfterRestart(t *testing.T) {
 func TestManagedTaskStopDispatchesAgent(t *testing.T) {
 	t.Parallel()
 
-	manager := NewBackgroundAgentManager("workspace")
+	manager := newTestBackgroundAgentManager(t, "workspace")
 	coord := &coordinator{backgroundAgents: manager}
 	backgroundTask, err := manager.Reserve("prompt", "task", "description", managedtask.Ownership{ParentSessionID: "parent"})
 	require.NoError(t, err)
@@ -1079,7 +1110,7 @@ func TestBackgroundAgentRunApprovalDoesNotLeakToOtherTasks(t *testing.T) {
 	t.Parallel()
 
 	workingDir := t.TempDir()
-	manager := NewBackgroundAgentManager(workingDir)
+	manager := newTestBackgroundAgentManager(t, workingDir)
 	service := permission.NewPermissionService(workingDir, false, nil)
 	ownership := managedtask.Ownership{ParentSessionID: "parent"}
 	request := permission.CreatePermissionRequest{
@@ -1117,7 +1148,7 @@ func TestBackgroundAgentRunApprovalDoesNotLeakToOtherTasks(t *testing.T) {
 func TestBackgroundAgentRunFailure(t *testing.T) {
 	t.Parallel()
 
-	manager := NewBackgroundAgentManager("workspace")
+	manager := newTestBackgroundAgentManager(t, "workspace")
 	backgroundTask, err := manager.Reserve("prompt", "task", "description", managedtask.Ownership{ParentSessionID: "parent"})
 	require.NoError(t, err)
 	manager.Start(backgroundTask, "child", func(context.Context) backgroundAgentResult {

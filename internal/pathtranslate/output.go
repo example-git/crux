@@ -15,7 +15,7 @@ import (
 	"github.com/example-git/crux/internal/fsext"
 )
 
-var outputPathTokens = regexp.MustCompile("\"[^\"]*\"|'[^']*'|`[^`]*`|[^\\s\"'`<>\\[\\]{}(),;|=&:]+")
+var outputPathTokens = regexp.MustCompile("\"[^\"]*\"|'[^']*'|`[^`]*`|(?:[A-Za-z]:[\\\\/])?[^\\s\"'`<>\\[\\]{}(),;|=&:]+")
 
 func (t *Translator) OutputReferences(text string, paths []string) ([]PathReference, error) {
 	if !t.settings.Enabled {
@@ -100,11 +100,11 @@ func (t *Translator) OutputReferences(text string, paths []string) ([]PathRefere
 				return nil, err
 			}
 			if path != "" {
-				name := strings.TrimRight(candidate, string(filepath.Separator))
+				name := strings.TrimRight(candidate, string(filepath.Separator)+"/")
 				if name == "" {
 					name = candidate
 				}
-				suffix = &PathReference{Start: offset + start, End: offset + start + len(name), Path: path, Base: !strings.ContainsRune(name, filepath.Separator)}
+				suffix = &PathReference{Start: offset + start, End: offset + start + len(name), Path: path, Base: !strings.ContainsAny(name, string(filepath.Separator)+"/")}
 				line = line[:start]
 				break
 			}
@@ -121,11 +121,11 @@ func (t *Translator) OutputReferences(text string, paths []string) ([]PathRefere
 				return nil, err
 			}
 			if path != "" {
-				name := strings.TrimRight(candidate, string(filepath.Separator))
+				name := strings.TrimRight(candidate, string(filepath.Separator)+"/")
 				if name == "" {
 					name = candidate
 				}
-				references = append(references, PathReference{Start: offset + start, End: offset + start + len(name), Path: path, Base: !strings.ContainsRune(name, filepath.Separator)})
+				references = append(references, PathReference{Start: offset + start, End: offset + start + len(name), Path: path, Base: !strings.ContainsAny(name, string(filepath.Separator)+"/")})
 			}
 		}
 		if suffix != nil {

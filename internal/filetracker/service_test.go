@@ -23,7 +23,7 @@ func setupTest(t *testing.T) *testEnv {
 
 	conn, err := db.Connect(t.Context(), t.TempDir())
 	require.NoError(t, err)
-	t.Cleanup(func() { conn.Close() })
+	t.Cleanup(func() { _ = db.ReleaseConnection(conn) })
 
 	q := db.New(conn)
 	return &testEnv{
@@ -120,7 +120,7 @@ func TestService_RecordRead_DifferentPaths(t *testing.T) {
 func TestService_WorkspaceScopedWorkingDir(t *testing.T) {
 	conn, err := db.Connect(t.Context(), t.TempDir())
 	require.NoError(t, err)
-	t.Cleanup(func() { conn.Close() })
+	t.Cleanup(func() { _ = db.ReleaseConnection(conn) })
 
 	q := db.New(conn)
 	workspaceDir := t.TempDir()
@@ -153,7 +153,7 @@ func TestService_WorkspaceScopedWorkingDir(t *testing.T) {
 func TestService_SubsecondModificationPrecision(t *testing.T) {
 	conn, err := db.Connect(t.Context(), t.TempDir())
 	require.NoError(t, err)
-	t.Cleanup(func() { conn.Close() })
+	t.Cleanup(func() { _ = db.ReleaseConnection(conn) })
 
 	q := db.New(conn)
 	workspaceDir := t.TempDir()

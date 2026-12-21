@@ -268,8 +268,11 @@ func (t *Translator) Listing(ctx context.Context, text string) (string, error) {
 			}
 			path = filepath.Join(parents[depth-1], path)
 		}
-		if depth == 0 && !filepath.IsAbs(path) {
-			return "", errors.New("directory listing root must be absolute")
+		if depth == 0 {
+			path = filepath.FromSlash(path)
+			if !filepath.IsAbs(path) {
+				return "", errors.New("directory listing root must be absolute")
+			}
 		}
 		parents = append(parents[:depth], path)
 		translated, err := t.Path(ctx, path)

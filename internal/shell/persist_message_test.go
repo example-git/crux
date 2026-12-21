@@ -15,7 +15,7 @@ func TestPersistOutput_SkipsMissingSession(t *testing.T) {
 
 	conn, err := db.Connect(t.Context(), t.TempDir())
 	require.NoError(t, err)
-	t.Cleanup(func() { conn.Close() })
+	t.Cleanup(func() { _ = db.ReleaseConnection(conn) })
 
 	messages := message.NewService(db.New(conn))
 
@@ -33,7 +33,7 @@ func TestPersistOutput_NoOpForEmptySessionID(t *testing.T) {
 
 	conn, err := db.Connect(t.Context(), t.TempDir())
 	require.NoError(t, err)
-	t.Cleanup(func() { conn.Close() })
+	t.Cleanup(func() { _ = db.ReleaseConnection(conn) })
 
 	messages := message.NewService(db.New(conn))
 
@@ -45,7 +45,7 @@ func TestPersistOutput_PersistsForExistingSession(t *testing.T) {
 
 	conn, err := db.Connect(t.Context(), t.TempDir())
 	require.NoError(t, err)
-	t.Cleanup(func() { conn.Close() })
+	t.Cleanup(func() { _ = db.ReleaseConnection(conn) })
 
 	q := db.New(conn)
 	sessions := session.NewService(q, conn)

@@ -33,6 +33,9 @@ func (b *Backend) ProviderUsage(ctx context.Context, workspaceID string, request
 }
 
 func (ws *Workspace) startProviderUsage() {
+	if ws == nil || ws.Cfg == nil {
+		return
+	}
 	ws.runMu.Lock()
 	defer ws.runMu.Unlock()
 	if ws.closing {
@@ -67,6 +70,9 @@ func (ws *Workspace) publishProviderUsage() {
 			if _, changed := event.Payload.(pubsub.Event[proto.ConfigChanged]); !changed {
 				continue
 			}
+		}
+		if ws.Cfg == nil {
+			continue
 		}
 		snapshot := ws.Cfg.RuntimeSnapshot()
 		cfg := snapshot.Config()

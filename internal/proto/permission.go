@@ -1,6 +1,7 @@
 package proto
 
 import (
+	"bytes"
 	"encoding/json"
 )
 
@@ -81,6 +82,10 @@ func (p *CreatePermissionRequest) UnmarshalJSON(data []byte) error {
 }
 
 func unmarshalToolParams(toolName string, raw json.RawMessage) (any, error) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return nil, nil
+	}
 	switch toolName {
 	case BashToolName:
 		var params BashPermissionsParams
@@ -141,6 +146,9 @@ func unmarshalToolParams(toolName string, raw json.RawMessage) (any, error) {
 		var generic map[string]any
 		if err := json.Unmarshal(raw, &generic); err != nil {
 			return nil, err
+		}
+		if generic == nil {
+			return nil, nil
 		}
 		return generic, nil
 	}

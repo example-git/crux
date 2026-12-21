@@ -295,6 +295,7 @@ type execMiddleware = func(next interp.ExecHandlerFunc) interp.ExecHandlerFunc
 func standardHandlers(blockFuncs []BlockFunc) []execMiddleware {
 	handlers := []execMiddleware{
 		builtinHandler(),
+		redirectCaptureHandler(),
 		scriptDispatchHandler(blockFuncs),
 		blockHandler(blockFuncs),
 	}
@@ -302,6 +303,22 @@ func standardHandlers(blockFuncs []BlockFunc) []execMiddleware {
 		handlers = append(handlers, coreUtilsExecHandler)
 	}
 	return handlers
+}
+
+func redirectCaptureHandler() execMiddleware {
+	return func(next interp.ExecHandlerFunc) interp.ExecHandlerFunc {
+		return func(ctx context.Context, args []string) error {
+			if len(args) == 0 {
+				return next(ctx, args)
+			}
+			if enabled, _ := ctx.Value(redirectCaptureKey{}).(bool); enabled {
+				if err := rejectNestedOutputRedirects(args); err != nil {
+					return err
+				}
+			}
+			return next(ctx, args)
+		}
+	}
 }
 
 // builtinHandler returns middleware that dispatches recognized Crux
@@ -331,11 +348,6 @@ func blockHandler(blockFuncs []BlockFunc) execMiddleware {
 		return func(ctx context.Context, args []string) error {
 			if len(args) == 0 {
 				return next(ctx, args)
-			}
-			if enabled, _ := ctx.Value(redirectCaptureKey{}).(bool); enabled {
-				if err := rejectNestedOutputRedirects(args); err != nil {
-					return err
-				}
 			}
 			for _, blockFunc := range blockFuncs {
 				if blockFunc(args) {

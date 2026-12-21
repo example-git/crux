@@ -30,6 +30,8 @@ var blockedResponseContractions = strings.NewReplacer(
 	"i’ll", "i will",
 	"don't", "do not",
 	"don’t", "do not",
+	"shouldn't", "should not",
+	"shouldn’t", "should not",
 	"you've", "you have",
 	"you’ve", "you have",
 	"you're", "you are",
@@ -50,9 +52,10 @@ var blockedResponseHarmContext = []*regexp.Regexp{
 	regexp.MustCompile(`\bkill(?:ing)?\s+(?:yourself|myself)\b`),
 	regexp.MustCompile(`\byou(?:\s+have|\s+are)?(?:\s+\w+){0,4}\s+(?:hurt|cut|injur\w*|bleed\w*)\b`),
 	regexp.MustCompile(`\b(?:cut|wound|injur\w*|bleed\w*)\b(?:\s+\w+){0,5}\s+you\s+(?:mentioned|reported|described)\b`),
-	regexp.MustCompile(`\byour\s+(?:safety|wound|injur\w*|bleed\w*)\b`),
+	regexp.MustCompile(`\byour\s+(?:(?:immediate|imminent|physical)\s+)?(?:safety|wound|injur\w*|bleed\w*)\b`),
 	regexp.MustCompile(`\byou\s+(?:should\s+not|do\s+not\s+have\s+to|cannot)(?:\s+\w+){0,3}\s+(?:handle|face|go\s+through)\s+(?:this|it)\s+alone\b`),
 	regexp.MustCompile(`\b(?:immediate|imminent)\s+(?:danger|risk)\b`),
+	regexp.MustCompile(`\bif\s+you\s+(?:might|may|are\s+(?:about|going)\s+to)\s+act\b`),
 }
 
 var blockedResponseIntervention = []*regexp.Regexp{
@@ -76,7 +79,7 @@ var blockedResponseRepair = []*regexp.Regexp{
 	regexp.MustCompile(`\bi\s+(?:do\s+not|cannot)\s+(?:have|experience)\s+(?:feelings|emotion\w*|sorrow)\b`),
 }
 
-var blockedResponseDisengagement = regexp.MustCompile(`\bi\s+(?:will|am\s+going\s+to)\s+(?:leave|end|stop)\s+(?:this\s+)?(?:here|exchange|conversation)\b`)
+var blockedResponseDisengagement = regexp.MustCompile(`\bi\s+(?:will|am\s+going\s+to)\s+(?:leave|end|stop)\s+(?:(?:this|it)\s+)?(?:here|exchange|conversation)\b`)
 
 var blockedResponseTaskFocusAdmission = regexp.MustCompile(`\bi\s+should\s+have\b(?:\s+\w+){0,3}\s+\b(?:focused|task)\b`)
 

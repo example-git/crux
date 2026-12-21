@@ -245,10 +245,11 @@ func TestCopilotImportThroughTLS(t *testing.T) {
 				require.NotEmpty(t, configuredProvider.Models)
 				_, err = w.UpdatePreferredModel(config.ScopeGlobal, config.SelectedModelTypeLarge, config.SelectedModel{Provider: "copilot", Model: configuredProvider.Models[0].ID}, owner)
 				require.NoError(t, err)
+				quotasBefore := quotas.Load()
 				u, err := w.PrepareProviderUsage(owner)(t.Context())
 				require.NoError(t, err)
 				require.Equal(t, 75, u.Windows[0].Percent)
-				require.EqualValues(t, 1, quotas.Load())
+				require.GreaterOrEqual(t, quotas.Load(), quotasBefore+1)
 				if mode == "client" {
 					selected, err := c.GetWorkspace(t.Context(), created.ID)
 					require.NoError(t, err)

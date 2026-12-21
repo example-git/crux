@@ -13,6 +13,7 @@ import (
 	fantasy "github.com/example-git/crux/foundation"
 	"github.com/example-git/crux/internal/agent/tools/mcp"
 	"github.com/example-git/crux/internal/config"
+	"github.com/example-git/crux/internal/providerregistry"
 )
 
 const sessionRuntimeCacheMaxSize = 64
@@ -160,6 +161,29 @@ func (c *coordinator) runtimeForSession(ctx context.Context, sessionID string) (
 	return runtime, err
 }
 
+func hasConfiguredAnalysisEffortOption(model Model, providerCfg config.ProviderConfig, registration providerregistry.Registration) bool {
+	for _, layer := range []map[string]any{
+		model.CatalogModel.Options.ProviderOptions,
+		providerCfg.ProviderOptions,
+		model.ModelCfg.ProviderOptions,
+	} {
+		if value, ok := layer["reasoning_effort"].(string); ok && value != "" {
+			return true
+		}
+		for _, control := range registration.RuntimeControls {
+			if !providerregistry.IsAnalysisEffortControl(control) {
+				continue
+			}
+			for _, key := range providerregistry.RuntimeControlOptionKeys(control) {
+				if _, exists := layer[key]; exists {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 func (c *coordinator) bindSessionRuntime(ctx context.Context, call *SessionAgentCall) (context.Context, error) {
 	runtime, err := c.runtimeForSession(ctx, call.SessionID)
 	if err != nil {
@@ -187,7 +211,17 @@ func (c *coordinator) bindSessionRuntime(ctx context.Context, call *SessionAgent
 			return fantasy.StepModelSettings{}, fmt.Errorf("provider %s options: %w", model.ModelCfg.Provider, err)
 		}
 		options = c.oauthReasoningOptionsForRegistration(model.ModelCfg.Provider, model.ModelCfg.Model, registration, registered, options)
-		options = applyRegisteredRuntimeOptions(model.ModelCfg.Model, turnRuntimeOptions(modelAnalysisContext(ctx, model.ModelCfg), cfg.Options), registration, registered, options)
+		c.reasoningMu.RLock()
+		reasoningDisabled := c.reasoningDisabled[oauthReasoningKey(model.ModelCfg.Provider, model.ModelCfg.Model)]
+		c.reasoningMu.RUnlock()
+		turnCtx := ctx
+		if AnalysisEffortFromContext(turnCtx) == "" &&
+			(cfg.Options == nil || cfg.Options.AnalysisEffort == "") &&
+			!hasConfiguredAnalysisEffortOption(model, providerCfg, registration) &&
+			!reasoningDisabled {
+			turnCtx = modelAnalysisContext(turnCtx, model.ModelCfg)
+		}
+		options = applyRegisteredRuntimeOptions(model.ModelCfg.Model, turnRuntimeOptions(turnCtx, cfg.Options), registration, registered, options)
 		options, err = applyTurnProviderOperation(ctx, model.ModelCfg.Provider, options)
 		if err != nil {
 			return fantasy.StepModelSettings{}, err

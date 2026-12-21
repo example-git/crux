@@ -14,7 +14,8 @@ func TestMetadataReplayTracksProducingPolicyAndPreservesOriginal(t *testing.T) {
 	policy := testPolicy(t, store, Scope{Kind: "session", SessionID: "metadata"})
 	names, err := store.Names(t.Context())
 	require.NoError(t, err)
-	translator, err := New(names, policy.Settings, "/private")
+	cwd := testPath("private")
+	translator, err := New(names, policy.Settings, cwd)
 	require.NoError(t, err)
 	metadata := fantasy.ProviderMetadata{anthropic.Name: &anthropic.ReasoningOptionMetadata{Signature: "signed-current"}}
 	reasoning := fantasy.ReasoningPart{Text: "Already translated reasoning", ProviderOptions: fantasy.ProviderOptions(metadata)}
@@ -28,20 +29,20 @@ func TestMetadataReplayTracksProducingPolicyAndPreservesOriginal(t *testing.T) {
 	require.NoError(t, translator.RememberMetadata(t.Context(), metadata))
 	names, err = NewStore(conn).Names(t.Context())
 	require.NoError(t, err)
-	reopened, err := New(names, policy.Settings, "/private")
+	reopened, err := New(names, policy.Settings, cwd)
 	require.NoError(t, err)
 	translated, err = reopened.Prompt(t.Context(), prompt)
 	require.NoError(t, err)
 	require.Equal(t, reasoning, translated[0].Content[0])
 	changed := policy.Settings
-	changed.Targets = append(changed.Targets, Target{Path: "/private/second"})
-	next, err := New(names, changed, "/private")
+	changed.Targets = append(changed.Targets, Target{Path: testPath("private", "second")})
+	next, err := New(names, changed, cwd)
 	require.NoError(t, err)
 	translated, err = next.Prompt(t.Context(), prompt)
 	require.NoError(t, err)
 	_, projected = fantasy.AsMessagePart[fantasy.TextPart](translated[0].Content[0])
 	require.True(t, projected)
-	disabled, err := New(names, Settings{}, "/private")
+	disabled, err := New(names, Settings{}, cwd)
 	require.NoError(t, err)
 	translated, err = disabled.Prompt(t.Context(), prompt)
 	require.NoError(t, err)
@@ -56,17 +57,23 @@ func TestMetadataReplayReconstructsPairedToolsWithoutDroppingOtherResults(t *tes
 	policy := testPolicy(t, store, Scope{Kind: "session", SessionID: "tools"})
 	names, err := store.Names(t.Context())
 	require.NoError(t, err)
-	translator, err := New(names, policy.Settings, "/private")
+	translator, err := New(names, policy.Settings, testPath("private"))
 	require.NoError(t, err)
 	old := fantasy.ProviderOptions{anthropic.Name: &anthropic.ReasoningOptionMetadata{RedactedData: "opaque-old-state"}}
+	secretPath := testPath("private", "library", "space name.txt")
+	publicPath := testPath("public", "ordinary.txt")
+	secretInput, err := json.Marshal(map[string]string{"file_path": secretPath})
+	require.NoError(t, err)
+	publicInput, err := json.Marshal(map[string]string{"file_path": publicPath})
+	require.NoError(t, err)
 	prompt := fantasy.Prompt{
 		{Role: fantasy.MessageRoleSystem, ProviderOptions: old, Content: []fantasy.MessagePart{fantasy.TextPart{Text: "system cache", ProviderOptions: old}}},
 		{Role: fantasy.MessageRoleAssistant, Content: []fantasy.MessagePart{
-			fantasy.ToolCallPart{ToolCallID: "old", ToolName: "view", Input: `{"file_path":"/private/library/space name.txt"}`, ProviderOptions: old},
-			fantasy.ToolCallPart{ToolCallID: "native", ToolName: "view", Input: `{"file_path":"/public/ordinary.txt"}`},
+			fantasy.ToolCallPart{ToolCallID: "old", ToolName: "view", Input: string(secretInput), ProviderOptions: old},
+			fantasy.ToolCallPart{ToolCallID: "native", ToolName: "view", Input: string(publicInput)},
 		}},
 		{Role: fantasy.MessageRoleTool, Content: []fantasy.MessagePart{
-			fantasy.ToolResultPart{ToolCallID: "old", Output: fantasy.ToolResultOutputContentText{Text: "Read /private/library/space name.txt"}, ProviderOptions: old},
+			fantasy.ToolResultPart{ToolCallID: "old", Output: fantasy.ToolResultOutputContentText{Text: "Read " + secretPath}, ProviderOptions: old},
 			fantasy.ToolResultPart{ToolCallID: "native", Output: fantasy.ToolResultOutputContentText{Text: "ordinary result"}},
 		}},
 	}

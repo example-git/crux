@@ -47,7 +47,7 @@ func TestPathTranslationHTTPPersistsIsolatedSessionPolicy(t *testing.T) {
 	policy := pathtranslate.Policy{
 		Scope: pathtranslate.Scope{Kind: "session", SessionID: one.ID},
 		Settings: pathtranslate.Settings{Enabled: true, Targets: []pathtranslate.Target{
-			{Path: "/unvisited/large-tree", Label: "Library", Recursive: true, CensorImages: true},
+			{Path: filepath.Join(t.TempDir(), "unvisited", "large-tree"), Label: "Library", Recursive: true, CensorImages: true},
 		}},
 	}
 	body, err := json.Marshal(policy)
@@ -118,7 +118,7 @@ func TestPathTranslationTLSRequiresCurrentClientAuthority(t *testing.T) {
 	require.NoError(t, json.Unmarshal(body, &current))
 	require.NotEmpty(t, current.ID)
 	route := "/v1/workspaces/" + workspace.ID + "/path-translation"
-	policy := pathtranslate.Policy{Scope: pathtranslate.Scope{Kind: "session", SessionID: current.ID}, Settings: pathtranslate.Settings{Enabled: true, Targets: []pathtranslate.Target{{Path: "/private/selected", Recursive: true}}}}
+	policy := pathtranslate.Policy{Scope: pathtranslate.Scope{Kind: "session", SessionID: current.ID}, Settings: pathtranslate.Settings{Enabled: true, Targets: []pathtranslate.Target{{Path: filepath.Join(root, "private", "selected"), Recursive: true}}}}
 	status, body = call("retained", http.MethodPost, route, policy, nil)
 	require.Equal(t, http.StatusConflict, status, string(body))
 	status, body = call("retained", http.MethodPost, route, policy, attachment)

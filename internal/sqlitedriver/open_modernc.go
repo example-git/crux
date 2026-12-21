@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"net/url"
 
-	_ "modernc.org/sqlite"
+	sqlite "modernc.org/sqlite"
 )
 
 // Open opens a SQLite database using the pure-Go modernc.org/sqlite driver.
@@ -28,9 +28,9 @@ func Open(path string, opts Options) (*sql.DB, error) {
 	if encoded := params.Encode(); encoded != "" {
 		dsn += "?" + encoded
 	}
-	db, err := sql.Open("sqlite", dsn)
+	connector, err := sqlite.NewConnector(dsn)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open database: %w", err)
 	}
-	return db, nil
+	return sql.OpenDB(wrapConnector(connector, opts.OnClose)), nil
 }

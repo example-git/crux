@@ -105,6 +105,12 @@ func ttyExecHandler(terminal *os.File) interp.ExecHandlerFunc {
 		close(processDone)
 		stop()
 		_ = reader.Cancel()
+		drainTimer := time.NewTimer(250 * time.Millisecond)
+		select {
+		case <-outputDone:
+		case <-drainTimer.C:
+		}
+		drainTimer.Stop()
 		_ = ptmx.Close()
 		<-inputDone
 		<-outputDone

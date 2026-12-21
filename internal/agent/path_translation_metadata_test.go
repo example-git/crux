@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -23,7 +24,10 @@ func TestPathTranslationMetadataThroughNativeProviderRequest(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Release(state)) })
 	store := pathtranslate.NewStore(conn)
-	policy, err := store.Save(t.Context(), pathtranslate.Policy{Scope: pathtranslate.Scope{Kind: "session", SessionID: "metadata"}, Settings: pathtranslate.Settings{Enabled: true, Targets: []pathtranslate.Target{{Path: "/private/library", Recursive: true}, {Path: "/private/elsewhere/selected name 日本.txt"}}}})
+	libraryDir := testTranslatedPath("private", "library")
+	selectedFile := testTranslatedPath("private", "elsewhere", "selected name 日本.txt")
+	privateRoot := testTranslatedPath("private")
+	policy, err := store.Save(t.Context(), pathtranslate.Policy{Scope: pathtranslate.Scope{Kind: "session", SessionID: "metadata"}, Settings: pathtranslate.Settings{Enabled: true, Targets: []pathtranslate.Target{{Path: libraryDir, Recursive: true}, {Path: selectedFile}}}})
 	require.NoError(t, err)
 	requests := make(chan string, 5)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -69,9 +73,9 @@ func TestPathTranslationMetadataThroughNativeProviderRequest(t *testing.T) {
 		if err != nil {
 			return nil, err
 		}
-		return pathtranslate.New(names, policy.Settings, "/private")
+		return pathtranslate.New(names, policy.Settings, privateRoot)
 	}}
-	old := fantasy.ReasoningPart{Text: "Read /private/library/private-file.txt", ProviderOptions: fantasy.ProviderOptions{anthropic.Name: &anthropic.ReasoningOptionMetadata{Signature: "old-signature"}}}
+	old := fantasy.ReasoningPart{Text: "Read " + filepath.Join(libraryDir, "private-file.txt"), ProviderOptions: fantasy.ProviderOptions{anthropic.Name: &anthropic.ReasoningOptionMetadata{Signature: "old-signature"}}}
 	call := fantasy.Call{Prompt: fantasy.Prompt{
 		fantasy.NewUserMessage("Continue with selected name 日本.txt."),
 		{Role: fantasy.MessageRoleAssistant, Content: []fantasy.MessagePart{old}},
@@ -107,7 +111,7 @@ func TestPathTranslationMetadataThroughNativeProviderRequest(t *testing.T) {
 	require.Contains(t, second, "fresh-signature")
 	require.Contains(t, second, `"thinking":"safe reasoning"`)
 	require.NotContains(t, second, "Prior reasoning")
-	policy.Settings.Targets = append(policy.Settings.Targets, pathtranslate.Target{Path: "/private/another"})
+	policy.Settings.Targets = append(policy.Settings.Targets, pathtranslate.Target{Path: testTranslatedPath("private", "another")})
 	_, err = model.Generate(t.Context(), call)
 	require.NoError(t, err)
 	third := <-requests
@@ -168,16 +172,19 @@ func TestPathTranslationStructuredCallsPreserveSchemasAndCapturePolicy(t *testin
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Release(state)) })
 	store := pathtranslate.NewStore(conn)
-	policy, err := store.Save(t.Context(), pathtranslate.Policy{Scope: pathtranslate.Scope{Kind: "session", SessionID: "object"}, Settings: pathtranslate.Settings{Enabled: true, Targets: []pathtranslate.Target{{Path: "/private/library", Recursive: true}}}})
+	libraryDir := testTranslatedPath("private", "library")
+	privateRoot := testTranslatedPath("private")
+	inputFile := filepath.Join(libraryDir, "input.txt")
+	policy, err := store.Save(t.Context(), pathtranslate.Policy{Scope: pathtranslate.Scope{Kind: "session", SessionID: "object"}, Settings: pathtranslate.Settings{Enabled: true, Targets: []pathtranslate.Target{{Path: libraryDir, Recursive: true}}}})
 	require.NoError(t, err)
 	names, err := store.Names(t.Context())
 	require.NoError(t, err)
-	translator, err := pathtranslate.New(names, policy.Settings, "/private")
+	translator, err := pathtranslate.New(names, policy.Settings, privateRoot)
 	require.NoError(t, err)
 	provider := &translationObjectModel{metadata: fantasy.ProviderMetadata{anthropic.Name: &anthropic.ReasoningOptionMetadata{Signature: "object-signature"}}}
 	resolved := 0
 	model := translatedLanguageModel{LanguageModel: provider, resolve: func(context.Context) (*pathtranslate.Translator, error) { resolved++; return translator, nil }}
-	call := fantasy.ObjectCall{Prompt: fantasy.Prompt{fantasy.NewUserMessage("Read /private/library/input.txt")}, SchemaDescription: "Files in /private/library", Schema: fantasy.Schema{Type: "object", Properties: map[string]*fantasy.Schema{"file": {Type: "string", Enum: []any{"/private/library/input.txt"}}}, Required: []string{"file"}}}
+	call := fantasy.ObjectCall{Prompt: fantasy.Prompt{fantasy.NewUserMessage("Read " + inputFile)}, SchemaDescription: "Files in " + libraryDir, Schema: fantasy.Schema{Type: "object", Properties: map[string]*fantasy.Schema{"file": {Type: "string", Enum: []any{inputFile}}}, Required: []string{"file"}}}
 	_, err = model.GenerateObject(t.Context(), call)
 	require.NoError(t, err)
 	stream, err := model.StreamObject(t.Context(), call)
@@ -194,7 +201,7 @@ func TestPathTranslationStructuredCallsPreserveSchemasAndCapturePolicy(t *testin
 		require.Contains(t, string(encoded), pathtranslate.AliasPrefix)
 		require.Equal(t, []string{"file"}, received.Schema.Required)
 	}
-	require.Equal(t, "/private/library/input.txt", call.Schema.Properties["file"].Enum[0])
+	require.Equal(t, inputFile, call.Schema.Properties["file"].Enum[0])
 	prompt, err := translator.Prompt(t.Context(), fantasy.Prompt{{Role: fantasy.MessageRoleAssistant, Content: []fantasy.MessagePart{fantasy.ReasoningPart{Text: "reasoning", ProviderOptions: fantasy.ProviderOptions(provider.metadata)}}}})
 	require.NoError(t, err)
 	_, native := fantasy.AsMessagePart[fantasy.ReasoningPart](prompt[0].Content[0])

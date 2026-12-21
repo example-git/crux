@@ -51,7 +51,7 @@ func (s Settings) Validate() error {
 		if !filepath.IsAbs(target.Path) || filepath.Clean(target.Path) != target.Path {
 			return errors.New("path translation targets must be clean absolute paths")
 		}
-		if target.Path == string(filepath.Separator) {
+		if target.Path == string(filepath.Separator) || filepath.Dir(target.Path) == target.Path {
 			return errors.New("the filesystem root has no name to translate; select a file or directory")
 		}
 		if target.Label != "" {

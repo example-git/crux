@@ -20,13 +20,21 @@ func localImagePath(value string) (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("decode image file URI: %w", err)
 		}
-		if uri.Host != "" && !strings.EqualFold(uri.Host, "localhost") || uri.Opaque != "" || !filepath.IsAbs(uri.Path) || uri.RawQuery != "" || uri.Fragment != "" {
+		uriPath := uri.Path
+		if filepath.Separator == '\\' && len(uriPath) >= 3 && uriPath[0] == '/' && filepath.VolumeName(uriPath[1:]) != "" {
+			uriPath = uriPath[1:]
+		}
+		uriPath = filepath.FromSlash(uriPath)
+		if uri.Host != "" && !strings.EqualFold(uri.Host, "localhost") || uri.Opaque != "" || !filepath.IsAbs(uriPath) || uri.RawQuery != "" || uri.Fragment != "" {
 			return "", fmt.Errorf("image file URI must identify a local absolute path")
 		}
-		return uri.Path, nil
+		return uriPath, nil
 	}
 	if strings.Contains(value, "://") {
 		return "", nil
+	}
+	if filepath.VolumeName(value) != "" {
+		return value, nil
 	}
 	if uri, err := url.Parse(value); err == nil && uri.Scheme != "" {
 		return "", nil

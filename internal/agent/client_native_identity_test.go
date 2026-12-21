@@ -36,7 +36,7 @@ func TestClientCodexNativeIdentityWSS(t *testing.T) {
 		executable, err := os.Executable()
 		require.NoError(t, err)
 		command := exec.CommandContext(t.Context(), executable, "-test.run=^TestClientCodexNativeIdentityWSS$", "-test.timeout=45s", "-test.v")
-		command.Env = append(os.Environ(), child+"=1")
+		command.Env = append(os.Environ(), child+"=1", "GODEBUG=x509usefallbackroots=1")
 		output, err := command.CombinedOutput()
 		require.NoError(t, err, "%s", output)
 		t.Logf("WSS subprocess acceptance:\n%s", output)

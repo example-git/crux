@@ -151,6 +151,9 @@ func TestWorkspaceDirectoryHTTP(t *testing.T) {
 
 func TestWorkspaceDirectoryHTTPClone(t *testing.T) {
 	requireGit(t)
+	t.Setenv("GIT_CONFIG_COUNT", "1")
+	t.Setenv("GIT_CONFIG_KEY_0", "core.autocrlf")
+	t.Setenv("GIT_CONFIG_VALUE_0", "false")
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)
 	source := t.TempDir()

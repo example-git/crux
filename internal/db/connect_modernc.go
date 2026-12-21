@@ -20,7 +20,7 @@ func openDBReadOnly(dbPath string) (*sql.DB, error) {
 	})
 }
 
-func openDB(dbPath string) (*sql.DB, error) {
+func openDB(dbPath string, onClose func() error) (*sql.DB, error) {
 	pragmaList := make([]sqlitedriver.Pragma, 0, len(pragmas))
 	for name, value := range pragmas {
 		pragmaList = append(pragmaList, sqlitedriver.Pragma{Name: name, Value: value})
@@ -28,5 +28,6 @@ func openDB(dbPath string) (*sql.DB, error) {
 	return sqlitedriver.Open(dbPath, sqlitedriver.Options{
 		TxLockImmediate: true,
 		Pragmas:         pragmaList,
+		OnClose:         onClose,
 	})
 }

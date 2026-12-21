@@ -83,7 +83,7 @@ func TestRemoteMessagePaginationHeaders(t *testing.T) {
 			defer upstream.Close()
 			native, err := client.NewClient(t.TempDir(), "tcp", strings.TrimPrefix(upstream.URL, "http://"))
 			require.NoError(t, err)
-			selected := workspace.NewProtocolClientWorkspace(native, proto.Workspace{ID: "remote", Config: &config.Config{}, Authority: &config.RemoteAuthority{Mode: "client", Revision: 1, Digest: "fixture"}})
+			selected := workspace.NewProtocolClientWorkspace(native, proto.Workspace{ID: "remote", Config: &config.Config{}, Authority: &config.RemoteAuthority{Mode: "client", Revision: 1, Digest: strings.Repeat("a", 64)}})
 			defer selected.Shutdown()
 			defer native.CloseIdleConnections()
 			owner := remoteOwner{connection: "fixture", clientID: "renderer"}

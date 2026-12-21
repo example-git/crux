@@ -10,6 +10,7 @@ import (
 	fantasy "github.com/example-git/crux/foundation"
 	"github.com/example-git/crux/internal/agent/tools"
 	"github.com/example-git/crux/internal/imageattachment"
+	codexresponses "github.com/example-git/crux/internal/oauth/codex/responses"
 	"github.com/example-git/crux/internal/pathtranslate"
 	"github.com/example-git/crux/internal/session"
 )
@@ -318,6 +319,9 @@ func (t translatedTool) Run(ctx context.Context, call fantasy.ToolCall) (respons
 			}
 			resultErr = translatedToolError{err: err, text: "translate tool result: " + text}
 			return
+		}
+		if bounded, ok := t.AgentTool.(*codexBoundedTool); ok {
+			translated.Content = codexresponses.TruncateToolOutput(bounded.modelID, translated.Content)
 		}
 		response = translated
 		if resultErr != nil {

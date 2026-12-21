@@ -1755,10 +1755,11 @@ func (c *coordinator) buildAdmittedModel(ctx context.Context, selected config.Se
 		return Model{}, fmt.Errorf("provider %s options: %w", selected.Provider, err)
 	}
 	model.ProviderOptions = c.oauthReasoningOptionsForRegistration(selected.Provider, selected.Model, registration, registered, providerOptions)
+	model = c.bindPathTranslation(model)
 	if registered && registration.Construction == providerregistry.ConstructionOpenAIResponses {
 		model = c.bindModelAuthentication(snapshot, model, providerCfg)
 	}
-	return c.bindPathTranslation(model), nil
+	return model, nil
 }
 
 func manifestOperationRetry(registration providerregistry.Registration, registered bool) *manifest.RetryPolicy {
@@ -1941,10 +1942,22 @@ func (c *coordinator) buildOpenaiProvider(debug bool, options *config.Options, r
 		openai.WithAPIKey(apiKey),
 		openai.WithUseResponsesAPI(),
 		openai.WithResponsesAPIFunc(func(string) bool { return true }),
-		openai.WithHTTPClient(operation.HTTPClient(&httpClient)),
+		openai.WithHTTPClient(validatedHTTPDoer{client: operation.HTTPClient(&httpClient)}),
 		openai.WithBaseURL(baseURL),
 	}
 	return openai.New(opts...)
+}
+
+// validatedHTTPDoer delegates Do to an *http.Client that already carries
+// Crux's EndpointHTTPClient / CapturedOriginHTTPClient redirect and owner
+// validators so openai-go does not override manifest-declared allowed-hosts
+// redirect policies with its generic same-origin transport wrapper.
+type validatedHTTPDoer struct {
+	client *http.Client
+}
+
+func (d validatedHTTPDoer) Do(req *http.Request) (*http.Response, error) {
+	return d.client.Do(req)
 }
 
 func (c *coordinator) buildOpenaiCompatProvider(debug bool, baseURL, apiKey string, headers map[string]string, extraBody map[string]any, construction providerregistry.Construction, operation *providertransport.Operation, isSubAgent bool, validate providertransport.OwnerValidator) (fantasy.Provider, error) {
@@ -1977,7 +1990,7 @@ func (c *coordinator) buildOpenaiCompatProvider(debug bool, baseURL, apiKey stri
 		httpClient = providertransport.CapturedOriginHTTPClient(httpClient, baseURL)
 	}
 	httpClient = providertransport.ClientWithOwnerValidator(httpClient, validate)
-	opts = append(opts, openaicompat.WithHTTPClient(httpClient))
+	opts = append(opts, openaicompat.WithHTTPClient(validatedHTTPDoer{client: httpClient}))
 
 	if len(headers) > 0 {
 		opts = append(opts, openaicompat.WithHeaders(headers))
@@ -2475,8 +2488,17 @@ func (c *coordinator) instructionSnapshot(ctx context.Context) (InstructionSnaps
 	if model.Model == nil {
 		return InstructionSnapshot{}, errCoderAgentNotConfigured
 	}
-	catalogSnapshot := discoverSkillSnapshotWithRuntime(c.cfg, runtime.Snapshot)
-	snapshot := providerSkillSnapshot(catalogSnapshot, runtime.Snapshot.Config(), model.ModelCfg.Provider)
+	activeSnapshot := runtime.Snapshot
+	if c.cfg != nil {
+		current := c.cfg.RuntimeSnapshot()
+		if scoped, err := current.WithAgentModels(runtime.Snapshot.AgentModelState()); err == nil {
+			activeSnapshot = scoped
+		} else {
+			activeSnapshot = current
+		}
+	}
+	catalogSnapshot := discoverSkillSnapshotWithRuntime(c.cfg, activeSnapshot)
+	snapshot := providerSkillSnapshot(catalogSnapshot, activeSnapshot.Config(), model.ModelCfg.Provider)
 	coder, err := coderPrompt(
 		prompt.WithWorkingDir(c.cfg.WorkingDir()),
 		prompt.WithSkills(snapshot.ActiveSkills),
@@ -2484,11 +2506,11 @@ func (c *coordinator) instructionSnapshot(ctx context.Context) (InstructionSnaps
 	if err != nil {
 		return InstructionSnapshot{}, err
 	}
-	instructions, err := coder.BuildInstructionsWithSnapshot(ctx, model.ModelCfg.Provider, model.Model.Model(), c.cfg, runtime.Snapshot)
+	instructions, err := coder.BuildInstructionsWithSnapshot(ctx, model.ModelCfg.Provider, model.Model.Model(), c.cfg, activeSnapshot)
 	if err != nil {
 		return InstructionSnapshot{}, err
 	}
-	providerCfg, _ := runtime.Snapshot.Config().Providers.Get(model.ModelCfg.Provider)
+	providerCfg, _ := activeSnapshot.Config().Providers.Get(model.ModelCfg.Provider)
 	instructions = appendRuntimeInstructions(
 		instructions,
 		providerCfg.SystemPromptPrefix,

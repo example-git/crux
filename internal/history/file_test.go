@@ -16,7 +16,7 @@ func TestLatestCheckpointFilesFollowTurnBoundaries(t *testing.T) {
 
 	conn, err := db.Connect(t.Context(), t.TempDir())
 	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, conn.Close()) })
+	t.Cleanup(func() { require.NoError(t, db.ReleaseConnection(conn)) })
 	queries := db.New(conn)
 	workspace := t.TempDir()
 	files, err := NewServiceWithSnapshots(queries, conn, t.TempDir(), workspace)

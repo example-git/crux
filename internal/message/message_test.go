@@ -175,7 +175,7 @@ func TestLegacyProviderMetadataMigratesFromDatabaseAndSurvivesRestart(t *testing
 func TestUnknownProviderMetadataSurvivesDatabaseUpdate(t *testing.T) {
 	conn, err := db.Connect(t.Context(), t.TempDir())
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = conn.Close() })
+	t.Cleanup(func() { _ = db.ReleaseConnection(conn) })
 
 	q := db.New(conn)
 	sessions := session.NewService(q, conn)
@@ -231,7 +231,7 @@ func (s *slowUpdateQuerier) UpdateMessage(ctx context.Context, arg db.UpdateMess
 func TestCommitCompactionAtomicallyInstallsCheckpoint(t *testing.T) {
 	conn, err := db.Connect(t.Context(), t.TempDir())
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = conn.Close() })
+	t.Cleanup(func() { _ = db.ReleaseConnection(conn) })
 
 	q := db.New(conn)
 	sessions := session.NewService(q, conn)
@@ -301,7 +301,7 @@ func TestCommitCompactionAtomicallyInstallsCheckpoint(t *testing.T) {
 func TestCommitCompactionRollsBackWhenCheckpointUpdateFails(t *testing.T) {
 	conn, err := db.Connect(t.Context(), t.TempDir())
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = conn.Close() })
+	t.Cleanup(func() { _ = db.ReleaseConnection(conn) })
 
 	q := db.New(conn)
 	sessions := session.NewService(q, conn)
@@ -368,7 +368,7 @@ func TestCommitCompactionRollsBackWhenCheckpointUpdateFails(t *testing.T) {
 func TestRollbackAtomicallyDeletesSuffixAndRepairsSession(t *testing.T) {
 	conn, err := db.Connect(t.Context(), t.TempDir())
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = conn.Close() })
+	t.Cleanup(func() { _ = db.ReleaseConnection(conn) })
 
 	q := db.New(conn)
 	sessions := session.NewService(q, conn)
@@ -436,7 +436,7 @@ func TestRollbackAtomicallyDeletesSuffixAndRepairsSession(t *testing.T) {
 func TestRollbackLeavesHistoryUntouchedWhenSessionRepairFails(t *testing.T) {
 	conn, err := db.Connect(t.Context(), t.TempDir())
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = conn.Close() })
+	t.Cleanup(func() { _ = db.ReleaseConnection(conn) })
 
 	q := db.New(conn)
 	sessions := session.NewService(q, conn)
@@ -492,7 +492,7 @@ func TestRollbackLeavesHistoryUntouchedWhenSessionRepairFails(t *testing.T) {
 func TestRollbackDrainsPendingUpdateWithoutResurrection(t *testing.T) {
 	conn, err := db.Connect(t.Context(), t.TempDir())
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = conn.Close() })
+	t.Cleanup(func() { _ = db.ReleaseConnection(conn) })
 
 	q := db.New(conn)
 	sessions := session.NewService(q, conn)
@@ -527,7 +527,7 @@ func newTestService(t *testing.T, opts ...ServiceOption) (Service, string) {
 	t.Helper()
 	conn, err := db.Connect(t.Context(), t.TempDir())
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = conn.Close() })
+	t.Cleanup(func() { _ = db.ReleaseConnection(conn) })
 
 	q := db.New(conn)
 	sessions := session.NewService(q, conn)
@@ -1005,7 +1005,7 @@ func TestFlush_WaitsForInFlightWrite(t *testing.T) {
 
 	conn, err := db.Connect(t.Context(), t.TempDir())
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = conn.Close() })
+	t.Cleanup(func() { _ = db.ReleaseConnection(conn) })
 
 	q := db.New(conn)
 	sessions := session.NewService(q, conn)
@@ -1069,7 +1069,7 @@ func TestFlushAll_WaitsForInFlightWrite(t *testing.T) {
 
 	conn, err := db.Connect(t.Context(), t.TempDir())
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = conn.Close() })
+	t.Cleanup(func() { _ = db.ReleaseConnection(conn) })
 
 	q := db.New(conn)
 	sessions := session.NewService(q, conn)
@@ -1162,7 +1162,7 @@ func TestUpdate_StructuralFlushUsesMustDeliver(t *testing.T) {
 
 			conn, err := db.Connect(t.Context(), t.TempDir())
 			require.NoError(t, err)
-			t.Cleanup(func() { _ = conn.Close() })
+			t.Cleanup(func() { _ = db.ReleaseConnection(conn) })
 
 			q := db.New(conn)
 			sessions := session.NewService(q, conn)
@@ -1215,7 +1215,7 @@ func TestUpdate_StructuralFlushUsesMustDeliver(t *testing.T) {
 func TestClonedSessionKeepsModelSelection(t *testing.T) {
 	conn, err := db.Connect(t.Context(), t.TempDir())
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = conn.Close() })
+	t.Cleanup(func() { _ = db.ReleaseConnection(conn) })
 	queries := db.New(conn)
 	sessions := session.NewService(queries, conn)
 	original, err := sessions.Create(t.Context(), "original")

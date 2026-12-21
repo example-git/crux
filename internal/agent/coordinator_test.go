@@ -131,9 +131,15 @@ func (m *mockSessionAgent) SetRuntime(runtime InstalledRuntime) {
 
 func (m *mockSessionAgent) Runtime() InstalledRuntime {
 	runtime := m.runtime
-	if runtime.LargeModel.Model == nil {
+	if runtime.LargeModel.Model == nil && runtime.LargeModel.ModelCfg.Provider == "" {
 		runtime.LargeModel = m.model
-		runtime.SmallModel = m.smallModel
+	}
+	if runtime.SmallModel.Model == nil && runtime.SmallModel.ModelCfg.Provider == "" {
+		if m.smallModel.Model != nil || m.smallModel.ModelCfg.Provider != "" {
+			runtime.SmallModel = m.smallModel
+		} else {
+			runtime.SmallModel = runtime.LargeModel
+		}
 	}
 	return runtime
 }
@@ -252,11 +258,17 @@ func skillNamed(items []*skills.Skill, name string) *skills.Skill {
 func newTestCoordinator(t *testing.T, env fakeEnv, providerID string, providerCfg config.ProviderConfig) *coordinator {
 	cfg := initTestConfig(t, env.workingDir)
 	cfg.Config().Providers.Set(providerID, providerCfg)
-	return &coordinator{
-		cfg:      cfg,
-		sessions: env.sessions,
-		messages: env.messages,
+	coord := &coordinator{
+		cfg:          cfg,
+		sessions:     env.sessions,
+		messages:     env.messages,
+		permissions:  env.permissions,
+		history:      env.history,
+		filetracker:  *env.filetracker,
+		skillTracker: skills.NewTracker(nil),
 	}
+	t.Cleanup(coord.stopReadiness)
+	return coord
 }
 
 func TestOpenAICompatExtraBodyDoesNotApplyLegacyDefaultsToExactOwner(t *testing.T) {
@@ -760,17 +772,19 @@ func TestBuildProviderAllowsExactCustomOwnerAgainstSameIDPlugin(t *testing.T) {
 
 // newMockAgent creates a mockSessionAgent with the given provider and run function.
 func newMockAgent(providerID string, maxTokens int64, snapshot config.RuntimeSnapshot, runFunc func(context.Context, SessionAgentCall) (*fantasy.AgentResult, error)) *mockSessionAgent {
-	return &mockSessionAgent{
-		model: Model{
-			CatalogModel: catalog.Model{
-				DefaultMaxTokens: maxTokens,
-			},
-			ModelCfg: config.SelectedModel{
-				Provider: providerID,
-			},
+	model := Model{
+		CatalogModel: catalog.Model{
+			DefaultMaxTokens: maxTokens,
 		},
-		runtime: InstalledRuntime{Snapshot: snapshot},
-		runFunc: runFunc,
+		ModelCfg: config.SelectedModel{
+			Provider: providerID,
+		},
+	}
+	return &mockSessionAgent{
+		model:      model,
+		smallModel: model,
+		runtime:    InstalledRuntime{Snapshot: snapshot},
+		runFunc:    runFunc,
 	}
 }
 
@@ -788,33 +802,57 @@ func agentResultWithText(text string) *fantasy.AgentResult {
 func TestCoordinatorSummarizeUsesCapturedRuntime(t *testing.T) {
 	const providerID = "test-provider"
 	environment := testEnv(t)
-	coord := newTestCoordinator(t, environment, providerID, config.ProviderConfig{ID: providerID})
-	cfg := coord.cfg.Config()
-	cfg.Providers.Set(providerID, config.ProviderConfig{ID: providerID})
-	coord.cfg = config.NewTestStore(cfg)
-	snapshot := coord.cfg.RuntimeSnapshot()
-	captured := InstalledRuntime{
-		LargeModel:            Model{ModelCfg: config.SelectedModel{Provider: providerID, Model: "captured-model"}},
-		Snapshot:              snapshot,
-		CodexCompactionV2:     true,
-		SummarizationFastMode: true,
+	providerCfg := config.ProviderConfig{
+		ID:      providerID,
+		Type:    openaicompat.Name,
+		BaseURL: "https://example.invalid/v1",
+		APIKey:  "test-key",
+		Owner:   &config.ProviderOwnerReference{Type: config.ProviderOwnerCustom, Construction: providerregistry.ConstructionOpenAICompat},
+		Models: []catalog.Model{
+			{ID: "captured-model", Name: "Captured", ContextWindow: 32000, DefaultMaxTokens: 4096},
+			{ID: "other-model", Name: "Other", ContextWindow: 32000, DefaultMaxTokens: 4096},
+		},
 	}
+	coord := newTestCoordinator(t, environment, providerID, providerCfg)
+	cfg := coord.cfg.Config()
+	cfg.Providers.Set(providerID, providerCfg)
+	selected := config.SelectedModel{Provider: providerID, Model: "captured-model"}
+	cfg.Models = map[config.SelectedModelType]config.SelectedModel{
+		config.SelectedModelTypeLarge: selected,
+		config.SelectedModelTypeSmall: selected,
+	}
+	cfg.Options.CodexCompactionV2 = true
+	cfg.Options.SummarizationFastMode = true
+	coord.cfg = config.NewTestStore(cfg)
+	coord.skillTracker = skills.NewTracker(nil)
+
+	created, err := environment.sessions.Create(t.Context(), "Summarize")
+	require.NoError(t, err)
+	encoded, err := json.Marshal(coord.cfg.RuntimeSnapshot().AgentModelState())
+	require.NoError(t, err)
+	created, err = environment.sessions.SetModels(t.Context(), created.ID, created.ModelRevision, encoded)
+	require.NoError(t, err)
+
+	owner, ok := coord.cfg.RuntimeSnapshot().ProviderOwner(providerID)
+	require.True(t, ok)
+	replacement := &config.OwnedSelectedModel{Owner: owner, Model: config.SelectedModel{Provider: providerID, Model: "other-model"}}
+	_, err = coord.cfg.OverrideModelsForOwners(config.AgentModelState{Large: replacement, Small: replacement})
+	require.NoError(t, err)
+
 	called := false
-	agent := &mockSessionAgent{
-		model:   captured.LargeModel,
-		runtime: captured,
+	coord.currentAgent = &mockSessionAgent{
 		summarizeRuntimeFunc: func(runtime InstalledRuntime) error {
 			called = true
-			require.Equal(t, captured.LargeModel.ModelCfg, runtime.LargeModel.ModelCfg)
-			require.Same(t, captured.Snapshot.Config(), runtime.Snapshot.Config())
+			require.Equal(t, created.ID, runtime.SessionID)
+			require.Equal(t, created.ModelRevision, runtime.ModelRevision)
+			require.Equal(t, selected, runtime.LargeModel.ModelCfg)
 			require.True(t, runtime.CodexCompactionV2)
 			require.True(t, runtime.SummarizationFastMode)
 			return nil
 		},
 	}
-	coord.currentAgent = agent
 
-	require.NoError(t, coord.Summarize(t.Context(), "session"))
+	require.NoError(t, coord.Summarize(t.Context(), created.ID))
 	require.True(t, called)
 }
 
@@ -2203,13 +2241,14 @@ func TestOAuthReasoningOptionsDisablesCanonicalAdapters(t *testing.T) {
 
 func TestRunSubAgentDisablesReasoningAfterProviderWarning(t *testing.T) {
 	env := testEnv(t)
-	providerCfg := config.ProviderConfig{
-		ID:    codex.ID,
-		Owner: &config.ProviderOwnerReference{Type: config.ProviderOwnerCore, Construction: providerregistry.ConstructionCodex},
-	}
-	coord := newTestCoordinator(t, env, codex.ID, providerCfg)
 	registration, registered := integratedRegistration(t, codex.ID)
 	require.True(t, registered)
+	providerCfg := config.ProviderConfig{
+		ID:     codex.ID,
+		Plugin: &config.ProviderPluginReference{ID: registration.Manifest.ID, Version: registration.Manifest.Version},
+		Owner:  &config.ProviderOwnerReference{Type: config.ProviderOwnerPlugin, Construction: registration.Construction, CompatibilityAdapter: registration.CompatibilityAdapter},
+	}
+	coord := newTestCoordinator(t, env, codex.ID, providerCfg)
 	coord.cfg = config.NewTestStoreWithRegistrations(coord.cfg.Config(), registration)
 	parentSession, err := env.sessions.Create(t.Context(), "Parent")
 	require.NoError(t, err)

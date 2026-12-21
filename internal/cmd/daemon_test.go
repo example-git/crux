@@ -96,9 +96,11 @@ func TestServerSetupEnrollmentTTLDefaultRemainsTenMinutes(t *testing.T) {
 }
 
 func TestServerDaemonInstallRejectsNonLinux(t *testing.T) {
-	if runtime.GOOS == "linux" {
-		t.Skip("non-Linux contract")
-	}
+	t.Setenv("CRUX_GLOBAL_DATA", t.TempDir())
 	err := daemonInstallCmd.RunE(daemonInstallCmd, nil)
-	require.EqualError(t, err, "server daemon installation is only supported on Linux")
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		require.EqualError(t, err, "server daemon management is only supported on Linux and macOS")
+		return
+	}
+	require.ErrorContains(t, err, "network authentication is not ready")
 }

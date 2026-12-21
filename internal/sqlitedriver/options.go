@@ -1,6 +1,9 @@
 package sqlitedriver
 
 import (
+	"database/sql/driver"
+	"errors"
+	"io"
 	"net/url"
 	"path/filepath"
 	"strings"
@@ -18,6 +21,30 @@ type Options struct {
 	CreateIfMissing bool
 	TxLockImmediate bool
 	Pragmas         []Pragma
+	OnClose         func() error
+}
+
+type closingConnector struct {
+	driver.Connector
+	onClose func() error
+}
+
+func (c *closingConnector) Close() error {
+	var err error
+	if closer, ok := c.Connector.(io.Closer); ok {
+		err = closer.Close()
+	}
+	if c.onClose != nil {
+		err = errors.Join(err, c.onClose())
+	}
+	return err
+}
+
+func wrapConnector(connector driver.Connector, onClose func() error) driver.Connector {
+	if onClose == nil {
+		return connector
+	}
+	return &closingConnector{Connector: connector, onClose: onClose}
 }
 
 func fileURI(path string) string {

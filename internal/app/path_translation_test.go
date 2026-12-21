@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"testing"
 
 	"github.com/example-git/crux/internal/db"
@@ -24,7 +25,7 @@ func TestPathTranslationSettingsValidateScopeAndPreserveRevisions(t *testing.T) 
 	require.NoError(t, err)
 	provider := pathtranslate.Scope{Kind: "provider", Provider: "available"}
 	model := pathtranslate.Scope{Kind: "model", Provider: "available", Model: "model"}
-	settings := pathtranslate.Settings{Enabled: true, Targets: []pathtranslate.Target{{Path: "/nonexistent/large protected tree", Recursive: true, CensorImages: true}}}
+	settings := pathtranslate.Settings{Enabled: true, Targets: []pathtranslate.Target{{Path: filepath.Join(dir, "nonexistent", "large protected tree"), Recursive: true, CensorImages: true}}}
 	for _, scope := range []pathtranslate.Scope{provider, model} {
 		_, err := app.SavePathTranslation(t.Context(), pathtranslate.Policy{Scope: scope, Settings: settings}, nil)
 		require.ErrorContains(t, err, "only session scope")

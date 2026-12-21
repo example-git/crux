@@ -47,6 +47,9 @@ func TestRemoteProjectSessionsWithoutWorkspaceAttachment(t *testing.T) {
 }
 
 func TestRemoteProjectSessionsConfinesPathsAndRequiresAuthentication(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	native := NewServer(nil, "tcp", "0.0.0.0:9090")
 	t.Cleanup(func() { _ = native.Close() })
 	root, outside := t.TempDir(), t.TempDir()

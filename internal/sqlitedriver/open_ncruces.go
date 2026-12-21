@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/url"
 
-	"github.com/ncruces/go-sqlite3"
 	"github.com/ncruces/go-sqlite3/driver"
 )
 
@@ -22,25 +21,16 @@ func Open(path string, opts Options) (*sql.DB, error) {
 	if opts.TxLockImmediate {
 		params.Set("_txlock", "immediate")
 	}
+	for _, pragma := range opts.Pragmas {
+		params.Add("_pragma", fmt.Sprintf("%s(%s)", pragma.Name, pragma.Value))
+	}
 	dsn := fileURI(path)
 	if encoded := params.Encode(); encoded != "" {
 		dsn += "?" + encoded
 	}
-	var initConn func(*sqlite3.Conn) error
-	if len(opts.Pragmas) > 0 {
-		pragmas := append([]Pragma(nil), opts.Pragmas...)
-		initConn = func(c *sqlite3.Conn) error {
-			for _, pragma := range pragmas {
-				if err := c.Exec(fmt.Sprintf("PRAGMA %s = %s;", pragma.Name, pragma.Value)); err != nil {
-					return fmt.Errorf("failed to set pragma %q: %w", pragma.Name, err)
-				}
-			}
-			return nil
-		}
-	}
-	db, err := driver.Open(dsn, initConn)
+	connector, err := (&driver.SQLite{}).OpenConnector(dsn)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open database: %w", err)
 	}
-	return db, nil
+	return sql.OpenDB(wrapConnector(connector, opts.OnClose)), nil
 }

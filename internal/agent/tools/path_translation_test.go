@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -147,7 +148,11 @@ func TestShellAliasDecodingPreservesArgumentBoundaries(t *testing.T) {
 	require.NoError(t, err)
 	protected := filepath.Join(root, "private $folder 'with spaces'")
 	require.NoError(t, os.Mkdir(protected, 0o700))
-	original := filepath.Join(protected, "literal* $name 'quote'.txt")
+	filename := "literal* $name 'quote'.txt"
+	if runtime.GOOS == "windows" {
+		filename = "literal [bracket] $name 'quote'.txt"
+	}
+	original := filepath.Join(protected, filename)
 	require.NoError(t, os.WriteFile(original, []byte("read the exact original"), 0o600))
 	state := t.TempDir()
 	conn, err := db.Connect(t.Context(), state)

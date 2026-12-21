@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"path/filepath"
 	"strings"
 	"unicode"
 )
@@ -83,9 +84,16 @@ func transformPathTokens(text string, transform func(string) (string, error)) (s
 				continue
 			}
 		}
-		end := strings.IndexFunc(text, func(char rune) bool {
+		scanOffset := 0
+		if filepath.Separator == '\\' && len(text) >= 3 && ((text[0] >= 'A' && text[0] <= 'Z') || (text[0] >= 'a' && text[0] <= 'z')) && text[1] == ':' && (text[2] == '\\' || text[2] == '/') {
+			scanOffset = 2
+		}
+		end := strings.IndexFunc(text[scanOffset:], func(char rune) bool {
 			return unicode.IsSpace(char) || strings.ContainsRune("\"'`<>[]{}(),;|=&:", char)
 		})
+		if end >= 0 {
+			end += scanOffset
+		}
 		if end == 0 {
 			output.WriteByte(text[0])
 			text = text[1:]

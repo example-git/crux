@@ -31,6 +31,12 @@ func NewAuthRefreshModel(inner fantasy.LanguageModel, policy manifest.RetryPolic
 
 func (*authRefreshModel) HandlesAuthenticationRefresh() bool { return true }
 
+func (m *authRefreshModel) ResetConversationChain(sessionID string) {
+	if resetter, ok := m.LanguageModel.(interface{ ResetConversationChain(string) }); ok {
+		resetter.ResetConversationChain(sessionID)
+	}
+}
+
 type authModelCall struct {
 	ctx       context.Context
 	model     fantasy.LanguageModel

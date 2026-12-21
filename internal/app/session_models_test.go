@@ -13,7 +13,7 @@ func TestSessionModelsValidateOwnersAndPreserveGoal(t *testing.T) {
 	app, models := newAgentRecoveryTestApp(t)
 	conn, err := db.Connect(t.Context(), t.TempDir())
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = conn.Close() })
+	t.Cleanup(func() { _ = db.ReleaseConnection(conn) })
 	app.Sessions = session.NewService(db.New(conn), conn)
 	current, err := app.Sessions.Create(t.Context(), "session")
 	require.NoError(t, err)

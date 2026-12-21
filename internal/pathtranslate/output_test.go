@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -21,6 +22,9 @@ func TestShellOutputReferencesResolveEncounteredNames(t *testing.T) {
 	translator, err := New(names, policy.Settings, root)
 	require.NoError(t, err)
 	filename := "confidential \"name\" 日本.txt"
+	if runtime.GOOS == "windows" {
+		filename = "confidential 'name' 日本.txt"
+	}
 	file := filepath.Join(root, filename)
 	require.NoError(t, os.WriteFile(file, []byte("unchanged"), 0o600))
 	for _, output := range []string{filename + "\n", "-rw------- 1 owner group 9 Oct 31 " + filename + "\n", "result\t" + filename + "\n"} {
@@ -77,7 +81,8 @@ func TestTextTranslatesExistingUnquotedDescendantWithSpaces(t *testing.T) {
 func TestTextSelectedFilenameOutsideWorkingDirectory(t *testing.T) {
 	store, _ := testStore(t)
 	policy := testPolicy(t, store, Scope{Kind: "session", SessionID: "selected-file"})
-	policy.Settings.Targets = []Target{{Path: "/private/elsewhere/selected-file.txt"}}
+	selected := testPath("private", "elsewhere", "selected-file.txt")
+	policy.Settings.Targets = []Target{{Path: selected}}
 	names, err := store.Names(t.Context())
 	require.NoError(t, err)
 	translator, err := New(names, policy.Settings, t.TempDir())
@@ -88,13 +93,13 @@ func TestTextSelectedFilenameOutsideWorkingDirectory(t *testing.T) {
 	alias := strings.Fields(translated)[1]
 	resolved, err := translator.ResolvePath(t.Context(), alias)
 	require.NoError(t, err)
-	require.Equal(t, "/private/elsewhere/selected-file.txt", resolved)
+	require.Equal(t, selected, resolved)
 }
 
 func TestTextSelectedSpacedFilenameOutsideWorkingDirectory(t *testing.T) {
 	store, _ := testStore(t)
 	policy := testPolicy(t, store, Scope{Kind: "session", SessionID: "selected-spaced-file"})
-	selected := "/private/elsewhere/selected name 日本.txt"
+	selected := testPath("private", "elsewhere", "selected name 日本.txt")
 	policy.Settings.Targets = []Target{{Path: selected}}
 	names, err := store.Names(t.Context())
 	require.NoError(t, err)
@@ -107,7 +112,7 @@ func TestTextSelectedSpacedFilenameOutsideWorkingDirectory(t *testing.T) {
 	resolved, err := translator.ResolvePath(t.Context(), alias)
 	require.NoError(t, err)
 	require.Equal(t, selected, resolved)
-	unprotected := "/public/selected name 日本.txt"
+	unprotected := testPath("public", "selected name 日本.txt")
 	translated, err = translator.Text(t.Context(), "Read "+unprotected+" next.")
 	require.NoError(t, err)
 	require.Equal(t, "Read "+unprotected+" next.", translated)
@@ -116,7 +121,7 @@ func TestTextSelectedSpacedFilenameOutsideWorkingDirectory(t *testing.T) {
 func TestTextSelectedBasenameBoundariesAndAmbiguity(t *testing.T) {
 	store, _ := testStore(t)
 	policy := testPolicy(t, store, Scope{Kind: "session", SessionID: "basename-boundaries"})
-	selected := "/private/elsewhere/selected name 日本.txt"
+	selected := testPath("private", "elsewhere", "selected name 日本.txt")
 	policy.Settings.Targets = []Target{{Path: selected}}
 	names, err := store.Names(t.Context())
 	require.NoError(t, err)
@@ -128,12 +133,13 @@ func TestTextSelectedBasenameBoundariesAndAmbiguity(t *testing.T) {
 		require.NotContains(t, translated, "selected name 日本.txt")
 		require.Contains(t, translated, AliasPrefix)
 	}
-	for _, input := range []string{"Read selected name 日本.txt.backup", "Read /public/selected name 日本.txt", "Read /public/selected name 日本.txt/child"} {
+	unprotected := testPath("public", "selected name 日本.txt")
+	for _, input := range []string{"Read selected name 日本.txt.backup", "Read " + unprotected, "Read " + filepath.Join(unprotected, "child")} {
 		translated, err := translator.Text(t.Context(), input)
 		require.NoError(t, err)
 		require.Equal(t, input, translated)
 	}
-	policy.Settings.Targets = append(policy.Settings.Targets, Target{Path: "/private/another/selected name 日本.txt"})
+	policy.Settings.Targets = append(policy.Settings.Targets, Target{Path: testPath("private", "another", "selected name 日本.txt")})
 	translator, err = New(names, policy.Settings, t.TempDir())
 	require.NoError(t, err)
 	_, err = translator.Text(t.Context(), "Read selected name 日本.txt next.")

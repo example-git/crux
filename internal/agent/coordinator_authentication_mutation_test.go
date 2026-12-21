@@ -132,6 +132,10 @@ func (f coordinatorAuthenticationFixture) session(t *testing.T, title string) st
 	t.Helper()
 	session, err := f.environment.sessions.Create(t.Context(), title)
 	require.NoError(t, err)
+	encoded, err := json.Marshal(f.store.RuntimeSnapshot().AgentModelState())
+	require.NoError(t, err)
+	_, err = f.environment.sessions.SetModels(t.Context(), session.ID, session.ModelRevision, encoded)
+	require.NoError(t, err)
 	// A prior user turn prevents the unrelated automatic first-turn title
 	// goroutine. Title generation is exercised explicitly and synchronously.
 	_, err = f.environment.messages.Create(t.Context(), session.ID, message.CreateMessageParams{Role: message.User, Parts: []message.ContentPart{message.TextContent{Text: "previous user turn"}}})

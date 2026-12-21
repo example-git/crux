@@ -57,7 +57,7 @@ func testEnv(t *testing.T) fakeEnv {
 	lspClients := csync.NewMap[string, *lsp.Client]()
 
 	t.Cleanup(func() {
-		conn.Close()
+		_ = db.ReleaseConnection(conn)
 	})
 
 	return fakeEnv{

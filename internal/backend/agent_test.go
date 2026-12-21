@@ -13,6 +13,7 @@ import (
 	"github.com/example-git/crux/internal/agent"
 	"github.com/example-git/crux/internal/app"
 	"github.com/example-git/crux/internal/config"
+	"github.com/example-git/crux/internal/fsext"
 	"github.com/example-git/crux/internal/imageattachment"
 	"github.com/example-git/crux/internal/message"
 	"github.com/example-git/crux/internal/proto"
@@ -174,12 +175,14 @@ func TestSendMessage_MaterializesWorkspaceImagesInOrder(t *testing.T) {
 			ws := insertAgentWorkspace(t, b, coord)
 			imagePath := filepath.Join(ws.resolvedPath, "pixel.png")
 			require.NoError(t, os.WriteFile(imagePath, content, 0o600))
+			expectedPath, err := fsext.CanonicalPath(imagePath)
+			require.NoError(t, err)
 			requestedPath := "pixel.png"
 			if absolute {
 				requestedPath = imagePath
 			}
 
-			err := b.SendMessage(ws.ID, proto.AgentMessage{
+			err = b.SendMessage(ws.ID, proto.AgentMessage{
 				SessionID: "S1",
 				InputParts: []proto.AgentInputPart{
 					{Type: "text", Text: "before"},
@@ -191,7 +194,7 @@ func TestSendMessage_MaterializesWorkspaceImagesInOrder(t *testing.T) {
 			require.NoError(t, err)
 			parts := <-coord.parts
 			require.Equal(t, message.TextContent{Text: "before"}, parts[0])
-			require.Equal(t, message.BinaryContent{Path: requestedPath, MIMEType: "image/png", Data: content}, parts[1])
+			require.Equal(t, message.BinaryContent{Path: expectedPath, MIMEType: "image/png", Data: content}, parts[1])
 			require.Equal(t, message.TextContent{Text: "after"}, parts[2])
 			close(coord.release)
 			ws.runWG.Wait()

@@ -47,9 +47,11 @@ func (t *Translator) ReferencedText(ctx context.Context, text, metadata string) 
 			output.WriteString(text[reference.Start:reference.End])
 		} else {
 			spelling := text[reference.Start:reference.End]
-			name := strings.TrimRight(spelling, string(filepath.Separator))
+			name := strings.TrimRight(spelling, string(filepath.Separator)+"/")
 			if reference.Base || name == filepath.Base(reference.Path) {
 				path = filepath.Base(path)
+			} else if filepath.Separator == '\\' && strings.Contains(spelling, "/") && !strings.Contains(spelling, "\\") {
+				path = filepath.ToSlash(path)
 			}
 			output.WriteString(path)
 			output.WriteString(spelling[len(name):])
@@ -165,7 +167,7 @@ func searchPathMetadata(text, metadata, toolName string) (string, error) {
 		} else if mode == "content" {
 			if filepath.IsAbs(line) && strings.HasSuffix(line, ":") {
 				end = len(line) - 1
-			} else if strings.HasPrefix(line, "  /") {
+			} else if strings.HasPrefix(line, "  ") && filepath.IsAbs(line[2:]) {
 				start, end = 2, len(line)
 			}
 		}

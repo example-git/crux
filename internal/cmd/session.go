@@ -125,7 +125,7 @@ func sessionSetup(cmd *cobra.Command) (context.Context, *sessionServices, func()
 		messages: message.NewService(queries),
 		cfg:      cfg,
 	}
-	return ctx, svc, func() { conn.Close() }, nil
+	return ctx, svc, func() { _ = db.ReleaseConnection(conn) }, nil
 }
 
 func runSessionList(cmd *cobra.Command, _ []string) error {

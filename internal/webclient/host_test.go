@@ -64,7 +64,8 @@ func TestWebHostWorkspaceDirectoryCreation(t *testing.T) {
 }
 
 func TestWebHostNativeSettingsAndAgent(t *testing.T) {
-	root := t.TempDir()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
 	for _, key := range []string{"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "CRUX_GLOBAL_CONFIG", "CRUX_GLOBAL_DATA", "CRUX_CACHE_DIR", "AI_CLI_DIR"} {
 		path := filepath.Join(root, key)
 		t.Setenv(key, path)
@@ -243,6 +244,9 @@ func TestWebHostNativeSettingsAndAgent(t *testing.T) {
 	var models config.AgentModelState
 	request("POST", base+"/config/model", proto.ConfigModelRequest{Scope: config.ScopeGlobal, ModelType: config.SelectedModelTypeLarge, Model: config.SelectedModel{Provider: "web-fixture", Model: "model-b", MaxTokens: 512}, Owner: *selected.Owner}, &models)
 	request("POST", base+"/agent/update", proto.AgentUpdateRequest{State: models}, &struct{}{})
+	require.Equal(t, http.StatusOK, request("PUT", base+"/sessions/"+session.ID, map[string]any{
+		"model_selection": proto.SessionModelsRequest{Models: models, Revision: session.ModelRevision},
+	}, &session))
 	fresh, err := config.Init(workdir, "", false)
 	require.NoError(t, err)
 	require.Equal(t, "model-b", fresh.Config().Models[config.SelectedModelTypeLarge].Model)

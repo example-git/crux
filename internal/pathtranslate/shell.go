@@ -2,6 +2,7 @@ package pathtranslate
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 
 	"mvdan.cc/sh/v3/expand"
@@ -50,6 +51,9 @@ func (t *Translator) ResolveShell(ctx context.Context, command string) (string, 
 				if err != nil {
 					return nil, err
 				}
+				if filepath.Separator == '\\' && resolved != literal {
+					resolved = filepath.ToSlash(resolved)
+				}
 				replacement, err := shellLiteral(resolved)
 				if err != nil {
 					return nil, err
@@ -60,6 +64,9 @@ func (t *Translator) ResolveShell(ctx context.Context, command string) (string, 
 				prefix, path := "", value.Value
 				if before, after, found := strings.Cut(path, "="); found {
 					prefix, path = before+"=", after
+				}
+				if filepath.Separator == '\\' {
+					path = filepath.ToSlash(path)
 				}
 				components := strings.Split(path, "/")
 				lastAlias := -1
@@ -74,6 +81,9 @@ func (t *Translator) ResolveShell(ctx context.Context, command string) (string, 
 				resolved, err := t.ResolvePath(ctx, strings.Join(components[:lastAlias+1], "/"))
 				if err != nil {
 					return nil, err
+				}
+				if filepath.Separator == '\\' {
+					resolved = filepath.ToSlash(resolved)
 				}
 				suffix := ""
 				if lastAlias+1 < len(components) {

@@ -1494,7 +1494,16 @@ func filterSlice(data []string, mask []string, include bool) []string {
 }
 
 func (c *Config) SetupAgents() {
-	allowedTools := resolveAllowedTools(allToolNames(), c.Options.DisabledTools)
+	if c == nil {
+		return
+	}
+	var disabledTools []string
+	var contextPaths []string
+	if c.Options != nil {
+		disabledTools = c.Options.DisabledTools
+		contextPaths = c.Options.ContextPaths
+	}
+	allowedTools := resolveAllowedTools(allToolNames(), disabledTools)
 
 	agents := map[string]Agent{
 		AgentCoder: {
@@ -1502,7 +1511,7 @@ func (c *Config) SetupAgents() {
 			Name:         "Coder",
 			Description:  "An agent that helps with executing coding tasks.",
 			Model:        SelectedModelTypeLarge,
-			ContextPaths: c.Options.ContextPaths,
+			ContextPaths: contextPaths,
 			AllowedTools: allowedTools,
 		},
 
@@ -1511,7 +1520,7 @@ func (c *Config) SetupAgents() {
 			Name:         "Task",
 			Description:  "An agent that helps with searching for context and finding implementation details.",
 			Model:        SelectedModelTypeLarge,
-			ContextPaths: c.Options.ContextPaths,
+			ContextPaths: contextPaths,
 			AllowedTools: resolveReadOnlyTools(allowedTools),
 			// NO MCPs or LSPs by default
 			AllowedMCP: map[string][]string{},

@@ -25,7 +25,7 @@ func TestCustomFolderLabelRoundTripAndStableIdentity(t *testing.T) {
 	require.NoError(t, err)
 	translated, err := translator.Path(t.Context(), file)
 	require.NoError(t, err)
-	require.Contains(t, translated, "/My library 日本語/")
+	require.Contains(t, translated, string(filepath.Separator)+"My library 日本語"+string(filepath.Separator))
 	require.NotContains(t, translated, "secret")
 	require.NotContains(t, translated, "original private name")
 	resolved, err := translator.ResolvePath(t.Context(), translated)
@@ -41,10 +41,10 @@ func TestCustomFolderLabelRoundTripAndStableIdentity(t *testing.T) {
 	require.Equal(t, "Read '"+root+"' next.", resolved)
 	command, err := translator.ResolveShell(t.Context(), "ls '"+rootAlias+"'")
 	require.NoError(t, err)
-	require.Contains(t, command, root)
+	require.Contains(t, command, filepath.ToSlash(root))
 	command, err = translator.ResolveShell(t.Context(), "ls \""+rootAlias+"\"")
 	require.NoError(t, err)
-	require.Contains(t, command, root)
+	require.Contains(t, command, filepath.ToSlash(root))
 	text, err := translator.Text(t.Context(), "Read "+root+" next.")
 	require.NoError(t, err)
 	require.Contains(t, text, "My library 日本語")
@@ -77,26 +77,28 @@ func TestCustomFolderLabelRoundTripAndStableIdentity(t *testing.T) {
 }
 
 func TestFolderLabelValidationAndImageDefault(t *testing.T) {
+	protected := testPath("protected")
+	tmpDir := testPath("tmp")
 	for _, label := range []string{".", "..", "x/y", "x\\y", " spaced ", "new\nline", "pt_" + strings.Repeat("a", 64)} {
-		require.Error(t, (Settings{Targets: []Target{{Path: "/protected", Label: label}}}).Validate())
+		require.Error(t, (Settings{Targets: []Target{{Path: protected, Label: label}}}).Validate())
 	}
-	require.Error(t, (Settings{Targets: []Target{{Path: "/one", Label: "Same"}, {Path: "/two", Label: "Same"}}}).Validate())
+	require.Error(t, (Settings{Targets: []Target{{Path: testPath("one"), Label: "Same"}, {Path: testPath("two"), Label: "Same"}}}).Validate())
 	store, _ := testStore(t)
 	censor := false
 	policy, err := store.Save(t.Context(), Policy{Scope: Scope{Kind: "session", SessionID: "empty"}, Settings: Settings{Enabled: true, CensorImages: &censor}})
 	require.NoError(t, err)
 	names, err := store.Names(t.Context())
 	require.NoError(t, err)
-	translator, err := New(names, policy.Settings, "/tmp")
+	translator, err := New(names, policy.Settings, tmpDir)
 	require.NoError(t, err)
-	require.False(t, translator.Protected("/tmp/anything"))
-	policy.Settings.Targets = []Target{{Path: "/protected", Recursive: true, CensorImages: true}}
-	translator, err = New(names, policy.Settings, "/tmp")
+	require.False(t, translator.Protected(filepath.Join(tmpDir, "anything")))
+	policy.Settings.Targets = []Target{{Path: protected, Recursive: true, CensorImages: true}}
+	translator, err = New(names, policy.Settings, tmpDir)
 	require.NoError(t, err)
-	require.False(t, translator.CensorImage("/protected/picture.png"))
+	require.False(t, translator.CensorImage(filepath.Join(protected, "picture.png")))
 	censor = true
-	translator, err = New(names, policy.Settings, "/tmp")
+	translator, err = New(names, policy.Settings, tmpDir)
 	require.NoError(t, err)
-	require.True(t, translator.CensorImage("/protected/picture.png"))
-	require.False(t, translator.CensorImage("/outside/picture.png"))
+	require.True(t, translator.CensorImage(filepath.Join(protected, "picture.png")))
+	require.False(t, translator.CensorImage(testPath("outside", "picture.png")))
 }

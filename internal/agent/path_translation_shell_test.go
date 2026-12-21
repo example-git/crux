@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -73,7 +74,11 @@ func TestPathTranslationShellOutputAndRestart(t *testing.T) {
 	bash := translatedTool{AgentTool: codexBoundedTools([]fantasy.AgentTool{tools.NewBashTool(manager, permissions, root)}, Model{InstructionPolicy: fantasy.InstructionPolicyCodex, ModelCfg: config.SelectedModel{Model: "gpt-5.2"}})[0]}
 	alias, err := translator.Path(ctx, protected)
 	require.NoError(t, err)
-	input, err := json.Marshal(tools.BashParams{Command: "ls -1 " + alias})
+	lsCmd := "ls -1 "
+	if runtime.GOOS == "windows" {
+		lsCmd = "ls -p "
+	}
+	input, err := json.Marshal(tools.BashParams{Command: lsCmd + alias})
 	require.NoError(t, err)
 	call := fantasy.ToolCall{ID: "list", Name: "bash", Input: string(input)}
 	response, err := bash.Run(ctx, call)
@@ -99,7 +104,7 @@ func TestPathTranslationShellOutputAndRestart(t *testing.T) {
 	original, err := os.ReadFile(firstFile)
 	require.NoError(t, err)
 	require.Equal(t, "real original content", string(original))
-	input, err = json.Marshal(tools.BashParams{Command: "ls -1 " + alias + "; sleep 2", RunInBackground: true})
+	input, err = json.Marshal(tools.BashParams{Command: lsCmd + alias + "; sleep 2", RunInBackground: true})
 	require.NoError(t, err)
 	call.Input, call.ID = string(input), "background"
 	response, err = bash.Run(ctx, call)

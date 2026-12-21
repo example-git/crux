@@ -3,6 +3,7 @@ package webclient
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -39,6 +40,8 @@ func TestInstructionFileEmptyDocumentAndPermissions(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "AGENTS.md")
 	require.NoError(t, os.WriteFile(path, []byte("before"), 0o600))
 	require.NoError(t, os.Chmod(path, 0o640))
+	beforeInfo, err := os.Stat(path)
+	require.NoError(t, err)
 	before, err := readInstructionFile(path)
 	require.NoError(t, err)
 	empty, err := saveInstructionFile(path, "", before.Revision)
@@ -48,7 +51,10 @@ func TestInstructionFileEmptyDocumentAndPermissions(t *testing.T) {
 	require.NotEmpty(t, empty.Revision)
 	info, err := os.Stat(path)
 	require.NoError(t, err)
-	require.Equal(t, os.FileMode(0o640), info.Mode().Perm())
+	if runtime.GOOS != "windows" {
+		require.Equal(t, os.FileMode(0o640), info.Mode().Perm())
+	}
+	require.Equal(t, beforeInfo.Mode().Perm(), info.Mode().Perm())
 	_, err = saveInstructionFile(path, "stale create", "")
 	require.ErrorIs(t, err, errInstructionFileChanged)
 }

@@ -50,7 +50,7 @@ func newRealCoordinator(t *testing.T) (*gatedCoordinator, session.Service, messa
 	t.Setenv("CRUX_CACHE_DIR", filepath.Join(providerRoot, "cache"))
 	conn, err := db.Connect(t.Context(), t.TempDir())
 	require.NoError(t, err)
-	t.Cleanup(func() { conn.Close() })
+	t.Cleanup(func() { _ = db.ReleaseConnection(conn) })
 
 	q := db.New(conn)
 	sessions := session.NewService(q, conn)
