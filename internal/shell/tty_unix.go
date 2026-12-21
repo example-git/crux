@@ -9,11 +9,13 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"runtime"
 	"syscall"
 	"time"
 
 	"github.com/creack/pty"
 	"github.com/muesli/cancelreader"
+	"golang.org/x/sys/unix"
 	"golang.org/x/term"
 	"mvdan.cc/sh/v3/expand"
 	"mvdan.cc/sh/v3/interp"
@@ -67,27 +69,52 @@ func ttyExecHandler(terminal *os.File) interp.ExecHandlerFunc {
 				resultErr = errors.Join(resultErr, err)
 			}
 		}()
-		ptmx, err := pty.StartWithSize(&cmd, &pty.Winsize{Rows: rows, Cols: cols})
+		ptmx, tty, err := pty.Open()
 		if err != nil {
 			return exitStatusFromError(ctx, hc.Stderr, err)
 		}
-
+		if err := pty.Setsize(ptmx, &pty.Winsize{Rows: rows, Cols: cols}); err != nil {
+			_ = tty.Close()
+			_ = ptmx.Close()
+			return exitStatusFromError(ctx, hc.Stderr, err)
+		}
 		reader, err := cancelreader.NewReader(terminal)
 		if err != nil {
+			_ = tty.Close()
 			_ = ptmx.Close()
-			_ = cmd.Process.Kill()
-			_ = cmd.Wait()
 			return fmt.Errorf("prepare terminal input: %w", err)
 		}
+
+		cmd.Stdin = tty
+		cmd.Stdout = tty
+		cmd.Stderr = tty
+		if cmd.SysProcAttr == nil {
+			cmd.SysProcAttr = &syscall.SysProcAttr{}
+		}
+		cmd.SysProcAttr.Setsid = true
+		cmd.SysProcAttr.Setctty = true
+
+		outputReady := make(chan struct{})
+		outputDone := make(chan struct{})
+		go func() {
+			close(outputReady)
+			_, _ = io.Copy(hc.Stdout, ptmx)
+			close(outputDone)
+		}()
+		<-outputReady
+
+		if err := cmd.Start(); err != nil {
+			_ = reader.Cancel()
+			_ = tty.Close()
+			_ = ptmx.Close()
+			<-outputDone
+			return exitStatusFromError(ctx, hc.Stderr, err)
+		}
+
 		inputDone := make(chan struct{})
 		go func() {
 			_, _ = io.Copy(ptmx, reader)
 			close(inputDone)
-		}()
-		outputDone := make(chan struct{})
-		go func() {
-			_, _ = io.Copy(hc.Stdout, ptmx)
-			close(outputDone)
 		}()
 
 		processDone := make(chan struct{})
@@ -105,6 +132,19 @@ func ttyExecHandler(terminal *os.File) interp.ExecHandlerFunc {
 		close(processDone)
 		stop()
 		_ = reader.Cancel()
+
+		drainDeadline := time.Now().Add(250 * time.Millisecond)
+		for time.Now().Before(drainDeadline) {
+			pollFds := []unix.PollFd{{Fd: int32(ptmx.Fd()), Events: unix.POLLIN}}
+			n, pollErr := unix.Poll(pollFds, 0)
+			if pollErr != nil || n == 0 || pollFds[0].Revents&unix.POLLIN == 0 {
+				break
+			}
+			runtime.Gosched()
+			time.Sleep(time.Millisecond)
+		}
+		_ = tty.Close()
+
 		drainTimer := time.NewTimer(250 * time.Millisecond)
 		select {
 		case <-outputDone:

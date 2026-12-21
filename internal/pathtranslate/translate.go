@@ -90,7 +90,17 @@ func New(names *Names, settings Settings, cwd string) (*Translator, error) {
 	return translator, nil
 }
 
+func pathSeparators() string {
+	if filepath.Separator == '\\' {
+		return `/\`
+	}
+	return "/"
+}
+
 func (t *Translator) absolute(path string) string {
+	if filepath.Separator == '\\' && len(path) > 0 && (path[0] == '\\' || path[0] == '/') && filepath.VolumeName(path) == "" {
+		return filepath.Clean(filepath.VolumeName(t.cwd) + path)
+	}
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(t.cwd, path)
 	}
@@ -273,6 +283,9 @@ func (t *Translator) Text(ctx context.Context, text string) (string, error) {
 	}
 	return transformPathTokens(text, func(token string) (string, error) {
 		if !strings.ContainsRune(token, filepath.Separator) && !strings.ContainsRune(token, '/') {
+			return token, nil
+		}
+		if filepath.Separator == '\\' && strings.HasPrefix(token, `\`) && filepath.VolumeName(token) == "" {
 			return token, nil
 		}
 		return t.Path(ctx, token)

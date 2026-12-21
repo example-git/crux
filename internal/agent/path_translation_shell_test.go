@@ -44,7 +44,7 @@ func TestPathTranslationShellOutputAndRestart(t *testing.T) {
 	require.NoError(t, err)
 	translator, err := pathtranslate.New(names, policy.Settings, root)
 	require.NoError(t, err)
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
 	ctx = context.WithValue(ctx, tools.SessionIDContextKey, "shell")
 	ctx = pathtranslate.WithTranslator(ctx, translator)

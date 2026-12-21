@@ -100,11 +100,11 @@ func (t *Translator) OutputReferences(text string, paths []string) ([]PathRefere
 				return nil, err
 			}
 			if path != "" {
-				name := strings.TrimRight(candidate, string(filepath.Separator)+"/")
+				name := strings.TrimRight(candidate, pathSeparators())
 				if name == "" {
 					name = candidate
 				}
-				suffix = &PathReference{Start: offset + start, End: offset + start + len(name), Path: path, Base: !strings.ContainsAny(name, string(filepath.Separator)+"/")}
+				suffix = &PathReference{Start: offset + start, End: offset + start + len(name), Path: path, Base: !strings.ContainsAny(name, pathSeparators())}
 				line = line[:start]
 				break
 			}
@@ -121,11 +121,11 @@ func (t *Translator) OutputReferences(text string, paths []string) ([]PathRefere
 				return nil, err
 			}
 			if path != "" {
-				name := strings.TrimRight(candidate, string(filepath.Separator)+"/")
+				name := strings.TrimRight(candidate, pathSeparators())
 				if name == "" {
 					name = candidate
 				}
-				references = append(references, PathReference{Start: offset + start, End: offset + start + len(name), Path: path, Base: !strings.ContainsAny(name, string(filepath.Separator)+"/")})
+				references = append(references, PathReference{Start: offset + start, End: offset + start + len(name), Path: path, Base: !strings.ContainsAny(name, pathSeparators())})
 			}
 		}
 		if suffix != nil {

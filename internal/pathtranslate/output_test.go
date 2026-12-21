@@ -46,6 +46,7 @@ func TestShellOutputReferencesResolveEncounteredNames(t *testing.T) {
 	require.NoError(t, err)
 	translated, err := translator.ReferencedText(t.Context(), string(encoded), string(metadata))
 	require.NoError(t, err)
+	require.Contains(t, translated, `\n"`)
 	var result map[string]any
 	require.NoError(t, json.Unmarshal([]byte(translated), &result))
 	alias := strings.TrimSpace(result["output"].(string))
