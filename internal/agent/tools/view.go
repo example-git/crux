@@ -2,11 +2,16 @@ package tools
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	_ "embed"
 	"errors"
 	"fmt"
 	"html/template"
+	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
 	"io"
 	"io/fs"
 	"net/http"
@@ -22,6 +27,7 @@ import (
 	"github.com/example-git/crux/internal/lsp"
 	"github.com/example-git/crux/internal/permission"
 	"github.com/example-git/crux/internal/skills"
+	_ "golang.org/x/image/webp"
 )
 
 //go:embed view.md.tpl
@@ -72,11 +78,12 @@ type ViewResponseMetadata struct {
 }
 
 const (
-	ViewToolName     = "view"
-	MaxViewSize      = 200 * 1024
-	MaxViewImageSize = imageattachment.MaxSourceBytes
-	DefaultReadLimit = 200
-	MaxLineLength    = 2000
+	ViewToolName       = "view"
+	MaxViewSize        = 200 * 1024
+	MaxViewImageSize   = imageattachment.MaxSourceBytes
+	maxViewImagePixels = 50_000_000
+	DefaultReadLimit   = 200
+	MaxLineLength      = 2000
 )
 
 type contentTooLargeError struct {
@@ -209,6 +216,15 @@ func NewViewTool(
 				imageData, readErr := os.ReadFile(filePath)
 				if readErr != nil {
 					return fantasy.ToolResponse{}, fmt.Errorf("error reading image file: %w", readErr)
+				}
+
+				if cfg, _, cfgErr := image.DecodeConfig(bytes.NewReader(imageData)); cfgErr == nil {
+					if int64(cfg.Width)*int64(cfg.Height) > maxViewImagePixels {
+						return fantasy.NewTextErrorResponse(fmt.Sprintf(
+							"Image dimensions (%dx%d = %d pixels) exceed the maximum allowed (%d pixels).",
+							cfg.Width, cfg.Height, int64(cfg.Width)*int64(cfg.Height), maxViewImagePixels,
+						)), nil
+					}
 				}
 
 				// Some tools save files with a mismatched extension

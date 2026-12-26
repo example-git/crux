@@ -54,7 +54,12 @@ func HandleRegisterCapability(_ context.Context, _ string, params json.RawMessag
 	return nil, nil
 }
 
-// HandleApplyEdit handles workspace edit requests
+// HandleApplyEdit handles workspace edit requests.
+//
+// Security design note: Unlike upstream Crush (which unconditionally declines
+// server-initiated workspace/applyEdit requests to defend against hostile repos
+// shipping rogue LSP binaries), Crux intentionally permits configured local
+// LSP servers to apply workspace edits in trusted workspaces.
 func HandleApplyEdit(encoding powernap.OffsetEncoding) func(_ context.Context, _ string, params json.RawMessage) (any, error) {
 	return func(_ context.Context, _ string, params json.RawMessage) (any, error) {
 		var edit protocol.ApplyWorkspaceEditParams

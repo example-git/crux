@@ -40,16 +40,33 @@ func Data() string {
 
 // Short replaces the actual home path from [Dir] with `~`.
 func Short(p string) string {
-	if homedir == "" || !strings.HasPrefix(p, homedir) {
+	if homedir == "" {
 		return p
 	}
-	return filepath.Join("~", strings.TrimPrefix(p, homedir))
+	if p == homedir {
+		return "~"
+	}
+	if !strings.HasPrefix(p, homedir) {
+		return p
+	}
+	rest := p[len(homedir):]
+	if len(rest) > 0 && !os.IsPathSeparator(rest[0]) {
+		return p
+	}
+	return filepath.Join("~", rest)
 }
 
-// Long replaces the `~` with actual home path from [Dir].
+// Long replaces a leading `~` (alone or followed by a path separator) with
+// the actual home path from [Dir].
 func Long(p string) string {
 	if homedir == "" || !strings.HasPrefix(p, "~") {
 		return p
 	}
-	return strings.Replace(p, "~", homedir, 1)
+	if p == "~" {
+		return homedir
+	}
+	if !os.IsPathSeparator(p[1]) {
+		return p
+	}
+	return filepath.Join(homedir, p[2:])
 }

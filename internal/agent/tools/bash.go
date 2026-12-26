@@ -17,6 +17,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	fantasy "github.com/example-git/crux/foundation"
+	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/fsext"
 	"github.com/example-git/crux/internal/pathtranslate"
 	"github.com/example-git/crux/internal/permission"
@@ -78,6 +79,15 @@ type bashDescriptionData struct {
 	GhAvailable     bool
 }
 
+// policyOverrides and bannedCommands intentionally omit operator debugging
+// tools such as sudo, ssh, scp, env, nohup, and xargs (and Crux does not force
+// git core.hooksPath=/dev/null or core.fsmonitor=false).
+//
+// Security design note: Crux is designed for trusted local workspaces and
+// incident debugging where the operator owns the machine. Hardcoding shell
+// wrapper or remote-admin bans here blocks legitimate troubleshooting workflows;
+// untrusted boundaries are enforced at external plugins, remote mTLS, and
+// outbound provider/network layers instead.
 var policyOverrides = []string{
 	"ssh",
 	"scp",
@@ -153,8 +163,45 @@ var bannedCommands = []string{
 	"ufw",
 }
 
-func bashDescription() string {
-	bannedCommandsStr := strings.Join(bannedCommands, ", ")
+type argumentBlockSpec struct {
+	command string
+	subcmds []string
+	flags   []string
+}
+
+var defaultArgumentBlockSpecs = []argumentBlockSpec{
+	// System package managers
+	{command: "apk", subcmds: []string{"add"}},
+	{command: "apt", subcmds: []string{"install"}},
+	{command: "apt-get", subcmds: []string{"install"}},
+	{command: "dnf", subcmds: []string{"install"}},
+	{command: "pacman", flags: []string{"-S"}},
+	{command: "pkg", subcmds: []string{"install"}},
+	{command: "yum", subcmds: []string{"install"}},
+	{command: "zypper", subcmds: []string{"install"}},
+
+	// Language-specific package managers
+	{command: "brew", subcmds: []string{"install"}},
+	{command: "cargo", subcmds: []string{"install"}},
+	{command: "gem", subcmds: []string{"install"}},
+	{command: "go", subcmds: []string{"install"}},
+	{command: "npm", subcmds: []string{"install"}, flags: []string{"--global"}},
+	{command: "npm", subcmds: []string{"install"}, flags: []string{"-g"}},
+	{command: "pip", subcmds: []string{"install"}, flags: []string{"--user"}},
+	{command: "pip3", subcmds: []string{"install"}, flags: []string{"--user"}},
+	{command: "pnpm", subcmds: []string{"add"}, flags: []string{"--global"}},
+	{command: "pnpm", subcmds: []string{"add"}, flags: []string{"-g"}},
+	{command: "yarn", subcmds: []string{"global", "add"}},
+
+	// `go test -exec` can run arbitrary commands
+	{command: "go", subcmds: []string{"test"}, flags: []string{"-exec"}},
+}
+
+func bashDescription(effectiveBanned []string) string {
+	bannedCommandsStr := strings.Join(effectiveBanned, ", ")
+	if bannedCommandsStr == "" {
+		bannedCommandsStr = "(none — disabled by configuration)"
+	}
 	var out bytes.Buffer
 	if err := bashDescriptionTpl.Execute(&out, bashDescriptionData{
 		BannedCommands:  bannedCommandsStr,
@@ -169,44 +216,85 @@ func bashDescription() string {
 }
 
 func blockFuncs() []shell.BlockFunc {
-	return []shell.BlockFunc{
-		shell.CommandsBlocker(bannedCommands),
-		// System package managers
-		shell.ArgumentsBlocker("apk", []string{"add"}, nil),
-		shell.ArgumentsBlocker("apt", []string{"install"}, nil),
-		shell.ArgumentsBlocker("apt-get", []string{"install"}, nil),
-		shell.ArgumentsBlocker("dnf", []string{"install"}, nil),
-		shell.ArgumentsBlocker("pacman", nil, []string{"-S"}),
-		shell.ArgumentsBlocker("pkg", []string{"install"}, nil),
-		shell.ArgumentsBlocker("yum", []string{"install"}, nil),
-		shell.ArgumentsBlocker("zypper", []string{"install"}, nil),
+	fns, _ := resolveBlockFuncs(nil)
+	return fns
+}
 
-		// Language-specific package managers
-		shell.ArgumentsBlocker("brew", []string{"install"}, nil),
-		shell.ArgumentsBlocker("cargo", []string{"install"}, nil),
-		shell.ArgumentsBlocker("gem", []string{"install"}, nil),
-		shell.ArgumentsBlocker("go", []string{"install"}, nil),
-		shell.ArgumentsBlocker("npm", []string{"install"}, []string{"--global"}),
-		shell.ArgumentsBlocker("npm", []string{"install"}, []string{"-g"}),
-		shell.ArgumentsBlocker("pip", []string{"install"}, []string{"--user"}),
-		shell.ArgumentsBlocker("pip3", []string{"install"}, []string{"--user"}),
-		shell.ArgumentsBlocker("pnpm", []string{"add"}, []string{"--global"}),
-		shell.ArgumentsBlocker("pnpm", []string{"add"}, []string{"-g"}),
-		shell.ArgumentsBlocker("yarn", []string{"global", "add"}, nil),
-
-		// `go test -exec` can run arbitrary commands
-		shell.ArgumentsBlocker("go", []string{"test"}, []string{"-exec"}),
+func resolveBlockFuncs(permCfg *config.Permissions) ([]shell.BlockFunc, []string) {
+	unblocked := make(map[string]struct{})
+	var extraBlocked []string
+	if permCfg != nil {
+		for _, cmd := range permCfg.AllowedCommands {
+			if name := strings.ToLower(strings.TrimSpace(cmd)); name != "" {
+				unblocked[name] = struct{}{}
+			}
+		}
+		for _, cmd := range permCfg.BlockedCommands {
+			if name := strings.TrimSpace(cmd); name != "" {
+				extraBlocked = append(extraBlocked, name)
+			}
+		}
 	}
+
+	var effectiveBanned []string
+	var fns []shell.BlockFunc
+
+	if !permCfg.CommandBlocklistDisabled() {
+		for _, cmd := range bannedCommands {
+			if _, ok := unblocked[strings.ToLower(cmd)]; ok {
+				continue
+			}
+			effectiveBanned = append(effectiveBanned, cmd)
+		}
+		for _, spec := range defaultArgumentBlockSpecs {
+			if _, ok := unblocked[strings.ToLower(spec.command)]; ok {
+				continue
+			}
+			fns = append(fns, shell.ArgumentsBlocker(spec.command, spec.subcmds, spec.flags))
+		}
+	}
+
+	for _, cmd := range extraBlocked {
+		if _, ok := unblocked[strings.ToLower(cmd)]; ok {
+			continue
+		}
+		effectiveBanned = append(effectiveBanned, cmd)
+	}
+
+	if len(effectiveBanned) > 0 {
+		fns = append([]shell.BlockFunc{shell.CommandsBlocker(effectiveBanned)}, fns...)
+	}
+	return fns, effectiveBanned
+}
+
+func resolveSafeCommands(permCfg *config.Permissions) []string {
+	if permCfg == nil || len(permCfg.SafeCommands) == 0 {
+		return safeCommands
+	}
+	out := make([]string, 0, len(safeCommands)+len(permCfg.SafeCommands))
+	out = append(out, safeCommands...)
+	for _, cmd := range permCfg.SafeCommands {
+		if trimmed := strings.TrimSpace(cmd); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
 }
 
 func NewBashTool(backgroundShells *shell.BackgroundShellManager, permissions permission.Service, workingDir string, environments ...[]string) fantasy.AgentTool {
+	return NewBashToolWithConfig(backgroundShells, permissions, nil, workingDir, environments...)
+}
+
+func NewBashToolWithConfig(backgroundShells *shell.BackgroundShellManager, permissions permission.Service, permCfg *config.Permissions, workingDir string, environments ...[]string) fantasy.AgentTool {
 	var environment []string
 	if len(environments) > 0 {
 		environment = append([]string(nil), environments[0]...)
 	}
+	activeBlockFuncs, effectiveBanned := resolveBlockFuncs(permCfg)
+	activeSafeCommands := resolveSafeCommands(permCfg)
 	return fantasy.NewAgentTool(
 		BashToolName,
-		string(bashDescription()),
+		bashDescription(effectiveBanned),
 		func(ctx context.Context, params BashParams, call fantasy.ToolCall) (response fantasy.ToolResponse, resultErr error) {
 			environment := subagentscript.Environment(ctx, environment)
 			ctx = protectedShellContext(ctx, permissions, call.ID)
@@ -245,7 +333,7 @@ func NewBashTool(backgroundShells *shell.BackgroundShellManager, permissions per
 			command := strings.TrimSpace(params.Command)
 
 			if !containsCommandChaining(params.Command) {
-				for _, safe := range safeCommands {
+				for _, safe := range activeSafeCommands {
 					if strings.HasPrefix(command, safe) {
 						if len(command) == len(safe) || command[len(safe)] == ' ' || command[len(safe)] == '\t' {
 							isSafeReadOnly = true
@@ -302,7 +390,7 @@ func NewBashTool(backgroundShells *shell.BackgroundShellManager, permissions per
 				commandShell := shell.NewShell(&shell.Options{
 					WorkingDir: execWorkingDir,
 					Env:        environment,
-					BlockFuncs: blockFuncs(),
+					BlockFuncs: activeBlockFuncs,
 				})
 				execErr := commandShell.ExecTTY(execCtx, params.Command, terminal, io.MultiWriter(terminal, &output))
 				if execCtx.Err() == context.DeadlineExceeded {
@@ -338,7 +426,7 @@ func NewBashTool(backgroundShells *shell.BackgroundShellManager, permissions per
 				bgManager := backgroundShells
 				bgManager.Cleanup()
 				// Use background context so it continues after tool returns
-				bgShell, err := bgManager.StartOwnedWithEnvironment(context.WithoutCancel(ctx), execWorkingDir, blockFuncs(), params.Command, params.Description, shellOwnership, environment)
+				bgShell, err := bgManager.StartOwnedWithEnvironment(context.WithoutCancel(ctx), execWorkingDir, activeBlockFuncs, params.Command, params.Description, shellOwnership, environment)
 				if err != nil {
 					return fantasy.ToolResponse{}, fmt.Errorf("error starting background shell: %w", err)
 				}
@@ -405,7 +493,7 @@ func NewBashTool(backgroundShells *shell.BackgroundShellManager, permissions per
 			// sends it to the background.
 			bgManager := backgroundShells
 			bgManager.Cleanup()
-			bgShell, err := bgManager.StartOwnedWithEnvironment(context.WithoutCancel(ctx), execWorkingDir, blockFuncs(), params.Command, params.Description, shellOwnership, environment)
+			bgShell, err := bgManager.StartOwnedWithEnvironment(context.WithoutCancel(ctx), execWorkingDir, activeBlockFuncs, params.Command, params.Description, shellOwnership, environment)
 			if err != nil {
 				return fantasy.ToolResponse{}, fmt.Errorf("error starting shell: %w", err)
 			}

@@ -376,7 +376,20 @@ const (
 )
 
 type Permissions struct {
-	AllowedTools []string `json:"allowed_tools,omitempty" jsonschema:"description=List of tools that don't require permission prompts,example=bash,example=view"`
+	AllowedTools            []string `json:"allowed_tools,omitempty" jsonschema:"description=List of tools that don't require permission prompts,example=bash,example=view"`
+	DisableCommandBlocklist *bool    `json:"disable_command_blocklist,omitempty" jsonschema:"description=Disable the built-in bash command and package-manager blocklist (can be set globally or per project),default=false"`
+	AllowedCommands         []string `json:"allowed_commands,omitempty" jsonschema:"description=Commands to remove from the built-in bash blocklist (e.g. curl, systemctl, netstat),example=curl,example=systemctl"`
+	BlockedCommands         []string `json:"blocked_commands,omitempty" jsonschema:"description=Additional commands to block in the bash tool,example=rm"`
+	SafeCommands            []string `json:"safe_commands,omitempty" jsonschema:"description=Additional bash command prefixes that skip permission prompts,example=docker ps"`
+	AllowMetadataFetch      *bool    `json:"allow_metadata_fetch,omitempty" jsonschema:"description=Allow fetch/web_fetch/download tools to reach cloud instance metadata IPs (off by default to prevent SSRF),default=false"`
+}
+
+func (p *Permissions) CommandBlocklistDisabled() bool {
+	return p != nil && p.DisableCommandBlocklist != nil && *p.DisableCommandBlocklist
+}
+
+func (p *Permissions) MetadataFetchAllowed() bool {
+	return p != nil && p.AllowMetadataFetch != nil && *p.AllowMetadataFetch
 }
 
 type Options struct {

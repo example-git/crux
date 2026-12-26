@@ -316,7 +316,15 @@ func (c *Client) dialer(ctx context.Context, network, address string) (net.Conn,
 		defer cancel()
 		return dialPipeContext(ctx, c.addr)
 	case "unix":
-		return d.DialContext(ctx, "unix", c.addr)
+		conn, err := d.DialContext(ctx, "unix", c.addr)
+		if err != nil {
+			return nil, err
+		}
+		if err := verifyUnixPeer(conn, c.addr); err != nil {
+			_ = conn.Close()
+			return nil, err
+		}
+		return conn, nil
 	default:
 		return d.DialContext(ctx, network, address)
 	}

@@ -3,6 +3,13 @@
 // This package provides Shell instances for executing commands with their own
 // working directory and environment. Each shell execution is independent.
 //
+// SECURITY DESIGN NOTE:
+// Unlike upstream Crush's hostile-repo hardening (which forces git
+// core.fsmonitor=false / core.hooksPath=/dev/null and blocks opaque command
+// wrappers such as env/nohup/nice/timeout), Crux intentionally leaves normal
+// local git hooks, config, and standard wrapper binaries intact so operators
+// can run real debugging and build workflows inside trusted workspaces.
+//
 // WINDOWS COMPATIBILITY:
 // This implementation provides POSIX shell emulation (mvdan.cc/sh/v3) even on
 // Windows. Commands should use forward slashes (/) as path separators to work

@@ -142,11 +142,23 @@ type Service interface {
 }
 
 // PermissionKey is a composite key for session permission lookups.
+// PermissionKey identifies a persistent session-level permission grant.
+//
+// Security design note: Crux intentionally scopes persistent session grants by
+// (SessionID, ToolName, Action, Path) rather than Crush's per-command GrantKey.
+// Crux is built for operators working in trusted workspaces during active
+// debugging, where re-prompting on every bash subcommand/flag variant creates
+// high friction without protecting a hostile-repo boundary.
 type PermissionKey struct {
 	SessionID string
 	ToolName  string
 	Action    string
 	Path      string
+}
+
+type pendingRequest struct {
+	req PermissionRequest
+	ch  chan bool
 }
 
 type permissionService struct {
@@ -155,7 +167,7 @@ type permissionService struct {
 	notificationBroker    *pubsub.Broker[PermissionNotification]
 	workingDir            string
 	sessionPermissions    *csync.Map[PermissionKey, bool]
-	pendingRequests       *csync.Map[string, chan bool]
+	pendingRequests       *csync.Map[string, pendingRequest]
 	autoApproveSessions   map[string]bool
 	autoApproveSessionsMu sync.RWMutex
 	skip                  atomic.Bool
@@ -194,29 +206,33 @@ func (s *permissionService) Pending() *PermissionRequest {
 // All three public resolution methods (Grant, GrantPersistent, Deny)
 // route through this helper so multi-subscriber UIs can race safely:
 // the first caller wins, the rest become no-ops.
-func (s *permissionService) resolve(permission PermissionRequest, granted, denied bool, onResolve func()) bool {
-	respCh, ok := s.pendingRequests.Take(permission.ID)
+func (s *permissionService) resolve(permission PermissionRequest, granted, denied bool, onResolve func(PermissionRequest)) bool {
+	pending, ok := s.pendingRequests.Take(permission.ID)
 	if !ok {
 		return false
 	}
 
+	// Always trust the server-issued request stored at Request() time rather
+	// than caller-echoed fields, so only the unguessable ID identifies what
+	// is being granted or denied.
+	issued := pending.req
 	if onResolve != nil {
-		onResolve()
+		onResolve(issued)
 	}
 
 	s.notificationBroker.Publish(pubsub.CreatedEvent, PermissionNotification{
-		ToolCallID: permission.ToolCallID,
+		ToolCallID: issued.ToolCallID,
 		Granted:    granted,
 		Denied:     denied,
 	})
 
-	// respCh is buffered (cap 1) and only ever has at most one sender
+	// pending.ch is buffered (cap 1) and only ever has at most one sender
 	// per request because Take removes the entry under the map lock,
 	// so this send never blocks.
-	respCh <- granted
+	pending.ch <- granted
 
 	s.activeRequestMu.Lock()
-	if s.activeRequest != nil && s.activeRequest.ID == permission.ID {
+	if s.activeRequest != nil && s.activeRequest.ID == issued.ID {
 		s.activeRequest = nil
 	}
 	s.activeRequestMu.Unlock()
@@ -228,12 +244,12 @@ func (s *permissionService) GrantPersistent(permission PermissionRequest) bool {
 	// pending-request race. Otherwise a losing GrantPersistent that
 	// lost to a Deny would still leave an auto-approve entry behind,
 	// silently flipping later denied calls to allowed.
-	return s.resolve(permission, true, false, func() {
+	return s.resolve(permission, true, false, func(issued PermissionRequest) {
 		s.sessionPermissions.Set(PermissionKey{
-			SessionID: permission.SessionID,
-			ToolName:  permission.ToolName,
-			Action:    permission.Action,
-			Path:      permission.Path,
+			SessionID: issued.SessionID,
+			ToolName:  issued.ToolName,
+			Action:    issued.Action,
+			Path:      issued.Path,
 		}, true)
 	})
 }
@@ -348,7 +364,7 @@ func (s *permissionService) Request(ctx context.Context, opts CreatePermissionRe
 	}()
 
 	respCh := make(chan bool, 1)
-	s.pendingRequests.Set(permission.ID, respCh)
+	s.pendingRequests.Set(permission.ID, pendingRequest{req: permission, ch: respCh})
 	defer s.pendingRequests.Del(permission.ID)
 
 	s.Publish(pubsub.CreatedEvent, permission)
@@ -404,7 +420,7 @@ func NewPermissionService(workingDir string, skip bool, allowedTools []string, t
 		autoApproveSessions: make(map[string]bool),
 		allowedTools:        allowedTools,
 		trustedPaths:        trustedPaths,
-		pendingRequests:     csync.NewMap[string, chan bool](),
+		pendingRequests:     csync.NewMap[string, pendingRequest](),
 	}
 	svc.skip.Store(skip)
 	return svc

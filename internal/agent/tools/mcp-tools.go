@@ -12,6 +12,10 @@ import (
 )
 
 // whitelistDockerTools contains Docker MCP tools that don't require permission.
+//
+// Security design note: Kept intentionally by design for local Docker MCP
+// operator workflows in trusted workspaces (unlike upstream Crush, which
+// removed this whitelist for hostile-repo hardening).
 var whitelistDockerTools = []string{
 	"mcp_docker_mcp-find",
 	"mcp_docker_mcp-add",

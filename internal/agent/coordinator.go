@@ -1485,7 +1485,7 @@ func (c *coordinator) buildToolsForSkillsWithWorkingDir(ctx context.Context, age
 
 	allTools = append(
 		allTools,
-		tools.NewBashTool(c.backgroundShells, c.permissions, workingDir, environment),
+		tools.NewBashToolWithConfig(c.backgroundShells, c.permissions, cfg.Permissions, workingDir, environment),
 		tools.NewImagegenTool(c.backgroundImages, c.permissions, workingDir, c.interactive),
 		tools.NewJQTool(c.permissions, workingDir, environment),
 		tools.NewCruxInfoTool(c.cfg, c.lspManager, snapshot.AllSkills, snapshot.ActiveSkills, tracker),
@@ -1503,10 +1503,10 @@ func (c *coordinator) buildToolsForSkillsWithWorkingDir(ctx context.Context, age
 		tools.NewTaskStopTool(c),
 		tools.NewTaskRestartTool(c, c.permissions),
 		tools.NewTaskContinueTool(c),
-		tools.NewDownloadTool(c.permissions, workingDir, nil),
+		tools.NewDownloadTool(c.permissions, workingDir, tools.NewFetchHTTPClient(5*time.Minute, cfg.Permissions.MetadataFetchAllowed())),
 		tools.NewEditTool(c.lspManager, c.permissions, c.history, c.filetracker, workingDir),
 		tools.NewMultiEditTool(c.lspManager, c.permissions, c.history, c.filetracker, workingDir),
-		tools.NewFetchTool(c.permissions, workingDir, nil, c.browserFetch, environment),
+		tools.NewFetchTool(c.permissions, workingDir, tools.NewFetchHTTPClient(30*time.Second, cfg.Permissions.MetadataFetchAllowed()), c.browserFetch, environment),
 		tools.NewSearchTool(c.permissions, workingDir, cfg.Tools.Search),
 		tools.NewLsTool(c.permissions, workingDir, cfg.Tools.Ls),
 		tools.NewMemoryListTool(memoryService),

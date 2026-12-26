@@ -173,8 +173,11 @@ func StripCursorControl(s string) string {
 			default:
 				buf.WriteString(seq)
 			}
-		} else {
+		} else if !isCommandString(seq) {
 			buf.WriteString(seq)
+		} else if line := strings.IndexByte(seq, '\n'); line >= 0 && !strings.HasSuffix(seq, "\x1b\\") && !strings.HasSuffix(seq, "\x9c") {
+			// An unterminated DCS/APC/PM/SOS string must not swallow subsequent lines.
+			n, newState = line, ansi.NormalState
 		}
 
 		s = s[n:]
@@ -190,6 +193,12 @@ func StripCursorControl(s string) string {
 	}
 
 	return result
+}
+
+// isCommandString reports whether seq is a DCS, APC, PM, or SOS control string
+// that commands the terminal rather than printing text.
+func isCommandString(seq string) bool {
+	return ansi.HasDcsPrefix(seq) || ansi.HasApcPrefix(seq) || ansi.HasPmPrefix(seq) || ansi.HasSosPrefix(seq)
 }
 
 // simulateCarriageReturns processes bare \r characters within each line,

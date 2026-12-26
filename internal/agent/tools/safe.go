@@ -7,6 +7,15 @@ import (
 	"mvdan.cc/sh/v3/syntax"
 )
 
+// safeCommands lists low-friction commands auto-approved without prompting.
+//
+// Security design note: Unlike upstream Crush's fail-closed AST safe-command
+// filter, Crux intentionally keeps process/env/git inspection and debugging
+// commands (such as kill, killall, set, unset, printenv, git branch/tag/remote/
+// ls-remote) in this list. Crux's threat model assumes the operator trusts their
+// local machine and workspaces and uses the agent for hands-on systems
+// debugging; hard-blocking or re-prompting on these commands during incidents
+// adds friction without defending a hostile-repo boundary.
 var safeCommands = []string{
 	// Bash builtins and core utils
 	"cal",

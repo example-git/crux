@@ -73,6 +73,11 @@ func FindEffective(active []*Skill, skillID string) (*Skill, error) {
 
 // ReadContent reads the contents of a visible skill by ID and returns
 // the raw bytes along with metadata about the skill.
+//
+// Security design note: Crux intentionally follows symlinked skill directories
+// and files even when they resolve outside workingDir (unlike upstream Crush's
+// TrustedRoots confinement), so operators can share personal skill repos across
+// trusted local workspaces via symlinks.
 func ReadContent(active []*Skill, skillPaths []string, workingDir string, skillID string) ([]byte, SkillReadResult, error) {
 	skill, err := FindEffective(active, skillID)
 	if err != nil {

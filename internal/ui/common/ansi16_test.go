@@ -189,6 +189,16 @@ func TestStripCursorControl(t *testing.T) {
 			in:   "just text no escapes",
 			want: "just text no escapes",
 		},
+		{
+			name: "DCS APC PM SOS command strings stripped",
+			in:   "a\x1bP1$r\x1b\\b\x1b_Ga=T\x1b\\c\x1b^pm\x1b\\d\x1bXsos\x1b\\e",
+			want: "abcde",
+		},
+		{
+			name: "unterminated command string does not swallow next line",
+			in:   "first\x1b_unterminated\nsecond",
+			want: "first\nsecond",
+		},
 	}
 
 	for _, tt := range tests {

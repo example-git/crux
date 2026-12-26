@@ -14,7 +14,6 @@ import (
 
 	"github.com/PuerkitoBio/goquery"
 	fantasy "github.com/example-git/crux/foundation"
-	cruxlog "github.com/example-git/crux/internal/log"
 	"github.com/example-git/crux/internal/permission"
 	"github.com/example-git/crux/internal/question"
 	"github.com/example-git/crux/internal/redact"
@@ -47,15 +46,7 @@ func fetchDescription() string {
 
 func NewFetchTool(permissions permission.Service, workingDir string, client *http.Client, browser *BrowserFetchService, environment []string) fantasy.AgentTool {
 	if client == nil {
-		transport := cruxlog.CloneDefaultHTTPTransport()
-		transport.MaxIdleConns = 100
-		transport.MaxIdleConnsPerHost = 10
-		transport.IdleConnTimeout = 90 * time.Second
-
-		client = &http.Client{
-			Timeout:   30 * time.Second,
-			Transport: cruxlog.WrapHTTPTransport(transport),
-		}
+		client = newFetchHTTPClient(30 * time.Second)
 	}
 
 	return fantasy.NewParallelAgentTool(

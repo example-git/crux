@@ -708,12 +708,53 @@
     "Permissions": {
       "additionalProperties": false,
       "properties": {
+        "allow_metadata_fetch": {
+          "default": false,
+          "description": "Allow fetch/web_fetch/download tools to reach cloud instance metadata IPs (off by default to prevent SSRF)",
+          "type": "boolean"
+        },
+        "allowed_commands": {
+          "description": "Commands to remove from the built-in bash blocklist (e.g. curl",
+          "items": {
+            "examples": [
+              "curl",
+              "systemctl"
+            ],
+            "type": "string"
+          },
+          "type": "array"
+        },
         "allowed_tools": {
           "description": "List of tools that don't require permission prompts",
           "items": {
             "examples": [
               "bash",
               "view"
+            ],
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "blocked_commands": {
+          "description": "Additional commands to block in the bash tool",
+          "items": {
+            "examples": [
+              "rm"
+            ],
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "disable_command_blocklist": {
+          "default": false,
+          "description": "Disable the built-in bash command and package-manager blocklist (can be set globally or per project)",
+          "type": "boolean"
+        },
+        "safe_commands": {
+          "description": "Additional bash command prefixes that skip permission prompts",
+          "items": {
+            "examples": [
+              "docker ps"
             ],
             "type": "string"
           },

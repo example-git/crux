@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 
 	"github.com/example-git/crux/foundation/catalog"
 )
@@ -41,7 +42,9 @@ type llamacppMeta struct {
 type llamacppEnricher struct{}
 
 func (e *llamacppEnricher) EnrichModels(ctx context.Context, cfg Config, resolver Resolver, models []catalog.Model) ([]catalog.Model, error) {
-	resp, err := doRequest(ctx, http.MethodGet, cfg.BaseURL, "/v1/models", cfg.APIKey, cfg.APIKeyLiteral, cfg.BaseURLLiteral, cfg.ExtraHeaders, resolver, nil)
+	baseURL := strings.TrimRight(cfg.BaseURL, "/")
+	baseURL = strings.TrimSuffix(baseURL, "/v1")
+	resp, err := doRequest(ctx, http.MethodGet, baseURL, "/v1/models", cfg.APIKey, cfg.APIKeyLiteral, cfg.BaseURLLiteral, cfg.ExtraHeaders, resolver, nil)
 	if err != nil {
 		return models, nil
 	}

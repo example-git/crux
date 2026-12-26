@@ -208,7 +208,11 @@ func (c *coordinator) agenticFetchTool(_ context.Context, client *http.Client) (
 				return fantasy.ToolResponse{}, errors.New("small model provider not configured")
 			}
 
-			webFetchTool := tools.NewWebFetchToolWithIdentity(tmpDir, client, identity)
+			webClient := client
+			if webClient == nil {
+				webClient = tools.NewFetchHTTPClient(30*time.Second, cfg.Permissions.MetadataFetchAllowed())
+			}
+			webFetchTool := tools.NewWebFetchToolWithIdentity(tmpDir, webClient, identity)
 			webSearchTool := tools.NewWebSearchTool(client)
 			fetchTools := []fantasy.AgentTool{
 				webFetchTool,
