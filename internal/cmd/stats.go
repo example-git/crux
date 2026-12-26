@@ -306,25 +306,49 @@ func shouldSkipDir(name string) bool {
 	return skipDirs[name]
 }
 
-// gatherStatsFromProjects gathers stats from all known projects in projects.json.
+// gatherStatsFromProjects gathers stats from all known projects in projects.json
+// as well as centralized user-level workspace databases.
 func gatherStatsFromProjects(ctx context.Context) ([]ProjectStats, error) {
-	projectList, err := projects.Load()
-	if err != nil {
-		return nil, fmt.Errorf("failed to load projects: %w", err)
-	}
-
+	seen := make(map[string]struct{})
 	var dbPaths []struct {
 		dbPath     string
 		projectDir string
 	}
+	addDB := func(dbPath, projectDir string) {
+		clean := filepath.Clean(dbPath)
+		if _, ok := seen[clean]; ok {
+			return
+		}
+		if _, err := os.Stat(clean); err != nil {
+			return
+		}
+		seen[clean] = struct{}{}
+		dbPaths = append(dbPaths, struct {
+			dbPath     string
+			projectDir string
+		}{dbPath: clean, projectDir: projectDir})
+	}
 
-	for _, p := range projectList.Projects {
-		dbPath := filepath.Join(p.DataDir, "crux.db")
-		if _, err := os.Stat(dbPath); err == nil {
-			dbPaths = append(dbPaths, struct {
-				dbPath     string
-				projectDir string
-			}{dbPath: dbPath, projectDir: p.Path})
+	if projectList, err := projects.Load(); err == nil {
+		for _, p := range projectList.Projects {
+			addDB(filepath.Join(p.DataDir, "crux.db"), p.Path)
+		}
+	}
+
+	if entries, err := os.ReadDir(config.CentralizedWorkspacesDir()); err == nil {
+		for _, e := range entries {
+			if !e.IsDir() {
+				continue
+			}
+			dir := filepath.Join(config.CentralizedWorkspacesDir(), e.Name())
+			label := e.Name()
+			if raw, err := os.ReadFile(filepath.Join(dir, "workspace.json")); err == nil {
+				var meta config.WorkspaceStorageMetadata
+				if json.Unmarshal(raw, &meta) == nil && meta.WorkingDir != "" {
+					label = meta.WorkingDir
+				}
+			}
+			addDB(filepath.Join(dir, "crux.db"), label)
 		}
 	}
 

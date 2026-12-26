@@ -386,7 +386,7 @@ func TestConfig_setDefaults(t *testing.T) {
 		require.NotNil(t, cfg.Models)
 		require.NotNil(t, cfg.LSP)
 		require.NotNil(t, cfg.MCP)
-		require.Equal(t, filepath.Join(workingDir, ".crux"), cfg.Options.DataDirectory)
+		require.Equal(t, CentralizedProjectDataDir(workingDir), cfg.Options.DataDirectory)
 		require.Equal(t, AiCliProjectInstructionsPath(workingDir), cfg.Options.InitializeAs)
 		for _, path := range defaultContextPaths {
 			require.Contains(t, cfg.Options.ContextPaths, path)
@@ -466,7 +466,19 @@ func TestConfig_setDefaults(t *testing.T) {
 		cfg := &Config{}
 		cfg.setDefaults(workingDir, "")
 
-		require.Equal(t, filepath.Join(workingDir, ".crux"), cfg.Options.DataDirectory)
+		require.Equal(t, CentralizedProjectDataDir(workingDir), cfg.Options.DataDirectory)
+	})
+
+	t.Run("preserves an existing legacy .crux/crux.db directory", func(t *testing.T) {
+		workingDir := t.TempDir()
+		legacyDir := filepath.Join(workingDir, defaultDataDirectory)
+		require.NoError(t, os.MkdirAll(legacyDir, 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(legacyDir, "crux.db"), []byte{}, 0o600))
+
+		cfg := &Config{}
+		cfg.setDefaults(workingDir, "")
+
+		require.Equal(t, filepath.Clean(legacyDir), filepath.Clean(cfg.Options.DataDirectory))
 	})
 
 	t.Run("does not adopt .crux from a parent project", func(t *testing.T) {
@@ -475,6 +487,7 @@ func TestConfig_setDefaults(t *testing.T) {
 		// .crux in the parent: it should not be reused by the child
 		// because there is no git context joining them.
 		require.NoError(t, os.Mkdir(filepath.Join(parent, defaultDataDirectory), 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(parent, defaultDataDirectory, "crux.db"), []byte{}, 0o600))
 
 		child := filepath.Join(parent, "child")
 		require.NoError(t, os.Mkdir(child, 0o755))
@@ -484,7 +497,7 @@ func TestConfig_setDefaults(t *testing.T) {
 
 		require.Equal(
 			t,
-			filepath.Clean(filepath.Join(child, defaultDataDirectory)),
+			filepath.Clean(CentralizedProjectDataDir(child)),
 			filepath.Clean(cfg.Options.DataDirectory),
 		)
 	})
@@ -498,6 +511,7 @@ func TestConfig_setDefaults(t *testing.T) {
 
 		// Stray .crux above the worktree root.
 		require.NoError(t, os.Mkdir(filepath.Join(parent, defaultDataDirectory), 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(parent, defaultDataDirectory, "crux.db"), []byte{}, 0o600))
 
 		worktree := filepath.Join(parent, "worktree")
 		require.NoError(t, os.Mkdir(worktree, 0o755))
@@ -515,21 +529,10 @@ func TestConfig_setDefaults(t *testing.T) {
 		cfg := &Config{}
 		cfg.setDefaults(sub, "")
 
-		// Resolve symlinks because TempDir on macOS sits under /var
-		// which is a symlink to /private/var. The data directory has
-		// not been created yet, so resolve its parent and join.
-		gotDir, gotName := filepath.Split(cfg.Options.DataDirectory)
-		gotEvalDir, err := filepath.EvalSymlinks(filepath.Clean(gotDir))
-		require.NoError(t, err)
-		gotEval := filepath.Join(gotEvalDir, gotName)
-
 		strayEval, err := filepath.EvalSymlinks(filepath.Join(parent, defaultDataDirectory))
 		require.NoError(t, err)
-		require.NotEqual(t, strayEval, gotEval, "must not adopt parent .crux")
-
-		subEval, err := filepath.EvalSymlinks(sub)
-		require.NoError(t, err)
-		require.Equal(t, filepath.Join(subEval, defaultDataDirectory), gotEval)
+		require.NotEqual(t, strayEval, filepath.Clean(cfg.Options.DataDirectory), "must not adopt parent .crux")
+		require.Equal(t, filepath.Clean(CentralizedProjectDataDir(sub)), filepath.Clean(cfg.Options.DataDirectory))
 	})
 }
 

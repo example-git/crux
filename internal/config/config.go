@@ -393,7 +393,8 @@ func (p *Permissions) MetadataFetchAllowed() bool {
 }
 
 type Options struct {
-	NetworkTracing          bool        `json:"network_tracing,omitempty" jsonschema:"description=Opt in to project-scoped HTTP and WebSocket traffic recording; reopen the workspace after changing this option,default=false"`
+	NetworkTracing          bool                  `json:"network_tracing,omitempty" jsonschema:"description=Opt in to project-scoped HTTP and WebSocket traffic recording; reopen the workspace after changing this option,default=false"`
+	StorageCleanup          *StorageCleanupConfig `json:"storage_cleanup,omitempty" jsonschema:"description=Automatic cleanup and size limits for centralized workspace storage (tasks, traffic DBs, snapshots, logs)"`
 	ContextPaths            []string    `json:"context_paths,omitempty" jsonschema:"description=Paths to files containing context information for the AI,example=.cursorrules,example=CRUX.md"`
 	GlobalContextPaths      []string    `json:"global_context_paths,omitempty" jsonschema:"description=Paths to files containing global context information for the AI,default=~/.ai-cli/crux/CRUX.md,default=~/.ai-cli/AGENTS.md"`
 	SkillsPaths             []string    `json:"skills_paths,omitempty" jsonschema:"description=Paths to directories containing Agent Skills (folders with SKILL.md files),example=~/.ai-cli/crux/skills,example=./skills"`

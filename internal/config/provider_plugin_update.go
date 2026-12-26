@@ -74,12 +74,16 @@ func providerUpdateConfigPaths(cwd, dataDir string, environment env.Env) ([]stri
 	}
 	if dataDir == "" {
 		if closest, found := fsext.LookupClosestBounded(cwd, projectBoundary(cwd), defaultDataDirectory); found {
-			dataDir = closest
-		} else {
-			dataDir = defaultDataDirectory
+			paths = append(paths, filepath.Join(filepathext.SmartJoin(cwd, closest), appName+".json"))
 		}
+		if central := centralizedProjectDataDirFromEnvironment(cwd, environment); central != "" {
+			paths = append(paths, filepath.Join(central, appName+".json"))
+		} else {
+			paths = append(paths, filepath.Join(filepathext.SmartJoin(cwd, defaultDataDirectory), appName+".json"))
+		}
+	} else {
+		paths = append(paths, filepath.Join(filepathext.SmartJoin(cwd, dataDir), appName+".json"))
 	}
-	paths = append(paths, filepath.Join(filepathext.SmartJoin(cwd, dataDir), appName+".json"))
 	slices.Sort(paths)
 	return slices.Compact(paths), nil
 }

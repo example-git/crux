@@ -575,6 +575,9 @@ func (c *Commands) defaultCommands() []*CommandItem {
 	// Account management: login, logout, and the account switcher live in
 	// this menu (no key combos; the bottom bar is out of space).
 	commands = append(commands,
+		NewCommandItem(c.com.Styles, "settings", "Settings & Statistics", "alt+,", ActionOpenSettings{Tab: SettingsTabGeneral}).WithAliases("prefs", "preferences", "config"),
+		NewCommandItem(c.com.Styles, "stats", "Usage Statistics", "", ActionOpenSettings{Tab: SettingsTabStats}).WithAliases("usage", "analytics", "tokens"),
+		NewCommandItem(c.com.Styles, "storage", "Storage & Auto-Cleanup", "", ActionOpenSettings{Tab: SettingsTabStorage}).WithAliases("cleanup", "disk", "prune"),
 		NewCommandItem(c.com.Styles, "providers", "Provider Studio (Add / Manage Providers)", "alt+p", ActionOpenProviderStudio{}).WithAliases("provider", "add provider", "setup"),
 		NewCommandItem(c.com.Styles, "login", "Log In to a Provider", "", ActionOpenDialog{DialogID: LoginID}).WithAliases("login"),
 		NewCommandItem(c.com.Styles, "logout", "Log Out of a Provider", "", ActionOpenDialog{DialogID: LogoutID}).WithAliases("logout", "signout"),
@@ -586,7 +589,7 @@ func (c *Commands) defaultCommands() []*CommandItem {
 	// Add a command for selecting notification style via picker dialog.
 	notificationLabel := "Notification Style"
 	commands = append(commands, NewCommandItem(c.com.Styles, "select_notifications", notificationLabel, "", ActionOpenDialog{DialogID: NotificationsID}))
-	commands = append(commands, NewCommandItem(c.com.Styles, "summarization", "Summarization Settings", "", ActionOpenDialog{DialogID: SummarizationID}).WithAliases("compaction", "context_cap"))
+	commands = append(commands, NewCommandItem(c.com.Styles, "summarization", "Summarization Settings", "", ActionOpenSettings{Tab: SettingsTabSummarization}).WithAliases("compaction", "context_cap"))
 	commands = append(commands, NewCommandItem(c.com.Styles, "projects", "Projects", "", ActionOpenDialog{DialogID: ProjectsID}).WithAliases("project"))
 	commands = append(commands, NewCommandItem(c.com.Styles, "tmux_sessions", "Crux tmux Sessions", "", ActionOpenDialog{DialogID: TmuxSessionsID}).WithAliases("tmux", "captures"))
 	commands = append(commands, NewCommandItem(c.com.Styles, "codebase_index", "Codebase Index", "ctrl+i", ActionOpenDialog{DialogID: CodebaseIndexID}).WithAliases("index", "semantic_index"))

@@ -14,7 +14,7 @@ func TestCompletionDataDirectory(t *testing.T) {
 	t.Setenv("CRUX_GLOBAL_DATA", filepath.Join(root, "data"))
 	path, err := CompletionDataDirectory(t.Context(), root, "")
 	require.NoError(t, err)
-	require.Equal(t, filepath.Join(root, ".crux"), path)
+	require.Equal(t, CentralizedProjectDataDir(root), path)
 	require.NoDirExists(t, path)
 	require.NoError(t, os.WriteFile(filepath.Join(root, "crux.json"), []byte(`{"options":{"data_directory":"json-state"}}`), 0o600))
 	path, err = CompletionDataDirectory(t.Context(), root, "")

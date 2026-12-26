@@ -118,6 +118,12 @@ func loadWithEnvironment(workingDir, dataDir string, debug bool, baseEnvironment
 		return nil, fmt.Errorf("failed to load config from paths %v: %w", configPaths, err)
 	}
 
+	configuredDataDir := ""
+	if cfg.Options != nil {
+		configuredDataDir = cfg.Options.DataDirectory
+	}
+	maybeMigrateLegacyProjectStorage(workingDir, dataDir, configuredDataDir, baseEnvironment, options)
+
 	if err := cfg.setDefaultsFromEnvironment(workingDir, dataDir, baseEnvironment); err != nil {
 		return nil, fmt.Errorf("apply configuration defaults: %w", err)
 	}
@@ -1062,7 +1068,7 @@ func (c *Config) setDefaultsFromEnvironment(workingDir, dataDir string, environm
 	slices.Sort(c.Options.GlobalContextPaths)
 	c.Options.GlobalContextPaths = slices.Compact(c.Options.GlobalContextPaths)
 
-	c.Options.DataDirectory = resolveDataDirectory(workingDir, dataDir, c.Options.DataDirectory)
+	c.Options.DataDirectory = resolveDataDirectoryFromEnvironment(workingDir, dataDir, c.Options.DataDirectory, environment)
 	if c.Providers == nil {
 		c.Providers = csync.NewMap[string, ProviderConfig]()
 	}

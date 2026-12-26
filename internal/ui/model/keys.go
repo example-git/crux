@@ -66,6 +66,7 @@ type KeyMap struct {
 	Commands       key.Binding
 	Models         key.Binding
 	Providers      key.Binding
+	Settings       key.Binding
 	Instructions   key.Binding
 	CodebaseIndex  key.Binding
 	Suspend        key.Binding
@@ -99,6 +100,10 @@ func DefaultKeyMap() KeyMap {
 		Providers: key.NewBinding(
 			key.WithKeys("alt+p"),
 			key.WithHelp("alt+p", "providers"),
+		),
+		Settings: key.NewBinding(
+			key.WithKeys("alt+,"),
+			key.WithHelp("alt+,", "settings"),
 		),
 		CodebaseIndex: key.NewBinding(
 			key.WithKeys("ctrl+i"),

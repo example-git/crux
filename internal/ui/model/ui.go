@@ -2676,6 +2676,29 @@ func (m *UI) handleDialogAction(action dialog.Action) tea.Cmd {
 		if cmd := m.openProvidersDialog(); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
+	case dialog.ActionOpenSettings:
+		m.dialog.CloseDialog(dialog.CommandsID)
+		if cmd := m.openSettingsDialog(msg.Tab); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
+	case dialog.ActionSettingsOpenPanel:
+		m.dialog.CloseDialog(dialog.SettingsID)
+		if cmd := m.openDialog(msg.DialogID); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
+	case dialog.ActionSettingsSyncUI:
+		if msg.CompactMode != nil {
+			m.forceCompactMode = *msg.CompactMode
+			m.forceSidebar = !m.forceCompactMode
+			m.updateLayoutAndSize()
+		}
+		if msg.DeliveryMode != "" {
+			if msg.DeliveryMode == string(agent.DeliverySteer) {
+				m.deliveryMode = agent.DeliverySteer
+			} else {
+				m.deliveryMode = agent.DeliveryQueue
+			}
+		}
 	case dialog.ActionProviderStudioOpenModels:
 		if cmd := m.openModelsDialog(); cmd != nil {
 			cmds = append(cmds, cmd)
@@ -3279,6 +3302,11 @@ func (m *UI) handleKeyPressMsg(msg tea.KeyPressMsg) tea.Cmd {
 			return true
 		case key.Matches(msg, m.keyMap.Providers):
 			if cmd := m.openProvidersDialog(); cmd != nil {
+				cmds = append(cmds, cmd)
+			}
+			return true
+		case key.Matches(msg, m.keyMap.Settings):
+			if cmd := m.openSettingsDialog(dialog.SettingsTabGeneral); cmd != nil {
 				cmds = append(cmds, cmd)
 			}
 			return true
@@ -5938,6 +5966,14 @@ func (m *UI) openDialog(id string) tea.Cmd {
 		if cmd := m.openProvidersDialog(); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
+	case dialog.SettingsID:
+		if cmd := m.openSettingsDialog(dialog.SettingsTabGeneral); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
+	case dialog.InstructionsID:
+		if cmd := m.openInstructionsDialog(); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
 	case dialog.ModelsID:
 		if cmd := m.openModelsDialog(); cmd != nil {
 			cmds = append(cmds, cmd)
@@ -5985,10 +6021,8 @@ func (m *UI) openDialog(id string) tea.Cmd {
 			cmds = append(cmds, cmd)
 		}
 	case dialog.SummarizationID:
-		if m.dialog.ContainsDialog(dialog.SummarizationID) {
-			m.dialog.BringToFront(dialog.SummarizationID)
-		} else {
-			m.dialog.OpenDialog(dialog.NewSummarization(m.com))
+		if cmd := m.openSettingsDialog(dialog.SettingsTabSummarization); cmd != nil {
+			cmds = append(cmds, cmd)
 		}
 	case dialog.MCPServersID:
 		if cmd := m.openMCPServersDialog(); cmd != nil {
@@ -6069,6 +6103,16 @@ func (m *UI) openProvidersDialog() tea.Cmd {
 	studio := dialog.NewProviderStudio(m.com, m.state == uiOnboarding)
 	m.dialog.OpenDialog(studio)
 	return studio.InitialCmd()
+}
+
+// openSettingsDialog opens the unified full-screen Settings & Stats dialog on
+// the requested tab, recreating it so it always reflects current config state.
+func (m *UI) openSettingsDialog(tab dialog.SettingsTab) tea.Cmd {
+	m.dialog.CloseDialog(dialog.SettingsID)
+	m.dialog.CloseDialog(dialog.SummarizationID)
+	settings := dialog.NewSettings(m.com, tab)
+	m.dialog.OpenDialog(settings)
+	return settings.InitialCmd()
 }
 
 func (m *UI) authenticateStudioProvider(action dialog.ActionProviderStudioAuth) tea.Cmd {

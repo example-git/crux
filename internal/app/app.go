@@ -43,6 +43,7 @@ import (
 	"github.com/example-git/crux/internal/session"
 	"github.com/example-git/crux/internal/shell"
 	"github.com/example-git/crux/internal/skills"
+	"github.com/example-git/crux/internal/storagecleanup"
 	managedtask "github.com/example-git/crux/internal/task"
 	"github.com/example-git/crux/internal/ui/anim"
 	"github.com/example-git/crux/internal/ui/styles"
@@ -152,6 +153,29 @@ func New(ctx context.Context, conn *sql.DB, store *config.ConfigStore, skillsMgr
 		slog.Debug("Failed to initialize auto memory", "error", memoryErr)
 	} else if memory.Managed && memory.Directory != "" {
 		trustedPaths = append(trustedPaths, memory.Directory)
+	}
+
+	config.WriteWorkspaceStorageMetadata(cfg.Options.DataDirectory, store.WorkingDir())
+	if store.RemoteAuthority() == nil && cfg.Options.StorageCleanup.IsEnabled() {
+		cleanupCfg := cfg.Options.StorageCleanup
+		dataDir := cfg.Options.DataDirectory
+		workspacesRoot := config.CentralizedWorkspacesDir()
+		go func() {
+			cleanCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+			defer cancel()
+			res, err := storagecleanup.Run(cleanCtx, workspacesRoot, dataDir, cleanupCfg, os.Getpid())
+			if err != nil {
+				slog.Debug("Background storage cleanup finished with error", "error", err)
+				return
+			}
+			if res.FilesRemoved > 0 || res.SessionsPruned > 0 {
+				slog.Info("Background storage cleanup completed",
+					"files_removed", res.FilesRemoved,
+					"bytes_freed", res.BytesFreed,
+					"sessions_pruned", res.SessionsPruned,
+				)
+			}
+		}()
 	}
 
 	outputStore, err := managedtask.NewOutputStore(filepath.Join(cfg.Options.DataDirectory, "tasks", "output"), managedtask.OutputStoreOptions{})

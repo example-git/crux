@@ -681,6 +681,10 @@
           },
           "type": "array"
         },
+        "storage_cleanup": {
+          "$ref": "#/$defs/StorageCleanupConfig",
+          "description": "Automatic cleanup and size limits for centralized workspace storage (tasks"
+        },
         "summarization_context_cap": {
           "default": 0,
           "description": "Maximum context window used for automatic summarization. Zero uses the model window.",
@@ -1074,6 +1078,53 @@
         "model",
         "provider"
       ],
+      "type": "object"
+    },
+    "StorageCleanupConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "archived_session_prune_days": {
+          "default": 0,
+          "description": "Optional: permanently delete archived conversations older than this many days (0 keeps all conversations indefinitely)",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "enabled": {
+          "default": true,
+          "description": "Enable automatic background cleanup of old task outputs",
+          "type": "boolean"
+        },
+        "log_retention_days": {
+          "default": 14,
+          "description": "Delete old log files older than this many days (0 disables age pruning)",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_total_size_mb": {
+          "default": 1024,
+          "description": "Soft size cap in MiB for disposable workspace files (tasks",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "snapshot_retention_days": {
+          "default": 14,
+          "description": "Delete file rewind snapshots older than this many days (0 disables age pruning)",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "task_retention_days": {
+          "default": 7,
+          "description": "Delete completed task outputs and metadata older than this many days (0 disables age pruning)",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "traffic_retention_days": {
+          "default": 7,
+          "description": "Delete network traffic SQLite databases older than this many days (0 disables age pruning)",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
       "type": "object"
     },
     "TUIOptions": {

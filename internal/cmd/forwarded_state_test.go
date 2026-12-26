@@ -99,7 +99,8 @@ func TestRemoteCollectionIgnoresLaunchDirectoryModelConfig(t *testing.T) {
 	local, err := config.Load(root, "", false)
 	require.NoError(t, err)
 	require.Equal(t, "client-project", local.Config().Models[config.SelectedModelTypeLarge].Provider)
-	for _, path := range []string{projectPath, workspacePath} {
+	migratedWorkspacePath := filepath.Join(local.Config().Options.DataDirectory, "crux.json")
+	for _, path := range []string{projectPath, migratedWorkspacePath} {
 		after, err := os.ReadFile(path)
 		require.NoError(t, err)
 		require.Equal(t, project, after)
