@@ -117,6 +117,7 @@ func PreviewExamples() []PreviewExample {
 	addTool(tools.ProjectCreateToolName, map[string]any{"name": "TUI preview"}, "Created fixture project.")
 	addTool(tools.ProjectStatusToolName, map[string]any{}, `{"name":"TUI preview","status":"active","tasks":[{"id":"layout","content":"Review layout","completed":false}]}`)
 	addTool(tools.ProjectUpdateToolName, map[string]any{"id": "layout", "completed": true}, "Updated fixture project.")
+	addTool(config.ToolPaletteName, map[string]any{"action": "enable", "tools": []string{"@lsp", "@web"}}, "Enabled 2 tool(s): lsp_references, fetch\n\nActive (16): bash, view\nInactive (40): none")
 	addTool(tools.ProjectNotesToolName, map[string]any{"note": "Reviewed preview spacing."}, "Added fixture note.")
 	addTool(tools.ProjectCompleteToolName, map[string]any{}, "Completed fixture project.")
 	taskRows := []map[string]any{}

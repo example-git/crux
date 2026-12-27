@@ -36,7 +36,7 @@ type FetchToolRenderContext struct{}
 func (f *FetchToolRenderContext) RenderTool(sty *styles.Styles, width int, opts *ToolRenderOpts) string {
 	cappedWidth := width
 	if opts.IsPending() {
-		return pendingTool(sty, "Fetch", opts.Anim, opts.Compact)
+		return pendingToolWithParam(sty, "Fetch", partialJSONString(opts.ToolCall.Input, "url"), opts.Anim, opts.Compact)
 	}
 
 	var params tools.FetchParams
@@ -117,7 +117,7 @@ type WebFetchToolRenderContext struct{}
 func (w *WebFetchToolRenderContext) RenderTool(sty *styles.Styles, width int, opts *ToolRenderOpts) string {
 	cappedWidth := width
 	if opts.IsPending() {
-		return pendingTool(sty, "Fetch", opts.Anim, opts.Compact)
+		return pendingToolWithParam(sty, "Fetch", partialJSONString(opts.ToolCall.Input, "url"), opts.Anim, opts.Compact)
 	}
 
 	var params tools.WebFetchParams

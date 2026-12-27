@@ -543,6 +543,7 @@ type UI struct {
 	oauthLogins                   map[workspace.Workspace]*oauthLoginOperation
 	oauthOpenURL                  func(string) error
 	fileEditorExec                func(*exec.Cmd, tea.ExecCallback) tea.Cmd
+	memRelease                    memReleaseTracker
 
 	// brand is the provider wordmark branding for the current large
 	// model provider; nil renders the default Crux branding.
@@ -1071,10 +1072,20 @@ func (m *UI) Update(msg tea.Msg) (updatedModel tea.Model, updateCommand tea.Cmd)
 		if cmd := m.ensureTaskStatusRefresh(); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
+	case memReleaseTickMsg:
+		if cmd := m.handleMemReleaseTick(msg); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
 	case busyStateMsg:
+		wasBusy := m.isAgentBusy()
 		cmds = append(cmds, m.applyBusyState(msg)...)
 		if m.isAgentBusy() {
+			m.cancelIdleMemRelease()
 			if cmd := m.ensureTaskStatusRefresh(); cmd != nil {
+				cmds = append(cmds, cmd)
+			}
+		} else if wasBusy {
+			if cmd := m.scheduleIdleMemRelease(); cmd != nil {
 				cmds = append(cmds, cmd)
 			}
 		}

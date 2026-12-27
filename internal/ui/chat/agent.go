@@ -152,7 +152,11 @@ func (r *AgentToolRenderContext) RenderTool(sty *styles.Styles, width int, opts 
 		name = "Background Agent"
 	}
 	if !opts.ToolCall.Finished && !opts.IsCanceled() && len(r.agent.nestedTools) == 0 {
-		return pendingTool(sty, name, opts.Anim, opts.Compact)
+		preview := partialJSONString(opts.ToolCall.Input, "description")
+		if preview == "" {
+			preview = partialJSONString(opts.ToolCall.Input, "prompt")
+		}
+		return pendingToolWithParam(sty, name, preview, opts.Anim, opts.Compact)
 	}
 
 	prompt := params.Prompt
@@ -331,7 +335,11 @@ type agenticFetchParams struct {
 func (r *AgenticFetchToolRenderContext) RenderTool(sty *styles.Styles, width int, opts *ToolRenderOpts) string {
 	cappedWidth := width
 	if !opts.ToolCall.Finished && !opts.IsCanceled() && len(r.fetch.nestedTools) == 0 {
-		return pendingTool(sty, "Agentic Fetch", opts.Anim, opts.Compact)
+		preview := partialJSONString(opts.ToolCall.Input, "url")
+		if preview == "" {
+			preview = partialJSONString(opts.ToolCall.Input, "prompt")
+		}
+		return pendingToolWithParam(sty, "Agentic Fetch", preview, opts.Anim, opts.Compact)
 	}
 
 	var params agenticFetchParams

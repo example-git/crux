@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math"
 	"net/http"
 	"reflect"
 	"slices"
@@ -316,7 +317,11 @@ func buildPeerRuntimeTransaction(base proto.PeerRuntimeBase, previous, next conf
 		nextBundles[bundle.Digest] = bundle
 	}
 	transaction := proto.PeerRuntimeTransaction{Runtime: base}
-	providerIDs := make([]string, 0, len(previousDefinitions)+len(nextDefinitions))
+	capHint := len(previousDefinitions)
+	if len(nextDefinitions) <= math.MaxInt-capHint {
+		capHint += len(nextDefinitions)
+	}
+	providerIDs := make([]string, 0, capHint)
 	seenProvider := map[string]bool{}
 	for providerID := range previousDefinitions {
 		providerIDs = append(providerIDs, providerID)

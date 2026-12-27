@@ -12,9 +12,33 @@ import (
 // pays for one release rather than one per switch.
 const memReleaseDelay = time.Second
 
+// memReleaseIdleDelay is how long the agent must remain idle after a turn
+// before returning freed heap to the OS, throttled by memReleaseCooldown.
+const (
+	memReleaseIdleDelay = 2 * time.Second
+	memReleaseCooldown  = 60 * time.Second
+)
+
 // memReleaseMsg asks for the freed memory to be returned to the OS. seq
 // matches the switch that scheduled it, so a later switch supersedes it.
 type memReleaseMsg struct{ seq uint64 }
+
+type memReleaseTickMsg struct {
+	gen uint64
+}
+
+type memReleaseTracker struct {
+	gen         uint64
+	lastRelease time.Time
+	cancel      chan struct{}
+}
+
+func (m *UI) cancelIdleMemRelease() {
+	if m.memRelease.cancel != nil {
+		close(m.memRelease.cancel)
+		m.memRelease.cancel = nil
+	}
+}
 
 // scheduleMemRelease returns freed memory to the OS once the chat settles
 // after its items were replaced. The Go runtime keeps freed heap mapped
@@ -33,6 +57,42 @@ func (m *UI) releaseMemory(msg memReleaseMsg) tea.Cmd {
 	if msg.seq != m.memReleaseSeq {
 		return nil
 	}
+	return m.runFreeOSMemory()
+}
+
+func (m *UI) scheduleIdleMemRelease() tea.Cmd {
+	if m.isAgentBusy() {
+		return nil
+	}
+	m.cancelIdleMemRelease()
+	m.memRelease.gen++
+	gen := m.memRelease.gen
+	cancelCh := make(chan struct{})
+	m.memRelease.cancel = cancelCh
+	return func() tea.Msg {
+		timer := time.NewTimer(memReleaseIdleDelay)
+		defer timer.Stop()
+		select {
+		case <-timer.C:
+			return memReleaseTickMsg{gen: gen}
+		case <-cancelCh:
+			return nil
+		}
+	}
+}
+
+func (m *UI) handleMemReleaseTick(msg memReleaseTickMsg) tea.Cmd {
+	if msg.gen != m.memRelease.gen || m.isAgentBusy() {
+		return nil
+	}
+	if !m.memRelease.lastRelease.IsZero() && time.Since(m.memRelease.lastRelease) < memReleaseCooldown {
+		return nil
+	}
+	m.memRelease.lastRelease = time.Now()
+	return m.runFreeOSMemory()
+}
+
+func (m *UI) runFreeOSMemory() tea.Cmd {
 	release := m.freeOSMemory
 	if release == nil {
 		release = debug.FreeOSMemory

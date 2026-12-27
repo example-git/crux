@@ -29,6 +29,7 @@ const toolLabels: Record<string, string> = {
   enter_plan: 'Enter plan mode', exit_plan: 'Submit plan', complete_plan: 'Complete plan', update_goal: 'Update goal', question: 'Ask',
   skill_list: 'List skills', skill_load: 'Load skill', git_inspect: 'Git', crux_info: 'Crux info', crux_logs: 'Crux logs',
   list_mcp_resources: 'MCP resources', read_mcp_resource: 'Read MCP resource',
+  tool_palette: 'Tools',
   traffic_capture: 'Capture traffic', traffic_logs: 'Traffic logs', traffic_log_detail: 'Traffic record', traffic_log_search: 'Search traffic',
 };
 
@@ -60,6 +61,10 @@ export function toolSummary(name: string, input: Json) {
     }
     case 'memory_list': case 'memory_upsert': case 'memory_remove': return firstLine(`${input.scope ?? ''}${input.topic ? ` / ${input.topic}` : ''}`);
     case 'git_inspect': return firstLine(`${input.action ?? ''} ${input.path ?? input.revision ?? ''}`);
+    case 'tool_palette': {
+      const list = Array.isArray(input.tools) ? input.tools.join(', ') : '';
+      return firstLine(`${input.action ?? ''}${list ? ` · ${list}` : ''}`);
+    }
     case 'task_continue': return firstLine(`${input.task_id ?? ''} · ${input.prompt ?? ''}`);
   }
   const value = input.command ?? input.file_path ?? input.path ?? input.pattern ?? input.url ?? input.query ?? input.task_id ?? input.shell_id ?? input.filter ?? input.symbol

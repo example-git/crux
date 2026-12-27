@@ -19,6 +19,7 @@ type toolPolicyMode int
 const (
 	toolPolicyBlacklist toolPolicyMode = iota
 	toolPolicyWhitelist
+	toolPolicyStartup
 )
 
 type toolToggleRowKind int
@@ -40,16 +41,17 @@ const (
 )
 
 type toolToggleRow struct {
-	kind         toolToggleRowKind
-	id           string // pattern or tool name (empty for section headers)
-	label        string
-	summary      string
-	primaryGroup string
-	defaultOn    bool
-	members      []string
-	serverName   string
-	state        toolToggleState
-	inheritedVia string
+	kind                toolToggleRowKind
+	id                  string // pattern or tool name (empty for section headers)
+	label               string
+	summary             string
+	primaryGroup        string
+	defaultOn           bool
+	members             []string
+	serverName          string
+	state               toolToggleState
+	inheritedVia        string
+	inheritedFromGlobal bool
 }
 
 type toolRowSpan struct {
@@ -64,7 +66,53 @@ func (s *Settings) initToolsState(cfg *config.Config) {
 	s.toolsBuiltinSpecs = config.BuiltinToolSpecs()
 	s.toolsHoveredRow = -1
 	s.toolsMCPServers = configuredMCPServerNames(cfg)
+
+	dataDir := ""
+	var opts *config.Options
+	if cfg != nil && cfg.Options != nil {
+		opts = cfg.Options
+		dataDir = opts.DataDirectory
+	}
+	wsPolicy := config.ReadScopedToolPolicy(config.ScopeWorkspace, dataDir)
+	globalPolicy := config.ReadScopedToolPolicy(config.ScopeGlobal, dataDir)
+
+	if wsPolicy.HasFile {
+		s.wsAllowedTools = slices.Clone(wsPolicy.EnabledTools)
+		s.wsBlockedTools = slices.Clone(wsPolicy.BlockedTools)
+		s.wsDefaultActiveTools = slices.Clone(wsPolicy.DefaultActiveTools)
+	} else if !globalPolicy.HasFile && opts != nil {
+		// Fallback for in-memory mock workspaces without backing JSON files.
+		s.wsAllowedTools = slices.Clone(opts.EnabledTools)
+		s.wsBlockedTools = slices.Clone(opts.BlockedTools)
+		s.wsDefaultActiveTools = slices.Clone(opts.DefaultActiveTools)
+	}
+
+	if globalPolicy.HasFile {
+		s.globalAllowedTools = slices.Clone(globalPolicy.EnabledTools)
+		s.globalBlockedTools = slices.Clone(globalPolicy.BlockedTools)
+		s.globalDefaultActiveTools = slices.Clone(globalPolicy.DefaultActiveTools)
+	}
+
+	s.syncMergedToolPreviews()
 	s.rebuildToolRows()
+}
+
+func (s *Settings) syncMergedToolPreviews() {
+	if len(s.wsAllowedTools) > 0 {
+		s.projectAllowedTools = slices.Clone(s.wsAllowedTools)
+	} else {
+		s.projectAllowedTools = slices.Clone(s.globalAllowedTools)
+	}
+	if len(s.wsBlockedTools) > 0 {
+		s.projectBlockedTools = slices.Clone(s.wsBlockedTools)
+	} else {
+		s.projectBlockedTools = slices.Clone(s.globalBlockedTools)
+	}
+	if len(s.wsDefaultActiveTools) > 0 {
+		s.projectDefaultActive = slices.Clone(s.wsDefaultActiveTools)
+	} else {
+		s.projectDefaultActive = slices.Clone(s.globalDefaultActiveTools)
+	}
 }
 
 func configuredMCPServerNames(cfg *config.Config) []string {
@@ -79,25 +127,53 @@ func configuredMCPServerNames(cfg *config.Config) []string {
 	return names
 }
 
-func (s *Settings) activeToolList() []string {
-	if s.toolsMode == toolPolicyWhitelist {
-		return s.projectAllowedTools
+func (s *Settings) listFor(scope config.Scope, mode toolPolicyMode) []string {
+	switch scope {
+	case config.ScopeGlobal:
+		switch mode {
+		case toolPolicyWhitelist:
+			return s.globalAllowedTools
+		case toolPolicyStartup:
+			return s.globalDefaultActiveTools
+		default:
+			return s.globalBlockedTools
+		}
+	default:
+		switch mode {
+		case toolPolicyWhitelist:
+			return s.wsAllowedTools
+		case toolPolicyStartup:
+			return s.wsDefaultActiveTools
+		default:
+			return s.wsBlockedTools
+		}
 	}
-	return s.projectBlockedTools
+}
+
+func (s *Settings) activeToolList() []string {
+	return s.listFor(s.toolsScope, s.toolsMode)
 }
 
 func (s *Settings) activeToolConfigKey() string {
-	if s.toolsMode == toolPolicyWhitelist {
+	switch s.toolsMode {
+	case toolPolicyWhitelist:
 		return "options.enabled_tools"
+	case toolPolicyStartup:
+		return "options.default_active_tools"
+	default:
+		return "options.blocked_tools"
 	}
-	return "options.blocked_tools"
 }
 
 func (s *Settings) activeToolModeLabel() string {
-	if s.toolsMode == toolPolicyWhitelist {
+	switch s.toolsMode {
+	case toolPolicyWhitelist:
 		return "Whitelist"
+	case toolPolicyStartup:
+		return "Startup Active"
+	default:
+		return "Blacklist"
 	}
-	return "Blacklist"
 }
 
 func (s *Settings) activeToolScopeLabel() string {
@@ -107,7 +183,7 @@ func (s *Settings) activeToolScopeLabel() string {
 	return "Workspace"
 }
 
-func (s *Settings) setToolPolicyList(next []string) {
+func normalizeToolList(next []string) []string {
 	clean := make([]string, 0, len(next))
 	for _, p := range next {
 		trimmed := strings.TrimSpace(p)
@@ -116,23 +192,37 @@ func (s *Settings) setToolPolicyList(next []string) {
 		}
 	}
 	slices.Sort(clean)
-	if s.toolsMode == toolPolicyWhitelist {
-		s.projectAllowedTools = clean
-	} else {
-		s.projectBlockedTools = clean
+	return clean
+}
+
+func (s *Settings) setToolPolicyList(next []string) {
+	clean := normalizeToolList(next)
+	switch s.toolsScope {
+	case config.ScopeGlobal:
+		switch s.toolsMode {
+		case toolPolicyWhitelist:
+			s.globalAllowedTools = clean
+		case toolPolicyStartup:
+			s.globalDefaultActiveTools = clean
+		default:
+			s.globalBlockedTools = clean
+		}
+	default:
+		switch s.toolsMode {
+		case toolPolicyWhitelist:
+			s.wsAllowedTools = clean
+		case toolPolicyStartup:
+			s.wsDefaultActiveTools = clean
+		default:
+			s.wsBlockedTools = clean
+		}
 	}
+	s.syncMergedToolPreviews()
 }
 
 func (s *Settings) saveActiveToolList(next []string) {
 	key := s.activeToolConfigKey()
-	clean := make([]string, 0, len(next))
-	for _, p := range next {
-		trimmed := strings.TrimSpace(p)
-		if trimmed != "" && !slices.Contains(clean, trimmed) {
-			clean = append(clean, trimmed)
-		}
-	}
-	slices.Sort(clean)
+	clean := normalizeToolList(next)
 	if s.toolsScope == config.ScopeGlobal {
 		if s.saveGlobalField(key, clean) != nil {
 			return
@@ -156,6 +246,26 @@ func (s *Settings) allKnownToolNames() []string {
 		out = append(out, spec.Name)
 	}
 	return out
+}
+
+// effectiveListForDisplay returns the list displayed in checkboxes: for
+// Startup Active mode when empty, it materializes the 14-tool default baseline
+// so checkboxes show what actually starts active.
+func (s *Settings) effectiveListForDisplay() (list []string, usingDefault bool, inheritedGlobal bool) {
+	cur := s.activeToolList()
+	if len(cur) > 0 {
+		return cur, false, false
+	}
+	if s.toolsScope == config.ScopeWorkspace {
+		globalList := s.listFor(config.ScopeGlobal, s.toolsMode)
+		if len(globalList) > 0 {
+			return globalList, false, true
+		}
+	}
+	if s.toolsMode == toolPolicyStartup {
+		return slices.Clone(config.DefaultBaselineActiveTools), true, false
+	}
+	return nil, false, false
 }
 
 func (s *Settings) groupToggleState(spec config.ToolGroupSpec, list []string) (toolToggleState, string) {
@@ -205,7 +315,8 @@ func (s *Settings) toolToggleState(name string, list []string) (toolToggleState,
 }
 
 func (s *Settings) rebuildToolRows() {
-	list := s.activeToolList()
+	list, usingDefault, inheritedFromGlobal := s.effectiveListForDisplay()
+	globalBlacklist := s.listFor(config.ScopeGlobal, toolPolicyBlacklist)
 	filter := strings.ToLower(strings.TrimSpace(s.toolsFilter))
 	matches := func(fields ...string) bool {
 		if filter == "" {
@@ -241,14 +352,19 @@ func (s *Settings) rebuildToolRows() {
 			continue
 		}
 		state, via := s.groupToggleState(g, list)
+		inherited := inheritedFromGlobal && state != toolStateOff
+		if via == "" && usingDefault && state == toolStateOn {
+			via = "default"
+		}
 		groupRows = append(groupRows, toolToggleRow{
-			kind:         toolRowGroup,
-			id:           g.Name,
-			label:        g.Name,
-			summary:      g.Summary,
-			members:      g.Members,
-			state:        state,
-			inheritedVia: via,
+			kind:                toolRowGroup,
+			id:                  g.Name,
+			label:               g.Name,
+			summary:             g.Summary,
+			members:             g.Members,
+			state:               state,
+			inheritedVia:        via,
+			inheritedFromGlobal: inherited,
 		})
 	}
 	if len(groupRows) > 0 {
@@ -272,14 +388,15 @@ func (s *Settings) rebuildToolRows() {
 			via = "@mcp"
 		}
 		mcpRows = append(mcpRows, toolToggleRow{
-			kind:         toolRowMCPServer,
-			id:           pat,
-			label:        pat,
-			serverName:   srv,
-			summary:      fmt.Sprintf("All tools exposed by configured MCP server %q.", srv),
-			primaryGroup: "@mcp",
-			state:        st,
-			inheritedVia: via,
+			kind:                toolRowMCPServer,
+			id:                  pat,
+			label:               pat,
+			serverName:          srv,
+			summary:             fmt.Sprintf("All tools exposed by configured MCP server %q.", srv),
+			primaryGroup:        "@mcp",
+			state:               st,
+			inheritedVia:        via,
+			inheritedFromGlobal: inheritedFromGlobal && st != toolStateOff,
 		})
 	}
 	if len(mcpRows) > 0 {
@@ -287,9 +404,9 @@ func (s *Settings) rebuildToolRows() {
 		rows = append(rows, mcpRows...)
 	}
 
-	// 3. Custom patterns already present in config.
+	// 3. Custom patterns already present in the active scope list.
 	var patternRows []toolToggleRow
-	for _, pat := range list {
+	for _, pat := range s.activeToolList() {
 		if knownGroups[strings.ToLower(pat)] || knownMCPPatterns[pat] || knownTools[pat] {
 			continue
 		}
@@ -316,15 +433,23 @@ func (s *Settings) rebuildToolRows() {
 			continue
 		}
 		st, via := s.toolToggleState(spec.Name, list)
+		inherited := inheritedFromGlobal && st != toolStateOff
+		if s.toolsScope == config.ScopeWorkspace && s.toolsMode == toolPolicyBlacklist && len(s.wsBlockedTools) > 0 && st == toolStateOff && config.MatchAnyToolPattern(globalBlacklist, spec.Name) {
+			inherited = true
+		}
+		if via == "" && usingDefault && st == toolStateOn {
+			via = "default"
+		}
 		toolRows = append(toolRows, toolToggleRow{
-			kind:         toolRowTool,
-			id:           spec.Name,
-			label:        spec.Name,
-			summary:      spec.Summary,
-			primaryGroup: spec.PrimaryGroup,
-			defaultOn:    spec.DefaultActive,
-			state:        st,
-			inheritedVia: via,
+			kind:                toolRowTool,
+			id:                  spec.Name,
+			label:               spec.Name,
+			summary:             spec.Summary,
+			primaryGroup:        spec.PrimaryGroup,
+			defaultOn:           spec.DefaultActive,
+			state:               st,
+			inheritedVia:        via,
+			inheritedFromGlobal: inherited,
 		})
 	}
 	if len(toolRows) > 0 {
@@ -374,6 +499,10 @@ func (s *Settings) toggleToolRow(idx int) {
 	}
 
 	cur := slices.Clone(s.activeToolList())
+	if len(cur) == 0 && s.toolsMode == toolPolicyStartup {
+		// Materialize the 14-tool baseline when customizing startup defaults.
+		cur = slices.Clone(config.DefaultBaselineActiveTools)
+	}
 	var next []string
 
 	switch row.kind {
@@ -382,8 +511,7 @@ func (s *Settings) toggleToolRow(idx int) {
 		for _, m := range row.members {
 			memberSet[m] = true
 		}
-		if row.state == toolStateOn {
-			// Remove @group and redundant explicit member entries.
+		if row.state == toolStateOn && !row.inheritedFromGlobal {
 			for _, pat := range cur {
 				if strings.EqualFold(pat, row.id) || memberSet[pat] {
 					continue
@@ -403,7 +531,6 @@ func (s *Settings) toggleToolRow(idx int) {
 				next = append(next, pat)
 			}
 		} else {
-			// Add @group and drop redundant explicit member entries.
 			for _, pat := range cur {
 				if memberSet[pat] || strings.EqualFold(pat, row.id) {
 					continue
@@ -428,7 +555,6 @@ func (s *Settings) toggleToolRow(idx int) {
 	case toolRowMCPServer:
 		switch {
 		case row.state == toolStateOn && row.inheritedVia == "@mcp":
-			// Expand @mcp into static members + other server wildcards minus this server.
 			for _, pat := range cur {
 				if strings.EqualFold(pat, "@mcp") {
 					continue
@@ -442,7 +568,7 @@ func (s *Settings) toggleToolRow(idx int) {
 				}
 				next = append(next, s.mcpServerWildcard(srv))
 			}
-		case row.state == toolStateOn:
+		case row.state == toolStateOn && !row.inheritedFromGlobal:
 			for _, pat := range cur {
 				if pat != row.id {
 					next = append(next, pat)
@@ -461,17 +587,15 @@ func (s *Settings) toggleToolRow(idx int) {
 
 	case toolRowTool:
 		switch {
-		case row.state == toolStateOff:
+		case row.state == toolStateOff || row.inheritedFromGlobal:
 			next = append(cur, row.id)
-		case row.inheritedVia == "":
+		case row.inheritedVia == "" || row.inheritedVia == "default":
 			for _, pat := range cur {
 				if pat != row.id {
 					next = append(next, pat)
 				}
 			}
 		default:
-			// Unchecking a tool covered by a @group/wildcard: expand every covering
-			// pattern into its known matching tools minus row.id.
 			allTools := s.allKnownToolNames()
 			covering := make([]string, 0)
 			for _, pat := range cur {
@@ -541,18 +665,20 @@ func (s *Settings) handleToolsKey(press tea.KeyPressMsg) Action {
 		}
 	case "enter", "space", " ":
 		s.toggleToolRow(s.toolsCursor)
-	case "m", "left", "right":
-		if s.toolsMode == toolPolicyBlacklist {
-			s.toolsMode = toolPolicyWhitelist
-		} else {
-			s.toolsMode = toolPolicyBlacklist
-		}
+	case "m", "right":
+		s.toolsMode = (s.toolsMode + 1) % 3
+		s.rebuildToolRows()
+	case "left":
+		s.toolsMode = (s.toolsMode + 2) % 3
 		s.rebuildToolRows()
 	case "b":
 		s.toolsMode = toolPolicyBlacklist
 		s.rebuildToolRows()
 	case "w":
 		s.toolsMode = toolPolicyWhitelist
+		s.rebuildToolRows()
+	case "d":
+		s.toolsMode = toolPolicyStartup
 		s.rebuildToolRows()
 	case "g":
 		if s.toolsScope == config.ScopeWorkspace {
@@ -561,11 +687,22 @@ func (s *Settings) handleToolsKey(press tea.KeyPressMsg) Action {
 			s.toolsScope = config.ScopeWorkspace
 		}
 		s.status = fmt.Sprintf("Editing %s %s rules.", s.activeToolScopeLabel(), s.activeToolModeLabel())
+		s.rebuildToolRows()
 	case "/":
 		s.toolsFiltering = true
 		s.input.SetValue(s.toolsFilter)
 		s.input.CursorEnd()
 		return ActionCmd{Cmd: s.input.Focus()}
+	case "r":
+		if s.toolsMode == toolPolicyStartup {
+			s.saveActiveToolList([]string{})
+			s.status = "Reset startup defaults to the 14-tool coding baseline."
+		}
+	case "a":
+		if s.toolsMode == toolPolicyStartup {
+			s.saveActiveToolList([]string{"*"})
+			s.status = "Set startup defaults to all permitted tools (\"*\")."
+		}
 	case "x", "ctrl+x":
 		s.saveActiveToolList([]string{})
 	}
@@ -589,6 +726,7 @@ func (s *Settings) handleToolsClick(x, y int) bool {
 				s.toolsScope = config.ScopeGlobal
 			}
 			s.status = fmt.Sprintf("Editing %s %s rules.", s.activeToolScopeLabel(), s.activeToolModeLabel())
+			s.rebuildToolRows()
 			return true
 		}
 	}
@@ -662,8 +800,14 @@ func (s *Settings) drawToolsTab(innerWidth, bodyHeight, originX, bodyY int) stri
 	}
 
 	// Render clickable mode & scope header pills.
-	blacklistLabel := fmt.Sprintf("Blacklist (%d)", len(s.projectBlockedTools))
-	whitelistLabel := fmt.Sprintf("Whitelist (%d)", len(s.projectAllowedTools))
+	blacklistLabel := fmt.Sprintf("Blacklist (%d)", len(s.listFor(s.toolsScope, toolPolicyBlacklist)))
+	whitelistLabel := fmt.Sprintf("Whitelist (%d)", len(s.listFor(s.toolsScope, toolPolicyWhitelist)))
+	startupList := s.listFor(s.toolsScope, toolPolicyStartup)
+	startupLabel := "Startup Active (default)"
+	if len(startupList) > 0 {
+		startupLabel = fmt.Sprintf("Startup Active (%d)", len(startupList))
+	}
+
 	pillX := originX
 	renderPill := func(label string, active bool) (string, uv.Rectangle) {
 		var r string
@@ -680,14 +824,15 @@ func (s *Settings) drawToolsTab(innerWidth, bodyHeight, originX, bodyY int) stri
 
 	blPill, blRect := renderPill(blacklistLabel, s.toolsMode == toolPolicyBlacklist)
 	wlPill, wlRect := renderPill(whitelistLabel, s.toolsMode == toolPolicyWhitelist)
-	s.toolsModeSpans = []uv.Rectangle{blRect, wlRect}
+	stPill, stRect := renderPill(startupLabel, s.toolsMode == toolPolicyStartup)
+	s.toolsModeSpans = []uv.Rectangle{blRect, wlRect, stRect}
 
 	pillX += 2 // accounts for "│ " after the trailing space from renderPill
 	wsPill, wsRect := renderPill("Workspace", s.toolsScope == config.ScopeWorkspace)
 	glPill, glRect := renderPill("Global", s.toolsScope == config.ScopeGlobal)
 	s.toolsScopeSpans = []uv.Rectangle{wsRect, glRect}
 
-	controlsLine := ansi.Truncate(blPill+" "+wlPill+" "+t.Dialog.SecondaryText.Padding(0, 0).Render("│")+" "+wsPill+" "+glPill, innerWidth, "…")
+	controlsLine := ansi.Truncate(blPill+" "+wlPill+" "+stPill+" "+t.Dialog.SecondaryText.Padding(0, 0).Render("│")+" "+wsPill+" "+glPill, innerWidth, "…")
 
 	var headerParts []string
 	headerParts = append(headerParts, controlsLine)
@@ -728,7 +873,9 @@ func (s *Settings) drawToolsTab(innerWidth, bodyHeight, originX, bodyY int) stri
 				continue
 			}
 			line := fmt.Sprintf(" %s %s", toggleGlyph(row.state), row.label)
-			if row.inheritedVia != "" {
+			if row.inheritedFromGlobal {
+				line += " (inherited from Global)"
+			} else if row.inheritedVia != "" {
 				line += " (via " + row.inheritedVia + ")"
 			}
 			line = ansi.Truncate(line, max(6, leftW), "…")
@@ -781,7 +928,9 @@ func (s *Settings) drawToolsTab(innerWidth, bodyHeight, originX, bodyY int) stri
 				permText = "BLOCKED"
 			}
 			rightLines = append(rightLines, wrapPaneStyle(rightW, t.Dialog.SecondaryText, "Effective state: "+permText))
-			if cur.inheritedVia != "" {
+			if cur.inheritedFromGlobal {
+				rightLines = append(rightLines, wrapPaneStyle(rightW, t.Dialog.SecondaryText, "Inherited from Global user config."))
+			} else if cur.inheritedVia != "" {
 				rightLines = append(rightLines, wrapPaneStyle(rightW, t.Dialog.SecondaryText, "Currently matched by: "+cur.inheritedVia+" (toggling off expands remaining members)."))
 			}
 			rightLines = append(rightLines, "")
@@ -789,17 +938,21 @@ func (s *Settings) drawToolsTab(innerWidth, bodyHeight, originX, bodyY int) stri
 	}
 
 	modeExplain := "Blacklist always overrides Whitelist and blocks matching tools even from tool_palette."
-	if s.toolsMode == toolPolicyWhitelist {
+	switch s.toolsMode {
+	case toolPolicyWhitelist:
 		modeExplain = "Whitelist restricts permitted tools to checked entries (empty allows all non-blocked tools; tool_palette stays available unless blacklisted)."
+	case toolPolicyStartup:
+		modeExplain = "Startup Active controls options.default_active_tools (empty uses the 14-tool coding baseline; press a for \"*\", r to reset to default)."
 	}
 	rightLines = append(rightLines,
 		wrapPaneStyle(rightW, t.Dialog.SecondaryText, fmt.Sprintf("Editing: %s (%s)", s.activeToolModeLabel(), s.activeToolScopeLabel())),
 		wrapPaneStyle(rightW, t.Dialog.SecondaryText, modeExplain),
 		"",
-		wrapPaneStyle(rightW, t.Dialog.SecondaryText, "Blocked rules: "+formatCSVPreview(s.projectBlockedTools)),
-		wrapPaneStyle(rightW, t.Dialog.SecondaryText, "Allowed rules: "+formatCSVPreview(s.projectAllowedTools)),
+		wrapPaneStyle(rightW, t.Dialog.SecondaryText, "Scope Blocked: "+formatCSVPreview(s.listFor(s.toolsScope, toolPolicyBlacklist))),
+		wrapPaneStyle(rightW, t.Dialog.SecondaryText, "Scope Allowed: "+formatCSVPreview(s.listFor(s.toolsScope, toolPolicyWhitelist))),
+		wrapPaneStyle(rightW, t.Dialog.SecondaryText, "Scope Startup: "+formatCSVPreview(s.listFor(s.toolsScope, toolPolicyStartup))),
 		"",
-		wrapPaneStyle(rightW, t.Dialog.SecondaryText, "Keys: space/enter toggle · m/b/w mode · g scope · / filter · x clear list."),
+		wrapPaneStyle(rightW, t.Dialog.SecondaryText, "Keys: space/enter toggle · b/w/d mode · g scope · / filter · x clear · r reset baseline · a all (*)."),
 	)
 
 	twoPane := s.drawTwoPane(innerWidth, listH, strings.Join(leftLines, "\n"), strings.Join(rightLines, "\n"))

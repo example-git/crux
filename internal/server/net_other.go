@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -36,6 +37,17 @@ func listen(network, address string) (net.Listener, bool, error) {
 	var removedStale bool
 	file := network == "unix" && address != "" && address[0] != '@'
 	if file {
+		parent := filepath.Dir(address)
+		if _, err := os.Stat(parent); errors.Is(err, fs.ErrNotExist) {
+			if err := os.MkdirAll(parent, 0o700); err != nil {
+				return nil, false, err
+			}
+		} else {
+			switch filepath.Base(parent) {
+			case "crux", ".crux", "sockets", "run":
+				_ = os.Chmod(parent, 0o700)
+			}
+		}
 		if _, err := os.Stat(address); err == nil {
 			conn, dialErr := net.DialTimeout(network, address, staleSocketDialTimeout) //nolint:noctx
 			if dialErr == nil {

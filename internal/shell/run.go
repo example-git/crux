@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"os"
 	"strings"
 
@@ -237,7 +238,11 @@ func withNonInteractiveEnv(env []string) []string {
 	}
 
 	// Copy env, filtering out any keys we will override.
-	result := make([]string, 0, len(env)+len(nonInteractiveEnvVars))
+	capHint := len(env)
+	if len(nonInteractiveEnvVars) <= math.MaxInt-capHint {
+		capHint += len(nonInteractiveEnvVars)
+	}
+	result := make([]string, 0, capHint)
 	for _, e := range env {
 		if key, _, ok := strings.Cut(e, "="); ok && overrideKeys[key] {
 			continue

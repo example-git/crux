@@ -45,7 +45,11 @@ type BashToolRenderContext struct {
 func (b *BashToolRenderContext) RenderTool(sty *styles.Styles, width int, opts *ToolRenderOpts) string {
 	cappedWidth := width
 	if opts.IsPending() {
-		return pendingTool(sty, "Bash", opts.Anim, opts.Compact)
+		preview := partialJSONString(opts.ToolCall.Input, "description")
+		if preview == "" {
+			preview = partialJSONString(opts.ToolCall.Input, "command")
+		}
+		return pendingToolWithParam(sty, "Bash", preview, opts.Anim, opts.Compact)
 	}
 
 	var params tools.BashParams

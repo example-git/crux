@@ -43,12 +43,6 @@ func (s *Server) createProject(ctx context.Context, request proto.PeerWorkspaceC
 	if err != nil {
 		return "", err
 	}
-	if _, statErr := os.Stat(target); statErr == nil {
-		return "", fmt.Errorf("path %q already exists", target)
-	} else if !os.IsNotExist(statErr) {
-		return "", fmt.Errorf("check path %q: %w", target, statErr)
-	}
-
 	directory, err := os.OpenRoot(request.Root)
 	if err != nil {
 		return "", err
@@ -57,6 +51,11 @@ func (s *Server) createProject(ctx context.Context, request proto.PeerWorkspaceC
 	relative, err := filepath.Rel(request.Root, target)
 	if err != nil {
 		return "", err
+	}
+	if _, statErr := directory.Stat(relative); statErr == nil {
+		return "", fmt.Errorf("path %q already exists", target)
+	} else if !os.IsNotExist(statErr) {
+		return "", fmt.Errorf("check path %q: %w", target, statErr)
 	}
 	if request.Mode == proto.PeerWorkspaceCreateClone {
 		if err := validateCloneURL(request.CloneURL); err != nil {

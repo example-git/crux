@@ -32,6 +32,7 @@ import (
 	"github.com/example-git/crux/internal/codebaseindex"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/copilotinference"
+	"github.com/example-git/crux/internal/credprompt"
 	"github.com/example-git/crux/internal/discover"
 	"github.com/example-git/crux/internal/filetracker"
 	"github.com/example-git/crux/internal/history"
@@ -58,6 +59,7 @@ import (
 	openairesponsestransport "github.com/example-git/crux/internal/providertransport/openairesponses"
 	"github.com/example-git/crux/internal/pubsub"
 	"github.com/example-git/crux/internal/question"
+	"github.com/example-git/crux/internal/redact"
 	"github.com/example-git/crux/internal/session"
 	"github.com/example-git/crux/internal/shell"
 	"github.com/example-git/crux/internal/skills"
@@ -157,6 +159,7 @@ type coordinator struct {
 	permissions                   permission.Service
 	questions                     question.Service
 	browserFetch                  *tools.BrowserFetchService
+	credBroker                    *credprompt.Broker
 	history                       history.Service
 	filetracker                   filetracker.Service
 	lspManager                    *lsp.Manager
@@ -310,6 +313,13 @@ func NewCoordinator(ctx context.Context, opts CoordinatorOptions) (Coordinator, 
 		backgroundShells:              opts.BackgroundShells,
 		backgroundAgents:              opts.BackgroundAgents,
 		backgroundImages:              opts.BackgroundImages,
+	}
+	if opts.Questions != nil {
+		if broker, brokerErr := credprompt.NewBroker(opts.Questions); brokerErr == nil {
+			c.credBroker = broker
+		} else {
+			slog.Warn("Failed to start credential prompt broker", "error", brokerErr)
+		}
 	}
 	constructed := false
 	defer func() {
@@ -784,9 +794,13 @@ func (c *coordinator) run(ctx context.Context, accept *AcceptedRun, internal boo
 	memoryInstructions := ""
 	if !instructionIsolation {
 		var memoryErr error
-		memoryInstructions, memoryErr = automemory.RelevantForStore(ctx, c.cfg, prompt, time.Now())
+		remoteDataDir := ""
+		if c.cfg.RemoteAuthority() != nil {
+			remoteDataDir = c.cfg.Config().Options.DataDirectory
+		}
+		memoryInstructions, memoryErr = automemory.RelevantForDirs(ctx, c.cfg.WorkingDir(), remoteDataDir, prompt, time.Now())
 		if memoryErr != nil {
-			slog.Debug("Could not load relevant auto-memory", "error", memoryErr)
+			slog.Debug("Could not load relevant auto-memory", "error", redact.String(memoryErr.Error()))
 			memoryInstructions = ""
 		}
 	}
@@ -2450,6 +2464,9 @@ func (c *coordinator) CancelAll() {
 
 func (c *coordinator) CloseContext(ctx context.Context) {
 	c.closeScriptBridges()
+	if c.credBroker != nil {
+		c.credBroker.Close()
+	}
 	c.stopReadiness()
 	if c.goalScheduler != nil {
 		c.goalScheduler.stop(ctx)

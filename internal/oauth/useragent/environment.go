@@ -43,12 +43,17 @@ func persistedForContext(ctx context.Context, key string) string {
 		return persisted(key)
 	}
 	home, err := userHomeForContext(ctx)
-	if err != nil {
+	if err != nil || !filepath.IsAbs(home) {
 		return ""
 	}
 	persistMu.Lock()
 	defer persistMu.Unlock()
-	data, err := os.ReadFile(filepath.Join(home, ".ai-cli", "useragent-versions.json"))
+	root, err := os.OpenRoot(filepath.Clean(home))
+	if err != nil {
+		return ""
+	}
+	defer root.Close()
+	data, err := root.ReadFile(filepath.Join(".ai-cli", "useragent-versions.json"))
 	if err != nil {
 		return ""
 	}
@@ -64,10 +69,35 @@ func persistForContext(ctx context.Context, key, version string) {
 		return
 	}
 	home, err := userHomeForContext(ctx)
+	if err != nil || !filepath.IsAbs(home) {
+		return
+	}
+	root, err := os.OpenRoot(filepath.Clean(home))
 	if err != nil {
 		return
 	}
-	persistAtPath(filepath.Join(home, ".ai-cli", "useragent-versions.json"), key, version)
+	defer root.Close()
+	_ = root.Mkdir(".ai-cli", 0o700)
+	persistMu.Lock()
+	defer persistMu.Unlock()
+	var versions map[string]string
+	if data, readErr := root.ReadFile(filepath.Join(".ai-cli", "useragent-versions.json")); readErr == nil {
+		_ = json.Unmarshal(data, &versions)
+	}
+	if versions == nil {
+		versions = map[string]string{}
+	}
+	versions[key] = version
+	encoded, err := json.Marshal(versions)
+	if err != nil {
+		return
+	}
+	f, err := root.OpenFile(filepath.Join(".ai-cli", "useragent-versions.json"), os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return
+	}
+	_, _ = f.Write(encoded)
+	_ = f.Close()
 }
 
 // Probe commands inherit only the environment bound to the owner. In

@@ -273,7 +273,7 @@ func TestSettingsToolsClickablePillsAndRows(t *testing.T) {
 	scr := uv.NewScreenBuffer(140, 40)
 	dlg.Draw(scr, uv.Rect(0, 0, 140, 40))
 
-	require.Len(t, dlg.toolsModeSpans, 2)
+	require.Len(t, dlg.toolsModeSpans, 3)
 	require.Len(t, dlg.toolsScopeSpans, 2)
 	require.NotEmpty(t, dlg.toolsRowSpans)
 
@@ -314,4 +314,36 @@ func TestProviderStudioFullScreenClickableTabs(t *testing.T) {
 	require.True(t, studio.PointerAt(target.Min.X, target.Min.Y))
 	studio.HandleMsg(tea.MouseClickMsg{X: target.Min.X, Y: target.Min.Y, Button: uv.MouseLeft})
 	require.Equal(t, studioTabQuickSetup, studio.tab)
+}
+
+func TestSettingsStartupActivePillAndMouseRows(t *testing.T) {
+	t.Parallel()
+	dlg, ws := newSettingsTestDialog(t, SettingsTabTools)
+	scr := uv.NewScreenBuffer(140, 40)
+	dlg.Draw(scr, uv.Rect(0, 0, 140, 40))
+	require.Len(t, dlg.toolsModeSpans, 3)
+
+	// Switch to 3rd pill (Startup Active) and verify 'a' sets ["*"] and 'r' resets to baseline.
+	st := dlg.toolsModeSpans[2]
+	dlg.HandleMsg(tea.MouseClickMsg{X: st.Min.X, Y: st.Min.Y, Button: uv.MouseLeft})
+	require.Equal(t, toolPolicyStartup, dlg.toolsMode)
+	dlg.HandleMsg(tea.KeyPressMsg{Code: 'a', Text: "a"})
+	w := ws.writes[len(ws.writes)-1]
+	require.Equal(t, "options.default_active_tools", w.field)
+	require.Equal(t, []string{"*"}, w.value)
+	dlg.HandleMsg(tea.KeyPressMsg{Code: 'r', Text: "r"})
+	w = ws.writes[len(ws.writes)-1]
+	require.Equal(t, "options.default_active_tools", w.field)
+	require.Equal(t, []string{}, w.value)
+
+	// Click row 0 on General tab to toggle delivery mode.
+	dlg.HandleMsg(tea.KeyPressMsg{Code: '1', Text: "1"})
+	dlg.Draw(scr, uv.Rect(0, 0, 140, 40))
+	require.NotEmpty(t, dlg.bodyRowSpans)
+	r0 := dlg.bodyRowSpans[0]
+	require.True(t, dlg.PointerAt(r0.rect.Min.X, r0.rect.Min.Y))
+	act := dlg.HandleMsg(tea.MouseClickMsg{X: r0.rect.Min.X, Y: r0.rect.Min.Y, Button: uv.MouseLeft})
+	syncAct, ok := act.(ActionSettingsSyncUI)
+	require.True(t, ok)
+	require.Equal(t, "steer", syncAct.DeliveryMode)
 }

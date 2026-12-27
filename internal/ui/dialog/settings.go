@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image"
 	"os"
 	"strconv"
 	"strings"
@@ -102,19 +103,28 @@ type Settings struct {
 	input   textinput.Model
 
 	// Tab 1: General & Permissions (stored at user level).
-	genCursor           int
-	deliveryMode        string
-	executionMode       string
-	compactMode         bool
-	adaptiveTheme       bool
-	networkTracing      bool
-	blocklistDisabled   bool
-	allowMetadataFetch  bool
-	allowedCommands     []string
-	safeCommands        []string
-	blockedCommands     []string
-	projectAllowedTools []string
-	projectBlockedTools []string
+	genCursor                int
+	deliveryMode             string
+	executionMode            string
+	compactMode              bool
+	adaptiveTheme            bool
+	networkTracing           bool
+	blocklistDisabled        bool
+	allowMetadataFetch       bool
+	allowedCommands          []string
+	safeCommands             []string
+	blockedCommands          []string
+	projectAllowedTools      []string
+	projectBlockedTools      []string
+	projectDefaultActive     []string
+	wsAllowedTools           []string
+	wsBlockedTools           []string
+	wsDefaultActiveTools     []string
+	globalAllowedTools       []string
+	globalBlockedTools       []string
+	globalDefaultActiveTools []string
+	bodyRowSpans             []toolRowSpan
+	hoveredBodyRow           int
 
 	// Tab 2: Tools whitelist / blacklist toggle UI.
 	toolsMode         toolPolicyMode
@@ -198,6 +208,12 @@ func (s *Settings) PointerAt(x, y int) bool {
 	if s.tab == SettingsTabTools {
 		return s.toolsPointerAt(x, y)
 	}
+	pt := image.Pt(x, y)
+	for _, span := range s.bodyRowSpans {
+		if !span.rect.Empty() && pt.In(span.rect) {
+			return true
+		}
+	}
 	return false
 }
 
@@ -253,6 +269,7 @@ func NewSettings(com *common.Common, initialTab SettingsTab) *Settings {
 		logDays:        cleanup.EffectiveLogRetentionDays(),
 		archivedDays:   cleanup.EffectiveArchivedSessionPruneDays(),
 		hoveredTab:     -1,
+		hoveredBodyRow: -1,
 	}
 
 	s.input = textinput.New()
@@ -268,7 +285,7 @@ func NewSettings(com *common.Common, initialTab SettingsTab) *Settings {
 	s.km.Tab = key.NewBinding(key.WithKeys("tab", "shift+tab", "1", "2", "3", "4", "5", "6"), key.WithHelp("tab/1-6", "tabs"))
 	s.km.Nav = key.NewBinding(key.WithKeys("up", "down", "k", "j"), key.WithHelp("↑/↓", "navigate"))
 	s.km.Select = key.NewBinding(key.WithKeys("enter", "space"), key.WithHelp("enter", "toggle/edit"))
-	s.km.Mode = key.NewBinding(key.WithKeys("m", "b", "w"), key.WithHelp("m/b/w", "mode"))
+	s.km.Mode = key.NewBinding(key.WithKeys("m", "b", "w", "d"), key.WithHelp("b/w/d", "mode"))
 	s.km.ToolsScope = key.NewBinding(key.WithKeys("g"), key.WithHelp("g", "scope"))
 	s.km.Filter = key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "filter"))
 	s.km.Refresh = key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "refresh"))
@@ -411,10 +428,18 @@ func (s *Settings) HandleMsg(msg tea.Msg) Action {
 	switch m := msg.(type) {
 	case tea.MouseMotionMsg:
 		s.hoveredTab = hitFullScreenTab(s.tabSpans, m.X, m.Y)
+		s.hoveredBodyRow = -1
 		if s.tab == SettingsTabTools {
 			s.handleToolsHover(m.X, m.Y)
 		} else {
 			s.toolsHoveredRow = -1
+			pt := image.Pt(m.X, m.Y)
+			for _, span := range s.bodyRowSpans {
+				if !span.rect.Empty() && pt.In(span.rect) {
+					s.hoveredBodyRow = span.rowIdx
+					break
+				}
+			}
 		}
 		return nil
 	case tea.MouseClickMsg:
@@ -431,6 +456,13 @@ func (s *Settings) HandleMsg(msg tea.Msg) Action {
 			}
 			if s.tab == SettingsTabTools && !s.toolsFiltering {
 				s.handleToolsClick(m.X, m.Y)
+			} else if !s.editing {
+				pt := image.Pt(m.X, m.Y)
+				for _, span := range s.bodyRowSpans {
+					if !span.rect.Empty() && pt.In(span.rect) {
+						return s.activateBodyRow(span.rowIdx)
+					}
+				}
 			}
 		}
 		return nil
@@ -922,19 +954,20 @@ func (s *Settings) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 	bodyY := tabY + lipgloss.Height(tabBar) + lipgloss.Height(divider) + lipgloss.Height(banner)
 
 	var body string
+	s.bodyRowSpans = s.bodyRowSpans[:0]
 	switch s.tab {
 	case SettingsTabGeneral:
-		body = s.drawGeneralTab(g.innerWidth, bodyHeight)
+		body = s.drawGeneralTab(g.innerWidth, bodyHeight, g.originX, bodyY)
 	case SettingsTabTools:
 		body = s.drawToolsTab(g.innerWidth, bodyHeight, g.originX, bodyY)
 	case SettingsTabSummarization:
-		body = s.drawSummarizationTab(g.innerWidth, bodyHeight)
+		body = s.drawSummarizationTab(g.innerWidth, bodyHeight, g.originX, bodyY)
 	case SettingsTabStorage:
-		body = s.drawStorageTab(g.innerWidth, bodyHeight)
+		body = s.drawStorageTab(g.innerWidth, bodyHeight, g.originX, bodyY)
 	case SettingsTabStats:
 		body = s.drawStatsTab(g.innerWidth, bodyHeight)
 	case SettingsTabPanels:
-		body = s.drawPanelsTab(g.innerWidth, bodyHeight)
+		body = s.drawPanelsTab(g.innerWidth, bodyHeight, g.originX, bodyY)
 	}
 	bodyBox := lipgloss.NewStyle().Width(g.innerWidth).Height(bodyHeight).MaxHeight(bodyHeight).Render(body)
 
@@ -974,7 +1007,26 @@ func formatCSVPreview(items []string) string {
 	return strings.Join(items, ", ")
 }
 
-func (s *Settings) drawGeneralTab(innerWidth, bodyHeight int) string {
+func (s *Settings) activateBodyRow(idx int) Action {
+	enter := tea.KeyPressMsg{Code: tea.KeyEnter}
+	switch s.tab {
+	case SettingsTabGeneral:
+		s.genCursor = idx
+		return s.handleGeneralKey(enter)
+	case SettingsTabSummarization:
+		s.sumCursor = idx
+		return s.handleSummarizationKey(enter)
+	case SettingsTabStorage:
+		s.storCursor = idx
+		return s.handleStorageKey(enter)
+	case SettingsTabPanels:
+		s.panelCursor = idx
+		return s.handlePanelsKey(enter)
+	}
+	return nil
+}
+
+func (s *Settings) drawGeneralTab(innerWidth, bodyHeight, originX, bodyY int) string {
 	t := s.com.Styles
 	leftW := innerWidth
 	if innerWidth >= 68 {
@@ -1001,17 +1053,26 @@ func (s *Settings) drawGeneralTab(innerWidth, bodyHeight int) string {
 	}
 
 	var leftLines []string
+	rowY := bodyY
 	for i, r := range rows {
 		line := fmt.Sprintf(" %-26s %s", r.label+":", r.value)
 		line = ansi.Truncate(line, max(6, leftW), "…")
+		s.bodyRowSpans = append(s.bodyRowSpans, toolRowSpan{rowIdx: i, rect: image.Rect(originX, rowY, originX+leftW, rowY+1)})
 		if i == s.genCursor {
 			leftLines = append(leftLines, t.Dialog.SelectedItem.Width(leftW).Render(line))
+			rowY++
 			if s.editing {
 				s.input.SetWidth(max(10, leftW-4))
-				leftLines = append(leftLines, t.Dialog.InputPrompt.Render(s.input.View()))
+				rendered := t.Dialog.InputPrompt.Render(s.input.View())
+				leftLines = append(leftLines, rendered)
+				rowY += lipgloss.Height(rendered)
 			}
+		} else if i == s.hoveredBodyRow {
+			leftLines = append(leftLines, t.Dialog.NormalItem.Underline(true).Width(leftW).Render(line))
+			rowY++
 		} else {
 			leftLines = append(leftLines, t.Dialog.NormalItem.Width(leftW).Render(line))
+			rowY++
 		}
 	}
 
@@ -1037,7 +1098,7 @@ func (s *Settings) drawGeneralTab(innerWidth, bodyHeight int) string {
 	return s.drawTwoPane(innerWidth, bodyHeight, strings.Join(leftLines, "\n"), strings.Join(rightLines, "\n"))
 }
 
-func (s *Settings) drawSummarizationTab(innerWidth, bodyHeight int) string {
+func (s *Settings) drawSummarizationTab(innerWidth, bodyHeight, originX, bodyY int) string {
 	t := s.com.Styles
 	leftW := innerWidth
 	if innerWidth >= 68 {
@@ -1062,17 +1123,26 @@ func (s *Settings) drawSummarizationTab(innerWidth, bodyHeight int) string {
 	}
 
 	var leftLines []string
+	rowY := bodyY
 	for i, r := range rows {
 		line := fmt.Sprintf(" %-24s %s", r.label+":", r.value)
 		line = ansi.Truncate(line, max(6, leftW), "…")
+		s.bodyRowSpans = append(s.bodyRowSpans, toolRowSpan{rowIdx: i, rect: image.Rect(originX, rowY, originX+leftW, rowY+1)})
 		if i == s.sumCursor {
 			leftLines = append(leftLines, t.Dialog.SelectedItem.Width(leftW).Render(line))
+			rowY++
 			if s.editing {
 				s.input.SetWidth(max(10, leftW-4))
-				leftLines = append(leftLines, t.Dialog.InputPrompt.Render(s.input.View()))
+				rendered := t.Dialog.InputPrompt.Render(s.input.View())
+				leftLines = append(leftLines, rendered)
+				rowY += lipgloss.Height(rendered)
 			}
+		} else if i == s.hoveredBodyRow {
+			leftLines = append(leftLines, t.Dialog.NormalItem.Underline(true).Width(leftW).Render(line))
+			rowY++
 		} else {
 			leftLines = append(leftLines, t.Dialog.NormalItem.Width(leftW).Render(line))
+			rowY++
 		}
 	}
 
@@ -1089,7 +1159,7 @@ func (s *Settings) drawSummarizationTab(innerWidth, bodyHeight int) string {
 	return s.drawTwoPane(innerWidth, bodyHeight, strings.Join(leftLines, "\n"), strings.Join(rightLines, "\n"))
 }
 
-func (s *Settings) drawStorageTab(innerWidth, bodyHeight int) string {
+func (s *Settings) drawStorageTab(innerWidth, bodyHeight, originX, bodyY int) string {
 	t := s.com.Styles
 	leftW := innerWidth
 	if innerWidth >= 68 {
@@ -1126,20 +1196,29 @@ func (s *Settings) drawStorageTab(innerWidth, bodyHeight int) string {
 	}
 
 	var leftLines []string
+	rowY := bodyY
 	for i, r := range rows {
 		line := " " + r.label
 		if r.value != "" {
 			line = fmt.Sprintf(" %-25s %s", r.label+":", r.value)
 		}
 		line = ansi.Truncate(line, max(6, leftW), "…")
+		s.bodyRowSpans = append(s.bodyRowSpans, toolRowSpan{rowIdx: i, rect: image.Rect(originX, rowY, originX+leftW, rowY+1)})
 		if i == s.storCursor {
 			leftLines = append(leftLines, t.Dialog.SelectedItem.Width(leftW).Render(line))
+			rowY++
 			if s.editing {
 				s.input.SetWidth(max(10, leftW-4))
-				leftLines = append(leftLines, t.Dialog.InputPrompt.Render(s.input.View()))
+				rendered := t.Dialog.InputPrompt.Render(s.input.View())
+				leftLines = append(leftLines, rendered)
+				rowY += lipgloss.Height(rendered)
 			}
+		} else if i == s.hoveredBodyRow {
+			leftLines = append(leftLines, t.Dialog.NormalItem.Underline(true).Width(leftW).Render(line))
+			rowY++
 		} else {
 			leftLines = append(leftLines, t.Dialog.NormalItem.Width(leftW).Render(line))
+			rowY++
 		}
 	}
 
@@ -1296,7 +1375,7 @@ func (s *Settings) drawStatsTab(innerWidth, bodyHeight int) string {
 	return strings.Join(visible, "\n")
 }
 
-func (s *Settings) drawPanelsTab(innerWidth, bodyHeight int) string {
+func (s *Settings) drawPanelsTab(innerWidth, bodyHeight, originX, bodyY int) string {
 	t := s.com.Styles
 	leftW := innerWidth
 	if innerWidth >= 68 {
@@ -1309,8 +1388,11 @@ func (s *Settings) drawPanelsTab(innerWidth, bodyHeight int) string {
 			shortcut = " [" + p.shortcut + "]"
 		}
 		line := ansi.Truncate(" "+p.title+shortcut, max(6, leftW), "…")
+		s.bodyRowSpans = append(s.bodyRowSpans, toolRowSpan{rowIdx: i, rect: image.Rect(originX, bodyY+i, originX+leftW, bodyY+i+1)})
 		if i == s.panelCursor {
 			leftLines = append(leftLines, t.Dialog.SelectedItem.Width(leftW).Render(line))
+		} else if i == s.hoveredBodyRow {
+			leftLines = append(leftLines, t.Dialog.NormalItem.Underline(true).Width(leftW).Render(line))
 		} else {
 			leftLines = append(leftLines, t.Dialog.NormalItem.Width(leftW).Render(line))
 		}

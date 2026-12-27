@@ -10,8 +10,8 @@ import { InstructionEditors } from './instructions.tsx';
 import { Badge, errorText, Icon, Modal, Row, Segmented, Switch } from './ui.tsx';
 
 const sections = [
-  ['models', 'Models', 'layers'], ['behavior', 'Behavior', 'steer'], ['context', 'Context', 'database'], ['instructions', 'Instructions', 'file'],
-  ['providers', 'Providers', 'key'], ['integrations', 'Integrations', 'plug'], ['index', 'Codebase index', 'search'], ['agents', 'Agents', 'user'], ['about', 'Configuration', 'info'],
+  ['models', 'Models', 'layers'], ['behavior', 'Behavior', 'steer'], ['tools', 'Tools', 'shield'], ['context', 'Context', 'database'], ['instructions', 'Instructions', 'file'],
+  ['providers', 'Providers', 'key'], ['integrations', 'Integrations', 'plug'], ['index', 'Codebase index', 'search'], ['agents', 'Agents', 'user'], ['storage', 'Storage', 'database'], ['stats', 'Usage stats', 'info'], ['about', 'Configuration', 'info'],
 ] as const;
 export type SettingsSection = typeof sections[number][0];
 
@@ -438,6 +438,226 @@ function AboutSection(props: { client: CruxState }) {
   </div>;
 }
 
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
+  const i = Math.min(units.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)));
+  const val = bytes / Math.pow(1024, i);
+  return `${val >= 100 || i === 0 ? val.toFixed(0) : val.toFixed(1)} ${units[i]}`;
+}
+
+function ToolsSection(props: { client: CruxState }) {
+  const { client } = props;
+  type PolicyMode = 'blocked_tools' | 'enabled_tools' | 'default_active_tools';
+  type ScopedPolicy = { enabled_tools?: string[]; blocked_tools?: string[]; default_active_tools?: string[]; has_file?: boolean };
+  type Catalog = {
+    groups: { Name: string; Summary: string; Members: string[] }[];
+    builtins: { Name: string; PrimaryGroup: string; Summary: string; DefaultActive: boolean }[];
+    default_baseline: string[];
+    mcp_servers: string[];
+    workspace_policy: ScopedPolicy;
+    global_policy: ScopedPolicy;
+  };
+  const [scope, setScope] = createSignal<'1' | '0'>('1');
+  const [mode, setMode] = createSignal<PolicyMode>('blocked_tools');
+  const [filter, setFilter] = createSignal('');
+  const [catalog, setCatalog] = createSignal<Catalog>();
+  const [loading, setLoading] = createSignal(false);
+  const [busy, setBusy] = createSignal(false);
+  const [error, setError] = createSignal('');
+
+  async function load() {
+    if (!client.state.connected || !client.api.workspace) return;
+    setLoading(true); setError('');
+    try {
+      const data = await client.api.request<Catalog>(client.api.route('/tool-catalog'), 'GET');
+      setCatalog(data);
+    } catch (reason) {
+      setError(errorText(reason));
+    } finally {
+      setLoading(false);
+    }
+  }
+  createEffect(on(() => [client.state.workspace?.id, client.state.connected], () => void load()));
+
+  const activeList = createMemo(() => {
+    const c = catalog();
+    if (!c) return [] as string[];
+    const pol = scope() === '0' ? c.global_policy : c.workspace_policy;
+    return pol?.[mode()] ?? [];
+  });
+
+  const effectiveList = createMemo(() => {
+    const cur = activeList();
+    if (cur.length > 0) return cur;
+    const c = catalog();
+    if (!c) return [] as string[];
+    if (mode() === 'default_active_tools') return c.default_baseline ?? [];
+    return [];
+  });
+
+  async function saveList(next: string[]) {
+    if (busy()) return;
+    const clean = [...new Set(next.map(item => item.trim()).filter(Boolean))].sort();
+    setBusy(true); setError('');
+    try {
+      await setConfig(client, Number(scope()) as 0 | 1, `options.${mode()}`, clean);
+      await load();
+    } catch (reason) {
+      setError(errorText(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function toggle(id: string) {
+    const base = activeList().length === 0 && mode() === 'default_active_tools'
+      ? [...(catalog()?.default_baseline ?? [])]
+      : [...activeList()];
+    if (base.includes(id)) void saveList(base.filter(item => item !== id));
+    else void saveList([...base, id]);
+  }
+
+  const q = () => filter().trim().toLowerCase();
+  const match = (...parts: string[]) => !q() || parts.some(part => part.toLowerCase().includes(q()));
+
+  return <div class="settings-section">
+    <div class="section-head"><div><h2>Tools</h2><p>Toggle @group packs, MCP server wildcards, and individual tools per scope.</p></div><button disabled={loading()} onClick={() => void load()}>Refresh</button></div>
+    <div class="actions">
+      <Segmented label="Tool policy scope" value={scope()} onChange={setScope} options={[{ value: '1', label: 'Workspace' }, { value: '0', label: 'Global' }]} />
+      <Segmented label="Tool policy list" value={mode()} onChange={setMode} options={[{ value: 'blocked_tools', label: 'Blacklist' }, { value: 'enabled_tools', label: 'Whitelist' }, { value: 'default_active_tools', label: 'Startup active' }]} />
+    </div>
+    <input type="search" aria-label="Filter tools" placeholder="Filter @groups or tools…" value={filter()} onInput={event => setFilter(event.currentTarget.value)} />
+    <Show when={error()}><p class="form-error" role="alert">{error()}</p></Show>
+    <Show when={catalog()} fallback={<p class="muted">{loading() ? 'Loading tool catalog…' : 'Tool catalog unavailable.'}</p>}>
+      {data => <>
+        <div class="subhead"><h3>Tool Groups</h3></div>
+        <div class="list"><For each={data().groups.filter(g => match(g.Name, g.Summary, g.Members.join(' ')))}>{group =>
+          <label class="check"><input type="checkbox" disabled={busy()} checked={effectiveList().includes(group.Name)} onChange={() => toggle(group.Name)} /><span><strong>{group.Name}</strong> <small class="muted">{group.Summary}</small></span></label>
+        }</For></div>
+        <Show when={(data().mcp_servers ?? []).length > 0}>
+          <div class="subhead"><h3>MCP Servers</h3></div>
+          <div class="list"><For each={(data().mcp_servers ?? []).filter(s => match(s, `mcp__${s}__*`))}>{srv => {
+            const pat = `mcp__${srv.replace(/[^a-zA-Z0-9_-]/g, '_').replace(/_{2,}/g, '_').replace(/^_+|_+$/g, '')}__*`;
+            return <label class="check"><input type="checkbox" disabled={busy()} checked={effectiveList().includes(pat)} onChange={() => toggle(pat)} /><span><strong>{pat}</strong></span></label>;
+          }}</For></div>
+        </Show>
+        <div class="subhead"><h3>Individual Tools</h3></div>
+        <div class="list"><For each={data().builtins.filter(t => match(t.Name, t.PrimaryGroup, t.Summary))}>{tool =>
+          <label class="check"><input type="checkbox" disabled={busy()} checked={effectiveList().includes(tool.Name)} onChange={() => toggle(tool.Name)} /><span><strong>{tool.Name}</strong> <small class="muted">{tool.Summary}</small></span></label>
+        }</For></div>
+        <div class="actions">
+          <Show when={mode() === 'default_active_tools'}><button disabled={busy()} onClick={() => void saveList([])}>Reset 14-tool default</button><button disabled={busy()} onClick={() => void saveList(['*'])}>Enable all (*)</button></Show>
+          <button disabled={busy() || activeList().length === 0} onClick={() => void saveList([])}>Clear list</button>
+        </div>
+      </>}
+    </Show>
+  </div>;
+}
+
+function StorageSection(props: { client: CruxState }) {
+  const { client } = props;
+  const [data, setData] = createSignal<any>();
+  const [loading, setLoading] = createSignal(false);
+  const [running, setRunning] = createSignal(false);
+  const [error, setError] = createSignal('');
+  const [status, setStatus] = createSignal('');
+
+  async function load() {
+    if (!client.state.connected || !client.api.workspace) return;
+    setLoading(true); setError('');
+    try {
+      setData(await client.api.request<any>(client.api.route('/storage'), 'GET'));
+    } catch (reason) {
+      setError(errorText(reason));
+    } finally {
+      setLoading(false);
+    }
+  }
+  async function runCleanup() {
+    setRunning(true); setError(''); setStatus('');
+    try {
+      const resp = await client.api.request<any>(client.api.route('/storage/cleanup'), 'POST');
+      setStatus(`Removed ${resp.result.files_removed} file(s), freed ${formatBytes(resp.result.bytes_freed)}.`);
+      await load();
+    } catch (reason) {
+      setError(errorText(reason));
+    } finally {
+      setRunning(false);
+    }
+  }
+  createEffect(on(() => [client.state.workspace?.id, client.state.connected], () => void load()));
+  return <div class="settings-section">
+    <div class="section-head"><div><h2>Storage &amp; Auto-Cleanup</h2><p>Centralized user storage usage and retention settings.</p></div><button disabled={loading()} onClick={() => void load()}>Refresh</button></div>
+    <Show when={error()}><p class="form-error" role="alert">{error()}</p></Show>
+    <Show when={status()}><p role="status">{status()}</p></Show>
+    <Show when={data()} fallback={<p class="muted">{loading() ? 'Inspecting disk usage…' : 'Storage data unavailable.'}</p>}>
+      {info => <>
+        <Row title="Auto-cleanup on startup" detail="Prune expired logs, tasks, snapshots, and traffic DBs when Crux starts.">
+          <Switch label="Enable automatic storage cleanup" checked={Boolean(info().config?.enabled)} onChange={val => client.attempt(async () => { await setConfig(client, 0, 'options.storage_cleanup.enabled', val); await load(); })} />
+        </Row>
+        <dl class="meta wide">
+          <dt>Total usage</dt><dd>{formatBytes(info().report?.TotalBytes ?? info().report?.total_bytes ?? 0)}</dd>
+          <dt>Workspaces tracked</dt><dd>{info().report?.WorkspaceCount ?? info().report?.workspace_count ?? 0}</dd>
+          <dt>Conversations</dt><dd>{formatBytes(info().report?.ConversationsBytes ?? info().report?.conversations_bytes ?? 0)}</dd>
+          <dt>Tasks</dt><dd>{formatBytes(info().report?.TasksBytes ?? info().report?.tasks_bytes ?? 0)}</dd>
+          <dt>Traffic DBs</dt><dd>{formatBytes(info().report?.TrafficBytes ?? info().report?.traffic_bytes ?? 0)}</dd>
+          <dt>Snapshots</dt><dd>{formatBytes(info().report?.SnapshotsBytes ?? info().report?.snapshots_bytes ?? 0)}</dd>
+          <dt>Logs</dt><dd>{formatBytes(info().report?.LogsBytes ?? info().report?.logs_bytes ?? 0)}</dd>
+        </dl>
+        <div class="actions"><button class="primary" disabled={running()} onClick={() => void runCleanup()}>{running() ? 'Cleaning up…' : 'Run cleanup now'}</button></div>
+      </>}
+    </Show>
+  </div>;
+}
+
+function StatsSection(props: { client: CruxState }) {
+  const { client } = props;
+  const [scope, setScope] = createSignal<'workspace' | 'all'>('workspace');
+  const [data, setData] = createSignal<any>();
+  const [loading, setLoading] = createSignal(false);
+  const [error, setError] = createSignal('');
+
+  async function load() {
+    if (!client.state.connected || !client.api.workspace) return;
+    setLoading(true); setError('');
+    try {
+      setData(await client.api.request<any>(`${client.api.route('/stats')}?scope=${scope()}`, 'GET'));
+    } catch (reason) {
+      setError(errorText(reason));
+    } finally {
+      setLoading(false);
+    }
+  }
+  createEffect(on(() => [client.state.workspace?.id, client.state.connected, scope()], () => void load()));
+  return <div class="settings-section">
+    <div class="section-head"><div><h2>Usage Statistics</h2><p>Session, token, cost, model, and tool counts.</p></div><div class="actions"><Segmented label="Stats scope" value={scope()} onChange={setScope} options={[{ value: 'workspace', label: 'Current workspace' }, { value: 'all', label: 'All workspaces' }]} /><button disabled={loading()} onClick={() => void load()}>Refresh</button></div></div>
+    <Show when={error()}><p class="form-error" role="alert">{error()}</p></Show>
+    <Show when={data()} fallback={<p class="muted">{loading() ? 'Loading stats…' : 'Statistics unavailable.'}</p>}>
+      {st => <>
+        <dl class="meta wide">
+          <dt>Sessions</dt><dd>{st().Total?.TotalSessions ?? st().total?.total_sessions ?? 0}</dd>
+          <dt>Messages</dt><dd>{st().Total?.TotalMessages ?? st().total?.total_messages ?? 0}</dd>
+          <dt>Total tokens</dt><dd>{st().Total?.TotalTokens ?? st().total?.total_tokens ?? 0}</dd>
+          <dt>Estimated cost</dt><dd>${Number(st().Total?.TotalCost ?? st().total?.total_cost ?? 0).toFixed(4)}</dd>
+        </dl>
+        <Show when={(st().UsageByModel ?? st().usage_by_model ?? []).length > 0}>
+          <div class="subhead"><h3>Top Models</h3></div>
+          <div class="list"><For each={(st().UsageByModel ?? st().usage_by_model ?? []).slice(0, 8)}>{(m: any) =>
+            <div class="row"><span>{m.Provider ?? m.provider}/{m.Model ?? m.model}</span><span class="muted">{m.MessageCount ?? m.message_count} msgs</span></div>
+          }</For></div>
+        </Show>
+        <Show when={(st().ToolUsage ?? st().tool_usage ?? []).length > 0}>
+          <div class="subhead"><h3>Top Tools</h3></div>
+          <div class="list"><For each={(st().ToolUsage ?? st().tool_usage ?? []).slice(0, 8)}>{(t: any) =>
+            <div class="row"><span>{t.ToolName ?? t.tool_name}</span><span class="muted">{t.CallCount ?? t.call_count} calls</span></div>
+          }</For></div>
+        </Show>
+      </>}
+    </Show>
+  </div>;
+}
+
 export function Settings(props: { client: CruxState; close: () => void; section?: SettingsSection }) {
   const [section, setSection] = createSignal<SettingsSection>(props.section ?? 'models');
   createEffect(on(() => props.section, value => { if (value) setSection(value); }));
@@ -448,12 +668,15 @@ export function Settings(props: { client: CruxState; close: () => void; section?
       <div class="settings-body">
         <Show when={section() === 'models'}><ModelsSection client={props.client} open={setSection} /></Show>
         <Show when={section() === 'behavior'}><BehaviorSection client={props.client} /></Show>
+        <Show when={section() === 'tools'}><ToolsSection client={props.client} /></Show>
         <Show when={section() === 'context'}><ContextSection client={props.client} /></Show>
         <Show when={section() === 'instructions'}><InstructionsSection client={props.client} /></Show>
         <Show when={section() === 'providers'}><ProvidersSettings client={props.client} /></Show>
         <Show when={section() === 'integrations'}><IntegrationsSettings client={props.client} /></Show>
         <Show when={section() === 'index'}><IndexSettings client={props.client} /></Show>
         <Show when={section() === 'agents'}><AgentsSection client={props.client} /></Show>
+        <Show when={section() === 'storage'}><StorageSection client={props.client} /></Show>
+        <Show when={section() === 'stats'}><StatsSection client={props.client} /></Show>
         <Show when={section() === 'about'}><AboutSection client={props.client} /></Show>
       </div>
     </div>

@@ -1,6 +1,7 @@
 package projects
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/example-git/crux/internal/home"
+	"github.com/example-git/crux/internal/lock"
 	"gopkg.in/yaml.v3"
 )
 
@@ -95,9 +97,31 @@ func (s *Service) Directory() string {
 	return s.dir
 }
 
-func (s *Service) Create(definition Definition, root string) (Document, error) {
+func (s *Service) lockDir() (func(), error) {
 	serviceMu.Lock()
-	defer serviceMu.Unlock()
+	if err := os.MkdirAll(s.dir, 0o700); err != nil {
+		serviceMu.Unlock()
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), lockDeadline)
+	defer cancel()
+	release, err := lock.File(ctx, filepath.Join(s.dir, ".service.lock"))
+	if err != nil {
+		serviceMu.Unlock()
+		return nil, fmt.Errorf("acquire project service lock: %w", err)
+	}
+	return func() {
+		release()
+		serviceMu.Unlock()
+	}, nil
+}
+
+func (s *Service) Create(definition Definition, root string) (Document, error) {
+	unlock, err := s.lockDir()
+	if err != nil {
+		return Document{}, err
+	}
+	defer unlock()
 
 	definition.Name = strings.TrimSpace(definition.Name)
 	definition.Slug = strings.TrimSpace(definition.Slug)
@@ -157,26 +181,38 @@ func (s *Service) Create(definition Definition, root string) (Document, error) {
 }
 
 func (s *Service) Get(slug string) (Document, error) {
-	serviceMu.Lock()
-	defer serviceMu.Unlock()
+	unlock, err := s.lockDir()
+	if err != nil {
+		return Document{}, err
+	}
+	defer unlock()
 	return s.getUnlocked(slug)
 }
 
 func (s *Service) List() ([]Document, error) {
-	serviceMu.Lock()
-	defer serviceMu.Unlock()
+	unlock, err := s.lockDir()
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	return s.listUnlocked()
 }
 
 func (s *Service) Active(workingDir string) (Document, bool, error) {
-	serviceMu.Lock()
-	defer serviceMu.Unlock()
+	unlock, err := s.lockDir()
+	if err != nil {
+		return Document{}, false, err
+	}
+	defer unlock()
 	return s.activeUnlocked(workingDir)
 }
 
 func (s *Service) Activate(slug, workingDir string) (Document, error) {
-	serviceMu.Lock()
-	defer serviceMu.Unlock()
+	unlock, err := s.lockDir()
+	if err != nil {
+		return Document{}, err
+	}
+	defer unlock()
 
 	selected, err := s.getUnlocked(slug)
 	if err != nil {
@@ -205,8 +241,11 @@ func (s *Service) Activate(slug, workingDir string) (Document, error) {
 }
 
 func (s *Service) Disable(workingDir string) error {
-	serviceMu.Lock()
-	defer serviceMu.Unlock()
+	unlock, err := s.lockDir()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 
 	canonicalWorkingDir, err := canonicalPath(workingDir)
 	if err != nil {
@@ -221,8 +260,11 @@ func (s *Service) Disable(workingDir string) error {
 }
 
 func (s *Service) UpdateTask(workingDir, taskID string, completed bool, note string) (Document, error) {
-	serviceMu.Lock()
-	defer serviceMu.Unlock()
+	unlock, err := s.lockDir()
+	if err != nil {
+		return Document{}, err
+	}
+	defer unlock()
 
 	document, ok, err := s.activeUnlocked(workingDir)
 	if err != nil {
@@ -293,8 +335,11 @@ func (s *Service) UpdateTask(workingDir, taskID string, completed bool, note str
 }
 
 func (s *Service) AppendNotes(workingDir, content string) (Document, error) {
-	serviceMu.Lock()
-	defer serviceMu.Unlock()
+	unlock, err := s.lockDir()
+	if err != nil {
+		return Document{}, err
+	}
+	defer unlock()
 
 	document, ok, err := s.activeUnlocked(workingDir)
 	if err != nil {
@@ -315,8 +360,11 @@ func (s *Service) AppendNotes(workingDir, content string) (Document, error) {
 }
 
 func (s *Service) Complete(workingDir string) (Document, error) {
-	serviceMu.Lock()
-	defer serviceMu.Unlock()
+	unlock, err := s.lockDir()
+	if err != nil {
+		return Document{}, err
+	}
+	defer unlock()
 
 	document, ok, err := s.activeUnlocked(workingDir)
 	if err != nil {

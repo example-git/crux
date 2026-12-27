@@ -14,6 +14,7 @@ import (
 	tea "github.com/example-git/crux/foundation/bubbletea"
 	"github.com/example-git/crux/internal/agent"
 	"github.com/example-git/crux/internal/agent/tools"
+	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/diff"
 	"github.com/example-git/crux/internal/fsext"
 	"github.com/example-git/crux/internal/hooks"
@@ -287,6 +288,8 @@ func NewToolMessageItem(
 		item = NewSymbolsToolMessageItem(sty, toolCall, result, canceled)
 	case tools.LSPRestartToolName:
 		item = NewLSPRestartToolMessageItem(sty, toolCall, result, canceled)
+	case config.ToolPaletteName:
+		item = NewToolPaletteMessageItem(sty, toolCall, result, canceled)
 	case tools.MemoryListToolName,
 		tools.MemoryUpsertToolName,
 		tools.MemoryRemoveToolName,
@@ -744,6 +747,27 @@ func pendingTool(sty *styles.Styles, name string, anim *anim.Anim, nested bool) 
 	}
 
 	return fmt.Sprintf("%s %s %s", icon, toolName, animView)
+}
+
+// pendingToolWithParam renders a streaming tool call header with a live
+// partial parameter preview (e.g. file path or command prefix) alongside the
+// spinner before the JSON arguments finish closing.
+func pendingToolWithParam(sty *styles.Styles, name, param string, anim *anim.Anim, nested bool) string {
+	param = strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(param, "\n", " "), "\t", " "))
+	if param == "" {
+		return pendingTool(sty, name, anim, nested)
+	}
+	param = ansi.Truncate(param, 64, "…")
+	icon := sty.Tool.IconPending.Render()
+	nameStyle := sty.Tool.NameNormal
+	if nested {
+		nameStyle = sty.Tool.NameNested
+	}
+	var animView string
+	if anim != nil {
+		animView = anim.Render()
+	}
+	return fmt.Sprintf("%s %s %s %s", icon, nameStyle.Render(name), sty.Tool.ParamMain.Render(param), animView)
 }
 
 // toolEarlyStateContent handles error/cancelled/pending states before content rendering.

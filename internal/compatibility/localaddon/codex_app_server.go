@@ -1574,28 +1574,24 @@ func paginateCodexModels(models []any, cursor *string, limit *uint32) ([]any, an
 	start := 0
 	if cursor != nil {
 		parsed, err := strconv.ParseUint(*cursor, 10, 64)
-		if err != nil || parsed > uint64(^uint(0)>>1) {
+		if err != nil {
 			return nil, nil, fmt.Errorf("invalid cursor: %s", *cursor)
+		}
+		if parsed > uint64(len(models)) {
+			return nil, nil, fmt.Errorf("cursor %d exceeds total models %d", parsed, len(models))
 		}
 		start = int(parsed)
 	}
-	if start > len(models) {
-		return nil, nil, fmt.Errorf("cursor %d exceeds total models %d", start, len(models))
-	}
-	pageSize := len(models)
+	remaining := len(models) - start
+	pageSize := remaining
 	if limit != nil {
-		pageSize = int(*limit)
-		if pageSize == 0 {
-			pageSize = 1
-		}
-		if pageSize > len(models) {
-			pageSize = len(models)
+		if *limit == 0 {
+			pageSize = min(1, remaining)
+		} else if uint64(*limit) < uint64(remaining) {
+			pageSize = int(*limit)
 		}
 	}
 	end := start + pageSize
-	if end > len(models) {
-		end = len(models)
-	}
 	var nextCursor any
 	if end < len(models) {
 		nextCursor = strconv.Itoa(end)

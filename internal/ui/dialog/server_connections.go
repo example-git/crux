@@ -3,6 +3,7 @@ package dialog
 import (
 	"context"
 	"fmt"
+	"image"
 	"os"
 	"path/filepath"
 	"strings"
@@ -170,6 +171,8 @@ type ServerConnections struct {
 
 	tabSpans   []uv.Rectangle
 	hoveredTab int
+	rowSpans   []toolRowSpan
+	hoveredRow int
 
 	help help.Model
 	km   struct {
@@ -188,7 +191,16 @@ func (*ServerConnections) FullScreen() bool { return true }
 
 // PointerAt implements [PointerTargetDialog].
 func (d *ServerConnections) PointerAt(x, y int) bool {
-	return hitFullScreenTab(d.tabSpans, x, y) >= 0
+	if hitFullScreenTab(d.tabSpans, x, y) >= 0 {
+		return true
+	}
+	pt := image.Pt(x, y)
+	for _, s := range d.rowSpans {
+		if !s.rect.Empty() && pt.In(s.rect) {
+			return true
+		}
+	}
+	return false
 }
 
 // NewServerConnections creates the full-screen Server & Connections dialog.
@@ -202,6 +214,7 @@ func NewServerConnections(com *common.Common, initialTab ServerConnectionsTab) *
 		styles:     &t,
 		tab:        initialTab,
 		hoveredTab: -1,
+		hoveredRow: -1,
 		probes:     map[string]connection.ProbeResult{},
 		localAddr:  server.DefaultHost(),
 		pairPort:   "9090",
@@ -551,12 +564,28 @@ func (d *ServerConnections) HandleMsg(msg tea.Msg) Action {
 		return ActionCmd{Cmd: d.loadClientsCmd()}
 	case tea.MouseMotionMsg:
 		d.hoveredTab = hitFullScreenTab(d.tabSpans, m.X, m.Y)
+		d.hoveredRow = -1
+		pt := image.Pt(m.X, m.Y)
+		for _, s := range d.rowSpans {
+			if !s.rect.Empty() && pt.In(s.rect) {
+				d.hoveredRow = s.rowIdx
+				break
+			}
+		}
 		return nil
 	case tea.MouseClickMsg:
 		if m.Button == uv.MouseLeft {
 			if idx := hitFullScreenTab(d.tabSpans, m.X, m.Y); idx >= 0 && idx < len(serverConnTabLabels) {
 				if d.formMode == scFormNone && d.confirmAction == "" {
 					return d.setTab(ServerConnectionsTab(idx))
+				}
+			}
+			if d.formMode == scFormNone && d.confirmAction == "" {
+				pt := image.Pt(m.X, m.Y)
+				for _, s := range d.rowSpans {
+					if !s.rect.Empty() && pt.In(s.rect) {
+						return d.activateRow(s.rowIdx)
+					}
 				}
 			}
 		}
@@ -1034,18 +1063,22 @@ func (d *ServerConnections) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 	}
 
 	var body string
+	bodyY := tabY + lipgloss.Height(tabBar) + lipgloss.Height(divider) + lipgloss.Height(banner)
 	if d.formMode != scFormNone {
-		body = d.renderForm() + "\n\n"
+		form := d.renderForm() + "\n\n"
+		body = form
+		bodyY += lipgloss.Height(form)
 	}
+	d.rowSpans = d.rowSpans[:0]
 	switch d.tab {
 	case ServerTabConnections:
-		body += d.renderConnectionsTab(g.innerWidth)
+		body += d.renderConnectionsTab(g.innerWidth, g.originX, bodyY)
 	case ServerTabWorkspaces:
-		body += d.renderWorkspacesTab(g.innerWidth)
+		body += d.renderWorkspacesTab(g.innerWidth, g.originX, bodyY)
 	case ServerTabLocalDaemon:
-		body += d.renderDaemonTab(g.innerWidth)
+		body += d.renderDaemonTab(g.innerWidth, g.originX, bodyY)
 	case ServerTabHostPairing:
-		body += d.renderHostPairingTab(g.innerWidth)
+		body += d.renderHostPairingTab(g.innerWidth, g.originX, bodyY)
 	}
 
 	helpLine := renderDialogHelp(t, &d.help, d, g.innerWidth)
@@ -1085,7 +1118,25 @@ func (d *ServerConnections) renderForm() string {
 	return b.String()
 }
 
-func (d *ServerConnections) renderConnectionsTab(width int) string {
+func (d *ServerConnections) activateRow(idx int) Action {
+	enter := tea.KeyPressMsg{Code: tea.KeyEnter}
+	switch d.tab {
+	case ServerTabConnections:
+		d.connCursor = idx
+		return d.handleConnectionsKey(enter)
+	case ServerTabWorkspaces:
+		d.wsCursor = idx
+		return d.handleWorkspacesKey(enter)
+	case ServerTabLocalDaemon:
+		return d.handleDaemonKey(enter)
+	case ServerTabHostPairing:
+		d.clientCursor = idx
+		return nil
+	}
+	return nil
+}
+
+func (d *ServerConnections) renderConnectionsTab(width, originX, bodyY int) string {
 	var b strings.Builder
 	if d.connLoading {
 		b.WriteString("Loading and probing saved connections…\n")
@@ -1123,13 +1174,14 @@ func (d *ServerConnections) renderConnectionsTab(width int) string {
 			tags += " [active]"
 		}
 		line := fmt.Sprintf("%s%-18s %-28s %-12s%s", prefix, c.Name, c.Address, state, tags)
+		d.rowSpans = append(d.rowSpans, toolRowSpan{rowIdx: i, rect: image.Rect(originX, bodyY+i, originX+width, bodyY+i+1)})
 		b.WriteString(ansi.Truncate(line, width, "…") + "\n")
 	}
 	b.WriteString("\n" + d.styles.Dialog.SecondaryText.Render("[enter] browse workspaces  [o] open directly  [p] pair  [d] toggle default  [R] rename  [x] remove  [r] probe"))
 	return b.String()
 }
 
-func (d *ServerConnections) renderWorkspacesTab(width int) string {
+func (d *ServerConnections) renderWorkspacesTab(width, originX, bodyY int) string {
 	var b strings.Builder
 	cur := func(idx int) string {
 		if d.wsCursor == idx {
@@ -1137,14 +1189,21 @@ func (d *ServerConnections) renderWorkspacesTab(width int) string {
 		}
 		return "  "
 	}
+	row := 0
+	d.rowSpans = append(d.rowSpans, toolRowSpan{rowIdx: 0, rect: image.Rect(originX, bodyY+row, originX+width, bodyY+row+1)})
 	b.WriteString(cur(0) + "Local In-Process (single process, current directory)\n")
+	row++
+	d.rowSpans = append(d.rowSpans, toolRowSpan{rowIdx: 1, rect: image.Rect(originX, bodyY+row, originX+width, bodyY+row+1)})
 	b.WriteString(cur(1) + "Local Persistent Daemon (" + d.localAddr + ")\n")
+	row++
 	b.WriteString("\n")
+	row++
 	if d.wsConnName == "" {
 		b.WriteString(d.styles.Dialog.SecondaryText.Render("Select a remote connection on Tab 1 to browse its workspaces."))
 		return b.String()
 	}
 	b.WriteString(d.styles.Dialog.NormalItem.Bold(true).Render("Remote: "+d.wsConnName) + "\n")
+	row++
 	if d.wsLoading {
 		b.WriteString("Loading remote workspaces and directory listing…\n")
 		return b.String()
@@ -1154,20 +1213,26 @@ func (d *ServerConnections) renderWorkspacesTab(width int) string {
 		return b.String()
 	}
 	for i, ws := range d.wsItems {
+		d.rowSpans = append(d.rowSpans, toolRowSpan{rowIdx: 2 + i, rect: image.Rect(originX, bodyY+row, originX+width, bodyY+row+1)})
 		b.WriteString(ansi.Truncate(fmt.Sprintf("%s[ws] %s", cur(2+i), ws.Path), width, "…") + "\n")
+		row++
 	}
 	if d.wsBrowser.Path != "" {
 		b.WriteString(d.styles.Dialog.SecondaryText.Render("Directory: "+d.wsBrowser.Path) + "\n")
+		row++
 	}
 	for i, dir := range d.wsBrowserDirs() {
+		d.rowSpans = append(d.rowSpans, toolRowSpan{rowIdx: 2 + len(d.wsItems) + i, rect: image.Rect(originX, bodyY+row, originX+width, bodyY+row+1)})
 		b.WriteString(ansi.Truncate(fmt.Sprintf("%s[dir] %s/", cur(2+len(d.wsItems)+i), dir.Name), width, "…") + "\n")
+		row++
 	}
 	b.WriteString("\n" + d.styles.Dialog.SecondaryText.Render("[enter] switch/enter dir  [o] open current dir  [backspace] parent  [r] refresh"))
 	return b.String()
 }
 
-func (d *ServerConnections) renderDaemonTab(width int) string {
+func (d *ServerConnections) renderDaemonTab(width, originX, bodyY int) string {
 	var b strings.Builder
+	d.rowSpans = append(d.rowSpans, toolRowSpan{rowIdx: 0, rect: image.Rect(originX, bodyY, originX+width, bodyY+1)})
 	b.WriteString(fmt.Sprintf("Default execution mode:  %s  ([enter/m] cycle)\n", d.execMode))
 	localState := "stopped"
 	if d.localActive {
@@ -1203,23 +1268,29 @@ func (d *ServerConnections) renderDaemonTab(width int) string {
 	return b.String()
 }
 
-func (d *ServerConnections) renderHostPairingTab(width int) string {
+func (d *ServerConnections) renderHostPairingTab(width, originX, bodyY int) string {
 	var b strings.Builder
+	row := 0
 	if len(d.ifaces) > 0 && d.ifaceIdx < len(d.ifaces) {
 		iface := d.ifaces[d.ifaceIdx]
 		b.WriteString(fmt.Sprintf("Advertise interface:  %s — %s:%s  ([←/→] cycle)\n", iface.Interface, iface.IP, d.pairPort))
 	} else {
 		b.WriteString("Advertise interface:  none detected\n")
 	}
+	row++
 	if d.activeEnroll != nil {
 		cmd := fmt.Sprintf("crux connect <name> --pair %s", d.activeEnroll.SetupCode())
 		b.WriteString(fmt.Sprintf("Enrollment listener:  %s -> server %s\n", d.activeEnroll.EnrollAddress(), d.activeEnroll.Address()))
+		row++
 		b.WriteString("Client command:\n  " + ansi.Truncate(cmd, width-2, "…") + "\n")
+		row += 2
 	}
 	if d.enrollStatus != "" {
 		b.WriteString(d.styles.Dialog.SecondaryText.Render(d.enrollStatus) + "\n")
+		row++
 	}
 	b.WriteString("\nAuthorized clients:\n")
+	row += 2
 	if d.clientsLoading {
 		b.WriteString("  Loading…\n")
 	} else if len(d.clients) == 0 {
@@ -1234,7 +1305,9 @@ func (d *ServerConnections) renderHostPairingTab(width int) string {
 			if c.Authorized {
 				state = "authorized"
 			}
+			d.rowSpans = append(d.rowSpans, toolRowSpan{rowIdx: i, rect: image.Rect(originX, bodyY+row, originX+width, bodyY+row+1)})
 			b.WriteString(fmt.Sprintf("%s%-18s %-12s %s  live=%s\n", prefix, c.Name, shortHex(c.Fingerprint), state, c.LiveUseState))
+			row++
 		}
 	}
 	b.WriteString("\n" + d.styles.Dialog.SecondaryText.Render("[g] generate live pairing code  [c] copy command  [x] revoke selected client  [r] refresh"))

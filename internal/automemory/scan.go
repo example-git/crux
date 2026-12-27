@@ -37,10 +37,23 @@ type Topic struct {
 
 var wordPattern = regexp.MustCompile(`[\pL\pN]+`)
 
+// RelevantForDirs loads relevant auto-memory from explicit directory paths so
+// provider credentials stored on *config.ConfigStore never enter this call path.
+func RelevantForDirs(ctx context.Context, workingDir, remoteDataDir, query string, now time.Time) (string, error) {
+	if remoteDataDir != "" {
+		ctx = context.WithValue(ctx, workspaceRootKey{}, filepath.Join(remoteDataDir, "memory"))
+	}
+	return Relevant(ctx, workingDir, query, now)
+}
+
 // RelevantForStore uses the same principal-scoped memory roots as prompt
 // loading and memory tools. Explicit server-owned stores retain local roots.
 func RelevantForStore(ctx context.Context, store *config.ConfigStore, query string, now time.Time) (string, error) {
-	return Relevant(contextForStore(ctx, store), store.WorkingDir(), query, now)
+	remoteDataDir := ""
+	if store.RemoteAuthority() != nil {
+		remoteDataDir = store.Config().Options.DataDirectory
+	}
+	return RelevantForDirs(ctx, store.WorkingDir(), remoteDataDir, query, now)
 }
 
 func Relevant(ctx context.Context, workingDir, query string, now time.Time) (string, error) {

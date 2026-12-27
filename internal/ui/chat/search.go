@@ -36,7 +36,11 @@ type SearchToolRenderContext struct {
 func (s *SearchToolRenderContext) RenderTool(sty *styles.Styles, width int, opts *ToolRenderOpts) string {
 	cappedWidth := width
 	if opts.IsPending() {
-		return pendingTool(sty, "Search", opts.Anim, opts.Compact)
+		preview := partialJSONString(opts.ToolCall.Input, "pattern")
+		if preview == "" {
+			preview = fsext.PrettyPath(partialJSONString(opts.ToolCall.Input, "path"))
+		}
+		return pendingToolWithParam(sty, "Search", preview, opts.Anim, opts.Compact)
 	}
 
 	var params tools.SearchParams
@@ -101,7 +105,7 @@ type LSToolRenderContext struct{}
 func (l *LSToolRenderContext) RenderTool(sty *styles.Styles, width int, opts *ToolRenderOpts) string {
 	cappedWidth := width
 	if opts.IsPending() {
-		return pendingTool(sty, "List", opts.Anim, opts.Compact)
+		return pendingToolWithParam(sty, "List", fsext.PrettyPath(partialJSONString(opts.ToolCall.Input, "path")), opts.Anim, opts.Compact)
 	}
 
 	var params tools.LSParams

@@ -34,24 +34,20 @@ func (h *HTTPRoundTripLogger) RoundTrip(req *http.Request) (*http.Response, erro
 	}
 	debugEnabled := slog.Default().Enabled(req.Context(), slog.LevelDebug)
 	if debugEnabled {
-		var err error
-		var save io.ReadCloser
-		save, req.Body, err = drainBody(req.Body)
-		if err != nil {
-			slog.Error(
-				"HTTP request failed",
+		logRequest := func(body string, truncated bool) {
+			slog.Debug(
+				"HTTP Request",
 				"method", req.Method,
 				"url", req.URL,
-				"error", err,
+				"body", body,
+				"body_truncated", truncated,
 			)
-			return nil, err
 		}
-		slog.Debug(
-			"HTTP Request",
-			"method", req.Method,
-			"url", req.URL,
-			"body", bodyToString(save),
-		)
+		if req.Body == nil || req.Body == http.NoBody {
+			logRequest("", false)
+		} else {
+			req.Body = &recordingBody{inner: req.Body, log: logRequest}
+		}
 	}
 
 	start := time.Now()
@@ -163,18 +159,6 @@ func (r *recordingBody) flush() {
 	r.log(prettyJSON(r.buf.Bytes()), r.truncated)
 }
 
-func bodyToString(body io.ReadCloser) string {
-	if body == nil {
-		return ""
-	}
-	src, err := io.ReadAll(body)
-	if err != nil {
-		slog.Error("Failed to read body", "error", err)
-		return ""
-	}
-	return prettyJSON(src)
-}
-
 // prettyJSON indents src when it is JSON and redacts registered runtime secrets.
 func prettyJSON(src []byte) string {
 	var b bytes.Buffer
@@ -199,18 +183,4 @@ func formatHeaders(headers http.Header) map[string][]string {
 		}
 	}
 	return filtered
-}
-
-func drainBody(b io.ReadCloser) (r1, r2 io.ReadCloser, err error) {
-	if b == nil || b == http.NoBody {
-		return http.NoBody, http.NoBody, nil
-	}
-	var buf bytes.Buffer
-	if _, err = buf.ReadFrom(b); err != nil {
-		return nil, b, err
-	}
-	if err = b.Close(); err != nil {
-		return nil, b, err
-	}
-	return io.NopCloser(&buf), io.NopCloser(bytes.NewReader(buf.Bytes())), nil
 }

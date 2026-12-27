@@ -42,6 +42,7 @@ type Question struct {
 	Text        string   `json:"question"`
 	Description string   `json:"description,omitempty"`
 	Choices     []Choice `json:"choices,omitempty"`
+	Secret      bool     `json:"secret,omitempty"`
 }
 
 // Answer carries the user's response to a single Question.

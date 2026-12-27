@@ -8,6 +8,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/example-git/crux/foundation/bubbles/key"
 	"github.com/example-git/crux/foundation/bubbles/textarea"
+	"github.com/example-git/crux/foundation/bubbles/textinput"
 	tea "github.com/example-git/crux/foundation/bubbletea"
 	uv "github.com/example-git/crux/foundation/ultraviolet"
 	"github.com/example-git/crux/internal/question"
@@ -23,6 +24,7 @@ type FreeText struct {
 	focused bool
 
 	editor       textarea.Model
+	secretInput  textinput.Model
 	scrollOffset int  // lines scrolled past the top of the textarea viewport
 	wheelActive  bool // wheel-scroll mode: skip cursor-follow until next key press
 	keyEnter     key.Binding
@@ -50,13 +52,21 @@ func NewFreeText(sty *styles.Styles, req question.Question) *FreeText {
 	ta.MaxHeight = freeTextMaxEditorHeight
 	ta.SetHeight(freeTextMinEditorHeight)
 
+	si := textinput.New()
+	si.Placeholder = "Enter secret..."
+	si.EchoMode = textinput.EchoPassword
+	si.EchoCharacter = '•'
+	si.SetStyles(sty.TextInput)
+	si.CharLimit = 1000
+
 	return &FreeText{
-		Styles:     sty,
-		Request:    req,
-		editor:     ta,
-		keyEnter:   key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "submit")),
-		keyNewline: key.NewBinding(key.WithKeys("shift+enter", "ctrl+j"), key.WithHelp("shift+enter", "newline")),
-		keyClose:   CloseKey,
+		Styles:      sty,
+		Request:     req,
+		editor:      ta,
+		secretInput: si,
+		keyEnter:    key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "submit")),
+		keyNewline:  key.NewBinding(key.WithKeys("shift+enter", "ctrl+j"), key.WithHelp("shift+enter", "newline")),
+		keyClose:    CloseKey,
 	}
 }
 
@@ -69,7 +79,12 @@ func (d *FreeText) HandleKey(msg tea.KeyPressMsg) (bool, tea.Cmd) {
 		d.answer(question.Answer{QuestionID: d.Request.ID})
 		return true, nil
 	case key.Matches(msg, d.keyEnter):
-		val := strings.TrimSpace(d.editor.Value())
+		var val string
+		if d.Request.Secret {
+			val = d.secretInput.Value()
+		} else {
+			val = strings.TrimSpace(d.editor.Value())
+		}
 		if val != "" {
 			d.answer(question.Answer{
 				QuestionID: d.Request.ID,
@@ -79,11 +94,18 @@ func (d *FreeText) HandleKey(msg tea.KeyPressMsg) (bool, tea.Cmd) {
 		}
 		return false, nil
 	case key.Matches(msg, d.keyNewline):
+		if d.Request.Secret {
+			return false, nil
+		}
 		d.editor.InsertRune('\n')
 		return false, nil
 	default:
 		var cmd tea.Cmd
-		d.editor, cmd = d.editor.Update(msg)
+		if d.Request.Secret {
+			d.secretInput, cmd = d.secretInput.Update(msg)
+		} else {
+			d.editor, cmd = d.editor.Update(msg)
+		}
 		return false, cmd
 	}
 }
@@ -95,6 +117,12 @@ func (d *FreeText) answer(resp question.Answer) {
 // Response returns the current answer, including any unsaved
 // editor content so that tabbing away preserves typed text.
 func (d *FreeText) Response() question.Answer {
+	if d.Request.Secret {
+		if val := d.secretInput.Value(); val != "" {
+			return question.Answer{QuestionID: d.Request.ID, FillInText: val}
+		}
+		return d.lastResponse
+	}
 	if val := strings.TrimSpace(d.editor.Value()); val != "" {
 		return question.Answer{QuestionID: d.Request.ID, FillInText: val}
 	}
@@ -203,11 +231,22 @@ func (d *FreeText) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 		// min and max editor heights.
 		headerLines := len(lines)
 		fill := viewport - headerLines - 1 // -1 for trailing padding
-		available := min(freeTextMaxEditorHeight, max(freeTextMinEditorHeight, fill))
-		d.editor.SetHeight(available)
-		d.editor.SetWidth(contentWidth - 2 - prefixWidth)
-		tc := d.editor.Cursor()
-		for j, ln := range strings.Split(d.editor.View(), "\n") {
+		var (
+			viewStr string
+			tc      *tea.Cursor
+		)
+		if d.Request.Secret {
+			d.secretInput.SetWidth(max(8, contentWidth-2-prefixWidth))
+			viewStr = d.secretInput.View()
+			tc = d.secretInput.Cursor()
+		} else {
+			available := min(freeTextMaxEditorHeight, max(freeTextMinEditorHeight, fill))
+			d.editor.SetHeight(available)
+			d.editor.SetWidth(contentWidth - 2 - prefixWidth)
+			viewStr = d.editor.View()
+			tc = d.editor.Cursor()
+		}
+		for j, ln := range strings.Split(viewStr, "\n") {
 			text := bar + ln
 			cursorX := -1
 			if tc != nil && tc.Y == j {
@@ -247,7 +286,12 @@ func (d *FreeText) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 	// returned relative to the area's top-left, matching the
 	// InlineEditor contract.
 	var cur *tea.Cursor
-	baseCursor := d.editor.Cursor()
+	var baseCursor *tea.Cursor
+	if d.Request.Secret {
+		baseCursor = d.secretInput.Cursor()
+	} else {
+		baseCursor = d.editor.Cursor()
+	}
 	for screenRow := range viewport {
 		idx := d.scrollOffset + screenRow
 		if idx >= len(lines) {
@@ -283,9 +327,17 @@ func (d *FreeText) HeightChanged() bool { return false }
 func (d *FreeText) SetFocused(focused bool) {
 	d.focused = focused
 	if focused {
-		d.editor.Focus()
+		if d.Request.Secret {
+			d.secretInput.Focus()
+		} else {
+			d.editor.Focus()
+		}
 	} else {
-		d.editor.Blur()
+		if d.Request.Secret {
+			d.secretInput.Blur()
+		} else {
+			d.editor.Blur()
+		}
 	}
 }
 
@@ -306,6 +358,10 @@ func (d *FreeText) HandleWheel(deltaX, deltaY float64) {
 // HandlePaste forwards paste events to the editor textarea.
 func (d *FreeText) HandlePaste(msg tea.PasteMsg) tea.Cmd {
 	var cmd tea.Cmd
-	d.editor, cmd = d.editor.Update(msg)
+	if d.Request.Secret {
+		d.secretInput, cmd = d.secretInput.Update(msg)
+	} else {
+		d.editor, cmd = d.editor.Update(msg)
+	}
 	return cmd
 }

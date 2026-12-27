@@ -87,7 +87,7 @@ function QuestionCard(props: { client: CruxState; question: Question }) {
   return <section class="decision" aria-label="Question from Crux">
     <header><Icon name="info" size={16} /><div><span class="eyebrow">Input needed{questions().length > 1 ? ` · ${Math.min(step() + 1, questions().length)} of ${questions().length}` : ''}</span><h3>{confirming() ? props.question.confirm_title || 'Submit your answers?' : current().question}</h3></div></header>
     <Show when={questions().length > 1}><div class="steps"><For each={questions()}>{(item, index) => <button aria-label={item.label || item.question} aria-current={index() === step() ? 'step' : undefined} disabled={busy()} classList={{ active: index() === step(), done: complete(item) }} onClick={() => setStep(index())}>{item.label || `${index() + 1}`}</button>}</For><button classList={{ active: confirming() }} disabled={!questions().every(complete)} onClick={() => setStep(questions().length)}>✓</button></div></Show>
-    <Show when={!confirming()} fallback={<div class="confirm-summary"><Show when={props.question.confirm_description}><Markdown text={props.question.confirm_description!} /></Show><For each={questions()}>{item => <div><strong>{item.question}</strong><span>{item.type === 'yes_no' ? answer(item.id).yes === undefined ? '' : answer(item.id).yes ? 'Yes' : 'No' : item.choices?.filter(choice => answer(item.id).selected.includes(choice.id)).map(choice => choice.label).join(', ')}{answer(item.id).text ? ` ${answer(item.id).text}` : ''}</span></div>}</For></div>}>
+    <Show when={!confirming()} fallback={<div class="confirm-summary"><Show when={props.question.confirm_description}><Markdown text={props.question.confirm_description!} /></Show><For each={questions()}>{item => <div><strong>{item.question}</strong><span>{item.type === 'yes_no' ? answer(item.id).yes === undefined ? '' : answer(item.id).yes ? 'Yes' : 'No' : item.choices?.filter(choice => answer(item.id).selected.includes(choice.id)).map(choice => choice.label).join(', ')}{answer(item.id).text ? ` ${item.secret ? '••••••' : answer(item.id).text}` : ''}</span></div>}</For></div>}>
       {(() => {
         const item = current;
         return <fieldset disabled={busy() || !client.state.connected}>
@@ -97,7 +97,9 @@ function QuestionCard(props: { client: CruxState; question: Question }) {
             const checked = () => answer(item().id).selected.includes(choice.id);
             return <label class="choice" classList={{ selected: checked() }}><input type={item().type === 'multi_choice' ? 'checkbox' : 'radio'} name={item().id} checked={checked()} onChange={event => update(item().id, { selected: item().type === 'multi_choice' ? event.currentTarget.checked ? [...answer(item().id).selected, choice.id] : answer(item().id).selected.filter(id => id !== choice.id) : [choice.id] })} /><span><strong>{choice.label}</strong><Show when={choice.description}><small>{choice.description}</small></Show></span></label>;
           }}</For></div></Show>
-          <textarea rows={2} aria-label={`${item().question}: written answer`} placeholder={item().type === 'free_text' ? 'Your answer' : 'Add details or write your own answer (optional)'} value={answer(item().id).text} onInput={event => update(item().id, { text: event.currentTarget.value })} />
+          <Show when={item().secret} fallback={<textarea rows={2} aria-label={`${item().question}: written answer`} placeholder={item().type === 'free_text' ? 'Your answer' : 'Add details or write your own answer (optional)'} value={answer(item().id).text} onInput={event => update(item().id, { text: event.currentTarget.value })} />}>
+            <input type="password" autocomplete="off" aria-label={`${item().question}: secret answer`} placeholder="Enter secret…" value={answer(item().id).text} onInput={event => update(item().id, { text: event.currentTarget.value })} />
+          </Show>
         </fieldset>;
       })()}
     </Show>

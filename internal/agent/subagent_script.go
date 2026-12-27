@@ -314,7 +314,11 @@ func (t sessionEnvironmentTool) Run(ctx context.Context, call fantasy.ToolCall) 
 	if err != nil {
 		return fantasy.ToolResponse{}, err
 	}
-	return t.AgentTool.Run(subagentscript.WithEnvironment(ctx, bridge.Environment()), call)
+	env := append([]string(nil), bridge.Environment()...)
+	if c.credBroker != nil {
+		env = append(env, c.credBroker.Env(service.sessionID)...)
+	}
+	return t.AgentTool.Run(subagentscript.WithEnvironment(ctx, env), call)
 }
 
 func (c *coordinator) closeScriptBridges() {

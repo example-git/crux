@@ -105,6 +105,25 @@ func TestLiveRevocationDrainsRealImageJobOnSameDaemon(t *testing.T) {
 				return
 			}
 			w.Header().Set("Content-Type", "text/event-stream")
+			if r.Header.Get("x-request-purpose") == "conversation" && !issued.Load() {
+				offered, hasPalette := false, false
+				for _, tool := range body.Tools {
+					if tool.Function.Name == "imagegen" {
+						offered = true
+					} else if tool.Function.Name == "tool_palette" {
+						hasPalette = true
+					}
+				}
+				if !offered && hasPalette {
+					liveImageWriteChunk(w, map[string]any{"role": "assistant", "tool_calls": []any{map[string]any{
+						"index": 0, "id": "call_enable_imagegen", "type": "function",
+						"function": map[string]any{"name": "tool_palette", "arguments": `{"action":"enable","tools":["imagegen"]}`},
+					}}}, nil)
+					liveImageWriteChunk(w, map[string]any{}, "tool_calls")
+					_, _ = fmt.Fprint(w, "data: [DONE]\n\n")
+					return
+				}
+			}
 			if r.Header.Get("x-request-purpose") == "conversation" && issued.CompareAndSwap(false, true) {
 				offered := false
 				for _, tool := range body.Tools {

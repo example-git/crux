@@ -44,7 +44,7 @@ export type Agent = { is_busy: boolean; is_ready: boolean; model: Model; model_c
 export type Permission = { id: string; session_id: string; tool_call_id: string; tool_name: string; description: string; action: string; path: string; params: unknown };
 export type Question = {
   id: string; session_id: string; confirm_title?: string; confirm_description?: string;
-  questions: { id: string; type: string; label?: string; question: string; description: string; choices?: { id: string; label: string; description?: string }[] }[];
+  questions: { id: string; type: string; label?: string; question: string; description: string; secret?: boolean; choices?: { id: string; label: string; description?: string }[] }[];
 };
 export type Startup = { path: string; data_dir?: string; debug: boolean; yolo: boolean; channels?: string[]; session_id?: string; continue: boolean; version: string; settings_path: string };
 export type Event = { type: string; payload: { type: string; payload: any } };
