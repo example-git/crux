@@ -174,3 +174,35 @@ func TestSettingsSavesToGlobalScope(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, ServerConnectionsID, openAct.DialogID)
 }
+
+func TestSettingsProjectToolListsWriteWorkspaceScope(t *testing.T) {
+	t.Parallel()
+	dlg, ws := newSettingsTestDialog(t, SettingsTabGeneral)
+
+	// Navigate to row 10 (Project Allowed Tools).
+	for range 10 {
+		dlg.HandleMsg(tea.KeyPressMsg{Code: tea.KeyDown})
+	}
+	dlg.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter})
+	require.True(t, dlg.editing)
+	dlg.input.SetValue("@readonly, mcp__docker__*")
+	dlg.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter})
+
+	require.NotEmpty(t, ws.writes)
+	allowedWrite := ws.writes[len(ws.writes)-1]
+	require.Equal(t, config.ScopeWorkspace, allowedWrite.scope)
+	require.Equal(t, "options.enabled_tools", allowedWrite.field)
+	require.Equal(t, []string{"@readonly", "mcp__docker__*"}, allowedWrite.value)
+
+	// Navigate to row 11 (Project Blocked Tools).
+	dlg.HandleMsg(tea.KeyPressMsg{Code: tea.KeyDown})
+	dlg.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter})
+	require.True(t, dlg.editing)
+	dlg.input.SetValue("bash, write")
+	dlg.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter})
+
+	blockedWrite := ws.writes[len(ws.writes)-1]
+	require.Equal(t, config.ScopeWorkspace, blockedWrite.scope)
+	require.Equal(t, "options.blocked_tools", blockedWrite.field)
+	require.Equal(t, []string{"bash", "write"}, blockedWrite.value)
+}

@@ -33,6 +33,7 @@ import (
 	"github.com/example-git/crux/internal/agent/notify"
 	"github.com/example-git/crux/internal/agent/tools"
 	"github.com/example-git/crux/internal/agent/tools/mcp"
+	"github.com/example-git/crux/internal/compaction"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/csync"
 	"github.com/example-git/crux/internal/hooks"
@@ -213,6 +214,7 @@ type SessionAgent interface {
 	ClearQueue(sessionID string)
 	Summarize(context.Context, string, fantasy.ProviderOptions, func(context.Context, *fantasy.ProviderError) error) error
 	SummarizeWithRuntime(context.Context, string, fantasy.ProviderOptions, func(context.Context, *fantasy.ProviderError) error, InstalledRuntime) error
+	RestoreSummarize(ctx context.Context, sessionID string) error
 	Model() Model
 	GenerateTitle(ctx context.Context, sessionID, userPrompt string)
 	SuggestPrompt(ctx context.Context, sessionID string) (string, error)
@@ -323,6 +325,8 @@ type sessionAgent struct {
 	messageQueue       *csync.Map[string, []SessionAgentCall]
 	notificationQueue  *csync.Map[string, []SessionAgentCall]
 	activeRequests     *csync.Map[string, *activeCancel]
+	toolPaletteMu      sync.Mutex
+	toolPalettes       *csync.Map[string, *sessionToolPalette]
 	todoReminderMu     sync.Mutex
 	todoReminderActive map[string]bool
 
@@ -427,6 +431,7 @@ func NewSessionAgent(
 		messageQueue:            csync.NewMap[string, []SessionAgentCall](),
 		notificationQueue:       csync.NewMap[string, []SessionAgentCall](),
 		activeRequests:          csync.NewMap[string, *activeCancel](),
+		toolPalettes:            csync.NewMap[string, *sessionToolPalette](),
 		todoReminderActive:      make(map[string]bool),
 		dispatchMu:              csync.NewMap[string, *sync.Mutex](),
 		acceptedRuns:            csync.NewMap[string, int](),
@@ -1132,10 +1137,18 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 		systemMemoryInstructions,
 		call.TurnInstructions,
 	)
+	wrapModel := func(m Model) fantasy.LanguageModel {
+		var timeout time.Duration
+		if cfg := runtime.Snapshot.Config(); cfg != nil && cfg.Options != nil && cfg.Options.RequestTimeout > 0 {
+			timeout = time.Duration(cfg.Options.RequestTimeout) * time.Second
+		}
+		return wrapAgentModelWithTimeout(m.Model, timeout)
+	}
 	agent := fantasy.NewAgent(
-		wrapAgentModel(largeModel.Model),
+		wrapModel(largeModel),
 		fantasy.WithInstructions(systemInstructions, largeModel.InstructionPolicy),
 		fantasy.WithTools(agentTools...),
+		fantasy.WithRepairToolCall(repairToolCall),
 		fantasy.WithUserAgent(userAgent),
 	)
 
@@ -1238,9 +1251,10 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 				call.TurnInstructions,
 			)
 			agent = fantasy.NewAgent(
-				wrapAgentModel(largeModel.Model),
+				wrapModel(largeModel),
 				fantasy.WithInstructions(systemInstructions, largeModel.InstructionPolicy),
 				fantasy.WithTools(agentTools...),
+				fantasy.WithRepairToolCall(repairToolCall),
 				fantasy.WithUserAgent(userAgent),
 			)
 		}
@@ -1322,7 +1336,9 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 		a.publishRunComplete(ctx, call, complete)
 	}()
 
-	history, files := a.preparePrompt(msgs, preparePromptOptions{
+	cwForPrune := effectiveSummarizationWindow(int64(largeModel.CatalogModel.ContextWindow), runtime.SummarizationContextCap)
+	prunedMsgs, _ := compaction.Prune(msgs, compaction.PrunePolicyForWindow(cwForPrune, 0))
+	history, files := a.preparePrompt(prunedMsgs, preparePromptOptions{
 		SupportsImages:      largeModel.CatalogModel.SupportsImages,
 		IncludeTodoReminder: largeModel.AnthropicEfficiency == nil && a.shouldIncludeTodoReminder(call.SessionID, len(currentSession.Todos) == 0),
 		Attachments:         call.Attachments,
@@ -1368,6 +1384,9 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 	restarting := false
 	blockedResponseDenials := 0
 	stopHookAttempts := 0
+	overflowRetried := false
+	textToolCallRetries := 0
+	pendingNudgePrompt := ""
 	for {
 		if err := turnCtx.Err(); err != nil {
 			return nil, err
@@ -1390,7 +1409,8 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 				return nil, err
 			}
 			history, _ = a.preparePrompt(msgs, preparePromptOptions{SupportsImages: largeModel.CatalogModel.SupportsImages})
-			streamPrompt = ""
+			streamPrompt = pendingNudgePrompt
+			pendingNudgePrompt = ""
 			streamParts = nil
 			files = nil
 			currentAssistant = nil
@@ -1451,12 +1471,12 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 						call.ProviderOptions = settings.ProviderOptions
 						call.OnAuthRefresh = settings.OnAuthRefresh
 						settings.OnAuthRefresh = modelAuthRefresh(largeModel, refreshAdmittedModel(&largeModel, func() Model { return runtime.LargeModel }, call.OnAuthRefresh))
-						settings.ModelProvider = func() fantasy.LanguageModel { return wrapAgentModel(largeModel.Model) }
+						settings.ModelProvider = func() fantasy.LanguageModel { return wrapModel(largeModel) }
 						prepared.Settings = &settings
 					}
 				}
 				callContext = context.WithValue(callContext, sessionRuntimeKey{}, runtime.Snapshot)
-				prepared.Model = wrapAgentModel(largeModel.Model)
+				prepared.Model = wrapModel(largeModel)
 				prepared.Messages = cloneFantasyMessages(options.Messages)
 				if largeModel.AnthropicEfficiency == nil {
 					for i := range prepared.Messages {
@@ -1469,6 +1489,23 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 					return callContext, prepared, fmt.Errorf("failed to refresh session mode: %w", getSessionErr)
 				}
 				stepTools := toolsForSessionMode(currentSession.Mode, agentTools, planModeTools)
+				var liveOpts *config.Options
+				var dataDir string
+				if cfg := runtime.Snapshot.Config(); cfg != nil {
+					liveOpts = cfg.Options
+					if liveOpts != nil {
+						dataDir = liveOpts.DataDirectory
+					}
+				}
+				stepTools = a.filterStepToolsForPalette(call.SessionID, stepTools, agentTools, liveOpts, largeModel)
+				if !modelUsesCodexRuntime(largeModel) {
+					stepTools = capToolResults(stepTools, toolSpillDir(dataDir), toolResultLimit(int64(largeModel.CatalogModel.ContextWindow)))
+				}
+				if !a.isSubAgent && liveOpts != nil && liveOpts.CacheWarmIntervalSeconds > 0 {
+					warmEvery := time.Duration(liveOpts.CacheWarmIntervalSeconds) * time.Second
+					warmer := newCacheWarmer(largeModel, options.Messages, stepTools, call.ProviderOptions, sessionHeaders(call.SessionID, "conversation"), warmEvery)
+					stepTools = wrapToolsWithCacheWarmer(stepTools, warmer)
+				}
 				prepared.Tools = translateTools(codexBoundedTools(stepTools, largeModel))
 				callContext, err = preparePathTranslation(callContext, largeModel)
 				if err != nil {
@@ -1602,7 +1639,7 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 				slog.Info("ModelProvider called",
 					"provider", largeModel.ModelCfg.Provider,
 					"model", largeModel.ModelCfg.Model)
-				return wrapAgentModel(largeModel.Model)
+				return wrapModel(largeModel)
 			},
 			OnToolCall: func(tc fantasy.ToolCallContent) error {
 				input := tc.Input
@@ -1806,6 +1843,19 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 			restarting = true
 			continue
 		}
+		if !overflowRetried && !a.isSubAgent && err != nil && isContextOverflow(err) && !disableAutoSummarize {
+			overflowRetried = true
+			if finishErr := a.finishOverflowed(turnCtx, currentAssistant); finishErr != nil {
+				slog.Warn("Failed to finish overflowed assistant message", "error", finishErr)
+			}
+			currentAssistant = nil
+			if summarizeErr := a.summarizeWithRuntime(turnCtx, call.SessionID, call.ProviderOptions, call.OnAuthRefresh, fantasy.Instructions{}, ac, runtime); summarizeErr != nil {
+				slog.Warn("Auto-compaction on context overflow failed", "error", summarizeErr)
+			} else {
+				restarting = true
+				continue
+			}
+		}
 		if err != nil {
 			isCancelErr := errors.Is(err, context.Canceled)
 			slog.Info("Agent stream returned error",
@@ -1877,16 +1927,21 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 					continue
 				}
 				content := "There was an error while executing the tool"
+				var outcome message.ToolResultOutcome
 				if steered {
 					content = "Tool execution interrupted by steering"
+					outcome = message.ToolResultOutcomeInterrupted
 				} else if isCancelErr {
 					content = "Error: user cancelled assistant tool calling"
+					outcome = message.ToolResultOutcomeCancelled
 				}
 				toolResult := message.ToolResult{
-					ToolCallID: tc.ID,
-					Name:       tc.Name,
-					Content:    content,
-					IsError:    true,
+					ToolCallID:   tc.ID,
+					Name:         tc.Name,
+					Content:      content,
+					IsError:      true,
+					Outcome:      outcome,
+					FinishedAtMs: time.Now().UnixMilli(),
 				}
 				_, createErr = a.messages.Create(cleanupCtx, currentAssistant.SessionID, message.CreateMessageParams{
 					Role:   message.Tool,
@@ -1967,6 +2022,15 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 			sessMu.Unlock()
 			restarting = true
 			continue
+		}
+		if err == nil && turnCtx.Err() == nil && !shouldSummarize && textToolCallRetries < 1 && currentAssistant != nil && len(currentAssistant.ToolCalls()) == 0 {
+			if textToolCall(currentAssistant.Content().Text, toolNames(agentTools)) {
+				textToolCallRetries++
+				pendingNudgePrompt = "You wrote a tool call as plain text instead of invoking the tool. Call the tool directly using structured tool calling, or answer directly without writing raw tool syntax."
+				sessMu.Unlock()
+				restarting = true
+				continue
+			}
 		}
 		if err == nil && turnCtx.Err() == nil && stopHookAttempts < maxStopHookContinuations {
 			stopRunner := lifecycleHooks.Stop
@@ -2343,6 +2407,7 @@ func (a *sessionAgent) summarizeWithRuntime(ctx context.Context, sessionID strin
 	}()
 
 	var remoteResult *codexresponses.CompactionResult
+	var summaryCutID string
 	summaryContent := message.TextContent{}
 	if compactionMode == "remote-operation" {
 		result, err := a.generateRemoteCompaction(
@@ -2380,6 +2445,41 @@ func (a *sessionAgent) summarizeWithRuntime(ctx context.Context, sessionID strin
 		currentSession.CompletionTokens = 0
 		currentSession.EstimatedUsage = true
 	} else {
+		cw := effectiveSummarizationWindow(int64(largeModel.CatalogModel.ContextWindow), runtime.SummarizationContextCap)
+		tailBudget := compaction.TailBudget(cw, 0)
+		summaryMsgs := slices.Clone(msgs)
+		for i := range summaryMsgs {
+			if !summaryMsgs[i].IsSummaryMessage {
+				continue
+			}
+			parts := slices.Clone(summaryMsgs[i].Parts)
+			for j, part := range parts {
+				if tc, ok := part.(message.TextContent); ok {
+					tc.Text = compaction.Body(tc.Text)
+					parts[j] = tc
+				}
+			}
+			summaryMsgs[i].Parts = parts
+		}
+		cut := compaction.Plan(summaryMsgs, compaction.Policy{
+			KeepRecentTokens: tailBudget,
+			MinTailTurns:     compaction.DefaultPolicy.MinTailTurns,
+		})
+		replacedMsgs := summaryMsgs
+		var keptMsgs []message.Message
+		summarizeInput := aiMsgs
+		if cut.Found && cut.Index > 0 && cut.Index < len(summaryMsgs) {
+			replacedMsgs = summaryMsgs[:cut.Index]
+			keptMsgs = summaryMsgs[cut.Index:]
+			summaryCutID = cut.MessageID
+			summarizeInput, _ = a.preparePrompt(replacedMsgs, preparePromptOptions{
+				SupportsImages: largeModel.CatalogModel.SupportsImages,
+			})
+			if largeModel.InstructionPolicy != fantasy.InstructionPolicyCodex {
+				summarizeInput = omitSummaryImages(summarizeInput)
+			}
+		}
+
 		agent := fantasy.NewAgent(
 			largeModel.Model,
 			fantasy.WithInstructions(instructions, largeModel.InstructionPolicy),
@@ -2399,7 +2499,7 @@ func (a *sessionAgent) summarizeWithRuntime(ctx context.Context, sessionID strin
 		resp, err := agent.Stream(genCtx, fantasy.AgentStreamCall{
 			MaxOutputTokens: maxOutputTokens,
 			Prompt:          buildSummaryPrompt(currentSession.Todos, ""),
-			Messages:        aiMsgs,
+			Messages:        summarizeInput,
 			Headers:         sessionHeaders(sessionID, "summary"),
 			ProviderOptions: opts,
 			OnAuthRefresh:   modelAuthRefresh(largeModel, refreshAdmittedModel(&largeModel, func() Model { return runtime.LargeModel }, onAuthRefresh)),
@@ -2425,15 +2525,37 @@ func (a *sessionAgent) summarizeWithRuntime(ctx context.Context, sessionID strin
 			}
 			return err
 		}
+		var dataDir string
+		if cfg := runtime.Snapshot.Config(); cfg != nil && cfg.Options != nil {
+			dataDir = cfg.Options.DataDirectory
+		}
+		var transcriptPath string
+		if len(replacedMsgs) > 0 && dataDir != "" {
+			var tErr error
+			transcriptPath, tErr = compaction.WriteTranscript(compaction.TranscriptDir(dataDir), sessionID, placeholder.ID, replacedMsgs)
+			if tErr != nil {
+				slog.Warn("Failed to write compaction transcript archive", "session_id", sessionID, "error", tErr)
+			}
+		}
+		summaryBody := summary
+		footer := compaction.Info{
+			ReplacedMessages: len(replacedMsgs),
+			ReplacedTokens:   compaction.EstimateAll(replacedMsgs),
+			KeptMessages:     len(keptMsgs),
+			KeptTokens:       cut.KeptTokens,
+			TranscriptPath:   transcriptPath,
+		}.Render()
+		summary = summaryBody + "\n\n" + footer
 		a.updateSessionUsage(largeModel, &currentSession, resp.TotalUsage, nil, false)
-		currentSession.PromptTokens = approxTokenCount(summary)
+		currentSession.PromptTokens = approxTokenCount(summaryBody) + cut.KeptTokens
 		currentSession.CompletionTokens = 0
 		currentSession.EstimatedUsage = true
 		summaryContent.Text = summary
 	}
 	_, err = a.messages.CommitCompaction(genCtx, message.CommitCompactionParams{
-		MessageID: placeholder.ID,
-		SessionID: sessionID,
+		MessageID:           placeholder.ID,
+		SessionID:           sessionID,
+		SummaryCutMessageID: summaryCutID,
 		Parts: []message.ContentPart{
 			summaryContent,
 			message.Finish{Reason: message.FinishReasonEndTurn, Time: time.Now().Unix()},
@@ -2706,10 +2828,16 @@ type preparePromptOptions struct {
 }
 
 func wrapAgentModel(m fantasy.LanguageModel) fantasy.LanguageModel {
+	return wrapAgentModelWithTimeout(m, 0)
+}
+
+func wrapAgentModelWithTimeout(m fantasy.LanguageModel, timeout time.Duration) fantasy.LanguageModel {
 	if m == nil {
 		return nil
 	}
-	return newBlockedResponseModel(newThinkingReplayModel(newToolCallFinishModel(m)))
+	// requestGuardModel sits closest to the wire so buffered middlewares
+	// (e.g. blockedResponseModel) never mask idle/stall timeouts.
+	return newBlockedResponseModel(newRefusalRetryModel(newThinkingReplayModel(newToolCallFinishModel(newRequestGuardModel(m, timeout)))))
 }
 
 func (a *sessionAgent) preparePrompt(msgs []message.Message, options preparePromptOptions) ([]fantasy.Message, []fantasy.FilePart) {
@@ -3093,8 +3221,43 @@ func (a *sessionAgent) SuggestPrompt(ctx context.Context, sessionID string) (str
 	return suggestion, nil
 }
 
+func (a *sessionAgent) RestoreSummarize(ctx context.Context, sessionID string) error {
+	current, err := a.sessions.Get(ctx, sessionID)
+	if err != nil {
+		return fmt.Errorf("failed to get session: %w", err)
+	}
+	if current.PrevSummaryMessageID == "" && current.PrevSummaryCutMessageID == "" {
+		return errors.New("no previous compaction checkpoint to restore")
+	}
+	current.SummaryMessageID = current.PrevSummaryMessageID
+	current.SummaryCutMessageID = current.PrevSummaryCutMessageID
+	current.PrevSummaryMessageID = ""
+	current.PrevSummaryCutMessageID = ""
+	current.EstimatedUsage = true
+	if _, err := a.sessions.Save(ctx, current); err != nil {
+		return fmt.Errorf("failed to restore compaction checkpoint: %w", err)
+	}
+	return nil
+}
+
 func (a *sessionAgent) getSessionMessages(ctx context.Context, session session.Session) ([]message.Message, error) {
 	if session.SummaryMessageID != "" {
+		if session.SummaryCutMessageID != "" && session.SummaryCutMessageID != session.SummaryMessageID {
+			summaryMsg, sErr := a.messages.Get(ctx, session.SummaryMessageID)
+			tail, tErr := a.messages.ListFrom(ctx, session.ID, session.SummaryCutMessageID)
+			if sErr == nil && tErr == nil {
+				summaryMsg.Role = message.User
+				out := make([]message.Message, 0, len(tail)+1)
+				out = append(out, summaryMsg)
+				for _, m := range tail {
+					if m.ID == summaryMsg.ID || m.IsSummaryMessage {
+						continue
+					}
+					out = append(out, m)
+				}
+				return out, nil
+			}
+		}
 		msgs, err := a.messages.ListFrom(ctx, session.ID, session.SummaryMessageID)
 		if err != nil {
 			return nil, fmt.Errorf("failed to list messages from summary: %w", err)

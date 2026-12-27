@@ -40,10 +40,27 @@ func WithInteractive(ctx context.Context) context.Context {
 	return context.WithValue(ctx, interactiveKey{}, true)
 }
 
+// WithoutInteractive returns a context that forbids interactive browser sign-in
+// even if the handler was created with interactive=true (e.g. background refreshes).
+func WithoutInteractive(ctx context.Context) context.Context {
+	return context.WithValue(ctx, interactiveKey{}, false)
+}
+
 // IsInteractive reports whether ctx permits the interactive browser flow.
 func IsInteractive(ctx context.Context) bool {
 	v, _ := ctx.Value(interactiveKey{}).(bool)
 	return v
+}
+
+// MaySignIn reports whether this handler may open a browser for ctx.
+func (h *Handler) MaySignIn(ctx context.Context) bool {
+	if h == nil {
+		return false
+	}
+	if v, ok := ctx.Value(interactiveKey{}).(bool); ok {
+		return v
+	}
+	return h.interactive
 }
 
 // callbackPath is the path the authorization server redirects back to. It
@@ -354,7 +371,7 @@ func (h *Handler) Authorize(ctx context.Context, req *http.Request, resp *http.R
 	// Never open a browser for a background connection (e.g. startup). The
 	// caller surfaces a needs-auth state and the user triggers the
 	// interactive flow via a handler created with interactive=true.
-	if !h.interactive {
+	if !h.MaySignIn(ctx) {
 		return ErrInteractiveAuthRequired
 	}
 	ctx = context.WithValue(ctx, oauthFlowKey{}, &oauthFlowState{})

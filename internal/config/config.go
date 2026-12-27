@@ -280,6 +280,8 @@ const (
 	MCPHttp  MCPType = "http"
 )
 
+const DefaultMCPToolTimeout = 5 * time.Minute
+
 type MCPConfig struct {
 	Command       string            `json:"command,omitempty" jsonschema:"description=Command to execute for stdio MCP servers,example=npx"`
 	Env           map[string]string `json:"env,omitempty" jsonschema:"description=Environment variables to set for the MCP server"`
@@ -290,6 +292,7 @@ type MCPConfig struct {
 	DisabledTools []string          `json:"disabled_tools,omitempty" jsonschema:"description=List of tools from this MCP server to disable,example=get-library-doc"`
 	EnabledTools  []string          `json:"enabled_tools,omitempty" jsonschema:"description=Allow list of tools from this MCP server,example=get-library-doc"`
 	Timeout       int               `json:"timeout,omitempty" jsonschema:"description=Timeout in seconds for MCP server connections,default=10,example=30,example=60,example=120"`
+	ToolTimeout   int               `json:"tool_timeout,omitempty" jsonschema:"description=Timeout in seconds for MCP tool/resource/prompt calls (default 300),default=300,example=60,example=300,example=600"`
 
 	// Headers are HTTP headers for HTTP/SSE MCP servers. Values run
 	// through shell expansion at MCP startup, so $VAR and $(cmd)
@@ -433,14 +436,19 @@ type Options struct {
 	// the SQLite database and workspace overrides. Relative paths are
 	// resolved against the working directory; absolute paths are used
 	// verbatim. After defaulting the stored value is always absolute.
-	DataDirectory           string   `json:"data_directory,omitempty" jsonschema:"description=Directory for storing application data. Relative paths are resolved against the working directory; absolute paths are used as-is.,default=.crux,example=.crux"`
-	DisabledTools           []string `json:"disabled_tools,omitempty" jsonschema:"description=List of built-in tools to disable and hide from the agent,example=bash,example=sourcegraph"`
-	DisableDefaultProviders bool     `json:"disable_default_providers,omitempty" jsonschema:"description=Ignore core and installed provider catalogs. When enabled\\, providers must be fully specified in the config file with base_url\\, models\\, and api_key - no merging with defaults occurs,default=false"`
-	InitializeAs            string   `json:"initialize_as,omitempty" jsonschema:"description=Context file to create or update during project initialization. Defaults to the per-project ~/.ai-cli/project-prompts path.,example=AGENTS.md,example=CRUX.md,example=CLAUDE.md,example=docs/LLMs.md"`
-	AutoLSP                 *bool    `json:"auto_lsp,omitempty" jsonschema:"description=Automatically setup LSPs based on root markers,default=true"`
-	Progress                *bool    `json:"progress,omitempty" jsonschema:"description=Show indeterminate progress updates during long operations,default=true"`
-	Notifications           string   `json:"notifications,omitempty" jsonschema:"description=Notification style to use. Options: auto (default)\\, native\\, osc\\, bell\\, disabled. Auto selects based on environment: native for local sessions\\, osc for SSH (with automatic OSC 99/777 detection).,enum=auto,enum=native,enum=osc,enum=bell,enum=disabled,default=auto"`
-	DisabledSkills          []string `json:"disabled_skills,omitempty" jsonschema:"description=List of skill names to disable and hide from the agent,example=crux-config"`
+	DataDirectory            string   `json:"data_directory,omitempty" jsonschema:"description=Directory for storing application data. Relative paths are resolved against the working directory; absolute paths are used as-is.,default=.crux,example=.crux"`
+	DisabledTools            []string `json:"disabled_tools,omitempty" jsonschema:"description=List of built-in tools to disable and hide from the agent,example=bash,example=sourcegraph"`
+	EnabledTools             []string `json:"enabled_tools,omitempty" jsonschema:"description=Allowlist of tool names\\, * globs\\, or @group aliases permitted for this config scope (empty permits all non-blocked tools),example=@readonly,example=mcp__docker__*"`
+	BlockedTools             []string `json:"blocked_tools,omitempty" jsonschema:"description=Denylist of tool names\\, * globs\\, or @group aliases blocked for this config scope (always overrides enabled_tools),example=bash,example=mcp__*"`
+	DefaultActiveTools       []string `json:"default_active_tools,omitempty" jsonschema:"description=Initial subset of permitted tools active at session start (remaining permitted tools can be enabled via tool_palette)"`
+	RequestTimeout           int      `json:"request_timeout,omitempty" jsonschema:"description=Inactivity timeout in seconds between LLM stream parts (0 disables),default=0,example=120"`
+	CacheWarmIntervalSeconds int      `json:"cache_warm_interval_seconds,omitempty" jsonschema:"description=Seconds between prompt-cache keepalive pings during long tool runs (0 disables),default=0,example=240"`
+	DisableDefaultProviders  bool     `json:"disable_default_providers,omitempty" jsonschema:"description=Ignore core and installed provider catalogs. When enabled\\, providers must be fully specified in the config file with base_url\\, models\\, and api_key - no merging with defaults occurs,default=false"`
+	InitializeAs             string   `json:"initialize_as,omitempty" jsonschema:"description=Context file to create or update during project initialization. Defaults to the per-project ~/.ai-cli/project-prompts path.,example=AGENTS.md,example=CRUX.md,example=CLAUDE.md,example=docs/LLMs.md"`
+	AutoLSP                  *bool    `json:"auto_lsp,omitempty" jsonschema:"description=Automatically setup LSPs based on root markers,default=true"`
+	Progress                 *bool    `json:"progress,omitempty" jsonschema:"description=Show indeterminate progress updates during long operations,default=true"`
+	Notifications            string   `json:"notifications,omitempty" jsonschema:"description=Notification style to use. Options: auto (default)\\, native\\, osc\\, bell\\, disabled. Auto selects based on environment: native for local sessions\\, osc for SSH (with automatic OSC 99/777 detection).,enum=auto,enum=native,enum=osc,enum=bell,enum=disabled,default=auto"`
+	DisabledSkills           []string `json:"disabled_skills,omitempty" jsonschema:"description=List of skill names to disable and hide from the agent,example=crux-config"`
 
 	// InstructionMode controls which optional instruction sources are active:
 	//   "all"     - tooling and project context (default)
@@ -1497,6 +1505,7 @@ func allToolNames() []string {
 		"script",
 		"sourcegraph",
 		"todos",
+		"tool_palette",
 		"view",
 		"write",
 		"list_mcp_resources",

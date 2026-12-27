@@ -143,6 +143,7 @@ type Coordinator interface {
 }
 
 type coordinator struct {
+	settleMu                      sync.Mutex
 	scriptMu                      sync.Mutex
 	scriptBridges                 map[string]*subagentscript.Bridge
 	scriptClosed                  bool
@@ -1392,7 +1393,8 @@ func resolveSubagentTools(agent config.Agent, disabled []string) []string {
 			tools.ImagegenToolName,
 			tools.TaskContinueToolName,
 			tools.TaskRestartToolName,
-			tools.TrafficCaptureToolName:
+			tools.TrafficCaptureToolName,
+			config.ToolPaletteName:
 			return true
 		default:
 			return false
@@ -1584,8 +1586,28 @@ func (c *coordinator) buildToolsForSkillsWithWorkingDir(ctx context.Context, age
 		agent.AllowedTools = resolveSubagentTools(agent, disabled)
 	}
 
+	if !isSubAgent && slices.Contains(agent.AllowedTools, config.ToolPaletteName) {
+		if sa, ok := c.currentAgent.(*sessionAgent); ok {
+			allTools = append(allTools, sa.newToolPaletteTool(
+				"",
+				func() []fantasy.AgentTool { return sa.Runtime().Tools },
+				func() *config.Options {
+					rt := sa.Runtime()
+					if cfg := rt.Snapshot.Config(); cfg != nil {
+						return cfg.Options
+					}
+					return c.cfg.Config().Options
+				},
+				func() Model { return sa.Runtime().LargeModel },
+			))
+		}
+	}
+
 	var filteredTools []fantasy.AgentTool
 	for _, tool := range allTools {
+		if !cfg.IsToolPermitted(tool.Info().Name) {
+			continue
+		}
 		if slices.Contains(agent.AllowedTools, tool.Info().Name) {
 			if tool.Info().Name == tools.BashToolName || tool.Info().Name == tools.ScriptToolName {
 				tool = sessionEnvironmentTool{AgentTool: tool, coordinator: c}
@@ -1595,6 +1617,9 @@ func (c *coordinator) buildToolsForSkillsWithWorkingDir(ctx context.Context, age
 	}
 
 	for _, tool := range tools.GetMCPTools(c.permissions, c.cfg, c.cfg.WorkingDir()) {
+		if !cfg.IsToolPermitted(tool.Name()) {
+			continue
+		}
 		if agent.AllowedMCP == nil {
 			// No MCP restrictions
 			filteredTools = append(filteredTools, tool)

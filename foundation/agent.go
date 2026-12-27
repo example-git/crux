@@ -1507,6 +1507,9 @@ func (a *agent) processStepStream(ctx context.Context, stream StreamResponse, op
 		}
 
 		switch part.Type {
+		case StreamPartTypeKeepalive:
+			continue
+
 		case StreamPartTypeWarnings:
 			stepWarnings = part.Warnings
 			if opts.OnWarnings != nil {

@@ -2,6 +2,7 @@ package dialog
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
@@ -99,17 +100,19 @@ type Settings struct {
 	input   textinput.Model
 
 	// Tab 1: General & Permissions (stored at user level).
-	genCursor          int
-	deliveryMode       string
-	executionMode      string
-	compactMode        bool
-	adaptiveTheme      bool
-	networkTracing     bool
-	blocklistDisabled  bool
-	allowMetadataFetch bool
-	allowedCommands    []string
-	safeCommands       []string
-	blockedCommands    []string
+	genCursor           int
+	deliveryMode        string
+	executionMode       string
+	compactMode         bool
+	adaptiveTheme       bool
+	networkTracing      bool
+	blocklistDisabled   bool
+	allowMetadataFetch  bool
+	allowedCommands     []string
+	safeCommands        []string
+	blockedCommands     []string
+	projectAllowedTools []string
+	projectBlockedTools []string
 
 	// Tab 2: Summarization (consolidates Summarization popover).
 	sumCursor    int
@@ -179,18 +182,20 @@ func NewSettings(com *common.Common, initialTab SettingsTab) *Settings {
 	}
 
 	s := &Settings{
-		com:                com,
-		tab:                initialTab,
-		deliveryMode:       delivery,
-		executionMode:      opts.EffectiveExecutionMode(),
-		compactMode:        tuiOpts.CompactMode,
-		adaptiveTheme:      tuiOpts.AdaptiveTheme,
-		networkTracing:     opts.NetworkTracing,
-		blocklistDisabled:  perms.CommandBlocklistDisabled(),
-		allowMetadataFetch: perms.MetadataFetchAllowed(),
-		allowedCommands:    append([]string(nil), perms.AllowedCommands...),
-		safeCommands:       append([]string(nil), perms.SafeCommands...),
-		blockedCommands:    append([]string(nil), perms.BlockedCommands...),
+		com:                 com,
+		tab:                 initialTab,
+		deliveryMode:        delivery,
+		executionMode:       opts.EffectiveExecutionMode(),
+		compactMode:         tuiOpts.CompactMode,
+		adaptiveTheme:       tuiOpts.AdaptiveTheme,
+		networkTracing:      opts.NetworkTracing,
+		blocklistDisabled:   perms.CommandBlocklistDisabled(),
+		allowMetadataFetch:  perms.MetadataFetchAllowed(),
+		allowedCommands:     append([]string(nil), perms.AllowedCommands...),
+		safeCommands:        append([]string(nil), perms.SafeCommands...),
+		blockedCommands:     append([]string(nil), perms.BlockedCommands...),
+		projectAllowedTools: append([]string(nil), opts.EnabledTools...),
+		projectBlockedTools: append([]string(nil), opts.BlockedTools...),
 
 		sumDisabled:  opts.DisableAutoSummarize,
 		sumCap:       opts.SummarizationContextCap,
@@ -468,6 +473,19 @@ func (s *Settings) saveGlobalField(field string, value any) error {
 	return nil
 }
 
+func (s *Settings) saveWorkspaceField(path string, value any) error {
+	if s.com == nil || s.com.Workspace == nil {
+		return errors.New("workspace unavailable")
+	}
+	if err := s.com.Workspace.SetConfigField(config.ScopeWorkspace, path, value); err != nil {
+		s.errMsg = err.Error()
+		return err
+	}
+	s.errMsg = ""
+	s.status = "Saved to workspace config."
+	return nil
+}
+
 func (s *Settings) handleEditingKey(press tea.KeyPressMsg) Action {
 	if key.Matches(press, CloseKey) {
 		s.editing = false
@@ -493,6 +511,16 @@ func (s *Settings) handleEditingKey(press tea.KeyPressMsg) Action {
 			case 9:
 				if s.saveGlobalField("permissions.blocked_commands", list) == nil {
 					s.blockedCommands = list
+				}
+			case 10:
+				list = config.ParseToolListCSV(raw)
+				if s.saveWorkspaceField("options.enabled_tools", list) == nil {
+					s.projectAllowedTools = list
+				}
+			case 11:
+				list = config.ParseToolListCSV(raw)
+				if s.saveWorkspaceField("options.blocked_tools", list) == nil {
+					s.projectBlockedTools = list
 				}
 			}
 		case SettingsTabSummarization:
@@ -573,7 +601,7 @@ func (s *Settings) startEdit(initial string) Action {
 }
 
 func (s *Settings) handleGeneralKey(press tea.KeyPressMsg) Action {
-	const count = 10
+	const count = 12
 	switch press.String() {
 	case "up", "k":
 		s.genCursor = (s.genCursor + count - 1) % count
@@ -641,6 +669,10 @@ func (s *Settings) handleGeneralKey(press tea.KeyPressMsg) Action {
 			return s.startEdit(strings.Join(s.safeCommands, ", "))
 		case 9:
 			return s.startEdit(strings.Join(s.blockedCommands, ", "))
+		case 10:
+			return s.startEdit(strings.Join(s.projectAllowedTools, ", "))
+		case 11:
+			return s.startEdit(strings.Join(s.projectBlockedTools, ", "))
 		}
 	}
 	return nil
@@ -862,6 +894,8 @@ func (s *Settings) drawGeneralTab(innerWidth, bodyHeight int) string {
 		{"Unblocked Commands", formatCSVPreview(s.allowedCommands), "Comma-separated commands removed from the built-in blocklist (e.g. curl, systemctl, brew)."},
 		{"Extra Safe Commands", formatCSVPreview(s.safeCommands), "Comma-separated bash command prefixes that skip permission prompts (e.g. docker ps, kubectl get)."},
 		{"Extra Blocked Commands", formatCSVPreview(s.blockedCommands), "Comma-separated additional commands always blocked in bash (honored even if built-in blocklist is Off)."},
+		{"Project Allowed Tools", formatCSVPreview(s.projectAllowedTools), "Per-project allowlist of tool names, * globs, or @group aliases (empty allows all non-blocked tools; tool_palette stays available)."},
+		{"Project Blocked Tools", formatCSVPreview(s.projectBlockedTools), "Per-project denylist of tool names, * globs, or @group aliases (always overrides allowed tools and tool_palette)."},
 	}
 
 	var leftLines []string
@@ -886,7 +920,12 @@ func (s *Settings) drawGeneralTab(innerWidth, bodyHeight int) string {
 		"",
 		t.Dialog.NormalItem.Width(rightW - 1).Render(ansi.Wrap(cur.desc, max(10, rightW-2), "")),
 		"",
-		t.Dialog.SecondaryText.Render("Scope: Global user config"),
+		t.Dialog.SecondaryText.Render("Scope: " + func() string {
+			if s.genCursor >= 10 {
+				return "Workspace (per-project override)"
+			}
+			return "Global user config"
+		}()),
 		t.Dialog.SecondaryText.Render("Path:  " + home.Short(config.GlobalConfigData())),
 		"",
 		t.Dialog.SecondaryText.Render("Press Enter to toggle or edit."),

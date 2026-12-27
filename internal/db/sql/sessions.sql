@@ -72,6 +72,9 @@ SET
     prompt_tokens = ?,
     completion_tokens = ?,
     summary_message_id = ?,
+    summary_cut_message_id = ?,
+    prev_summary_message_id = ?,
+    prev_summary_cut_message_id = ?,
     cost = ?,
     todos = ?,
     estimated_usage = ?,
@@ -107,7 +110,10 @@ WHERE id = ?;
 -- name: UpdateSessionCompaction :one
 UPDATE sessions
 SET
+    prev_summary_message_id = summary_message_id,
+    prev_summary_cut_message_id = summary_cut_message_id,
     summary_message_id = ?,
+    summary_cut_message_id = ?,
     prompt_tokens = ?,
     completion_tokens = ?,
     cost = ?,

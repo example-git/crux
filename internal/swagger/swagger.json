@@ -5857,6 +5857,9 @@
                 "timeout": {
                     "type": "integer"
                 },
+                "tool_timeout": {
+                    "type": "integer"
+                },
                 "type": {
                     "$ref": "#/definitions/config.MCPType"
                 },
@@ -6843,6 +6846,15 @@
                 "auto_lsp": {
                     "type": "boolean"
                 },
+                "blocked_tools": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "cache_warm_interval_seconds": {
+                    "type": "integer"
+                },
                 "codex_compaction_v2": {
                     "type": "boolean"
                 },
@@ -6861,6 +6873,12 @@
                 },
                 "debug_lsp": {
                     "type": "boolean"
+                },
+                "default_active_tools": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "default_connection": {
                     "type": "string"
@@ -6890,6 +6908,12 @@
                         "type": "string"
                     }
                 },
+                "enabled_tools": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "execution_mode": {
                     "type": "string"
                 },
@@ -6914,6 +6938,9 @@
                 },
                 "progress": {
                     "type": "boolean"
+                },
+                "request_timeout": {
+                    "type": "integer"
                 },
                 "response_verbosity": {
                     "type": "string"

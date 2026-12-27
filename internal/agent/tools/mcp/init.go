@@ -79,6 +79,7 @@ type suppressBrowserKey struct{}
 func (runtime *Manager) ArmInit() {
 	runtime.initMu.Lock()
 	runtime.initStarted = true
+	runtime.initArmedAt = time.Now()
 	runtime.initMu.Unlock()
 }
 
@@ -100,19 +101,6 @@ func (runtime *Manager) DisarmInit() {
 	runtime.initMu.Lock()
 	runtime.initStarted = false
 	runtime.initMu.Unlock()
-}
-
-// renewLock returns the per-server mutex used to serialize session renewals,
-// creating it on first use.
-func (runtime *Manager) renewLock(name string) *sync.Mutex {
-	runtime.renewMusMu.Lock()
-	defer runtime.renewMusMu.Unlock()
-	mu, ok := runtime.renewMus[name]
-	if !ok {
-		mu = &sync.Mutex{}
-		runtime.renewMus[name] = mu
-	}
-	return mu
 }
 
 // State represents the current state of an MCP client
@@ -474,8 +462,8 @@ func (runtime *Manager) runAuthFlow(ctx context.Context, cfg *config.ConfigStore
 // suppressLock returns the per-server mutex used to serialize
 // browser-suppressed OAuth flows, creating it on first use.
 func (runtime *Manager) suppressLock(name string) *sync.Mutex {
-	runtime.renewMusMu.Lock()
-	defer runtime.renewMusMu.Unlock()
+	runtime.lifecycle.Lock()
+	defer runtime.lifecycle.Unlock()
 	mu, ok := runtime.suppressMus.Get(name)
 	if !ok {
 		mu = &sync.Mutex{}
@@ -934,6 +922,12 @@ func (runtime *Manager) createSession(ctx context.Context, cfg *config.ConfigSto
 		}
 	}
 
+	// Wrap stdio CommandTransport so writes respect caller cancellation
+	// before wrapping with channelTransport.
+	if ct, ok := transport.(*mcp.CommandTransport); ok {
+		transport = stdioTransport{CommandTransport: ct}
+	}
+
 	// Wrap the transport so channel notifications can be intercepted. The
 	// gate starts undecided: notifications that arrive during capability
 	// negotiation are buffered. After Connect resolves, the gate is opened
@@ -975,6 +969,8 @@ func (runtime *Manager) createSession(ctx context.Context, cfg *config.ConfigSto
 			},
 		},
 	)
+
+	client.AddSendingMiddleware(limitRequests(name, m, oauthHandler), runtime.retryStaleLists(name))
 
 	session, err := client.Connect(mcpCtx, transport, nil)
 	if err != nil {

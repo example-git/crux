@@ -40,13 +40,14 @@ type CreateMessageParams struct {
 }
 
 type CommitCompactionParams struct {
-	MessageID        string
-	SessionID        string
-	Parts            []ContentPart
-	PromptTokens     int64
-	CompletionTokens int64
-	Cost             float64
-	EstimatedUsage   bool
+	MessageID           string
+	SessionID           string
+	SummaryCutMessageID string
+	Parts               []ContentPart
+	PromptTokens        int64
+	CompletionTokens    int64
+	Cost                float64
+	EstimatedUsage      bool
 }
 
 type RollbackResult struct {
@@ -170,7 +171,12 @@ func WithCompactionStore(conn *sql.DB, sessions session.Service) ServiceOption {
 
 func NewService(q db.Querier, opts ...ServiceOption) Service {
 	s := &service{
-		Broker:   pubsub.NewBroker[Message](),
+		Broker: pubsub.NewCoalescingBroker(func(e pubsub.Event[Message]) string {
+			if e.Type == pubsub.UpdatedEvent {
+				return e.Payload.ID
+			}
+			return ""
+		}),
 		q:        q,
 		debounce: defaultUpdateDebounce,
 		pending:  make(map[string]*pendingState),
@@ -332,11 +338,17 @@ func (s *service) CloneSession(ctx context.Context, params CloneSessionParams) (
 		createdMessages = append(createdMessages, value)
 	}
 	summaryMessageID := messageIDs[params.Source.SummaryMessageID]
+	summaryCutMessageID := messageIDs[params.Source.SummaryCutMessageID]
+	prevSummaryMessageID := messageIDs[params.Source.PrevSummaryMessageID]
+	prevSummaryCutMessageID := messageIDs[params.Source.PrevSummaryCutMessageID]
 	dbSession, err = qtx.UpdateSession(ctx, db.UpdateSessionParams{
 		Title: params.Source.Title, PromptTokens: params.Source.PromptTokens,
-		CompletionTokens: params.Source.CompletionTokens,
-		SummaryMessageID: sql.NullString{String: summaryMessageID, Valid: summaryMessageID != ""},
-		Cost:             params.Source.Cost, Todos: sql.NullString{String: todos, Valid: todos != ""},
+		CompletionTokens:        params.Source.CompletionTokens,
+		SummaryMessageID:        sql.NullString{String: summaryMessageID, Valid: summaryMessageID != ""},
+		SummaryCutMessageID:     sql.NullString{String: summaryCutMessageID, Valid: summaryCutMessageID != ""},
+		PrevSummaryMessageID:    sql.NullString{String: prevSummaryMessageID, Valid: prevSummaryMessageID != ""},
+		PrevSummaryCutMessageID: sql.NullString{String: prevSummaryCutMessageID, Valid: prevSummaryCutMessageID != ""},
+		Cost:                    params.Source.Cost, Todos: sql.NullString{String: todos, Valid: todos != ""},
 		EstimatedUsage:    boolToInt64(params.Source.EstimatedUsage),
 		UnseenLocalTokens: params.Source.UnseenLocalTokens, Model: params.Source.Model,
 		Provider: params.Source.Provider, ID: forkID,
@@ -364,7 +376,10 @@ func (s *service) CloneSession(ctx context.Context, params CloneSessionParams) (
 		MessageCount: int64(len(createdMessages)), PromptTokens: params.Source.PromptTokens,
 		CompletionTokens: params.Source.CompletionTokens, UnseenLocalTokens: params.Source.UnseenLocalTokens,
 		EstimatedUsage: params.Source.EstimatedUsage, SummaryMessageID: summaryMessageID,
-		Cost: params.Source.Cost, Todos: append([]session.Todo(nil), params.Source.Todos...),
+		SummaryCutMessageID:     summaryCutMessageID,
+		PrevSummaryMessageID:    prevSummaryMessageID,
+		PrevSummaryCutMessageID: prevSummaryCutMessageID,
+		Cost:                    params.Source.Cost, Todos: append([]session.Todo(nil), params.Source.Todos...),
 		Mode: params.Source.Mode, Plan: params.Source.Plan, AnalysisEffort: params.Source.AnalysisEffort,
 		Model: params.Source.Model, Provider: params.Source.Provider,
 		CreatedAt: dbSession.CreatedAt, UpdatedAt: dbSession.UpdatedAt,
@@ -423,12 +438,13 @@ func (s *service) CommitCompaction(ctx context.Context, params CommitCompactionP
 		return Message{}, fmt.Errorf("finishing compacted summary: %w", err)
 	}
 	if _, err := qtx.UpdateSessionCompaction(ctx, db.UpdateSessionCompactionParams{
-		SummaryMessageID: sql.NullString{String: dbMessage.ID, Valid: true},
-		PromptTokens:     params.PromptTokens,
-		CompletionTokens: params.CompletionTokens,
-		Cost:             params.Cost,
-		EstimatedUsage:   boolToInt64(params.EstimatedUsage),
-		ID:               params.SessionID,
+		SummaryMessageID:    sql.NullString{String: dbMessage.ID, Valid: true},
+		SummaryCutMessageID: sql.NullString{String: params.SummaryCutMessageID, Valid: params.SummaryCutMessageID != ""},
+		PromptTokens:        params.PromptTokens,
+		CompletionTokens:    params.CompletionTokens,
+		Cost:                params.Cost,
+		EstimatedUsage:      boolToInt64(params.EstimatedUsage),
+		ID:                  params.SessionID,
 	}); err != nil {
 		return Message{}, fmt.Errorf("installing compacted checkpoint: %w", err)
 	}
@@ -503,24 +519,40 @@ func (s *service) Rollback(ctx context.Context, sessionID, messageID string) (Ro
 		}
 	}
 	summaryMessageID := dbSession.SummaryMessageID
+	summaryCutMessageID := dbSession.SummaryCutMessageID
+	prevSummaryMessageID := dbSession.PrevSummaryMessageID
+	prevSummaryCutMessageID := dbSession.PrevSummaryCutMessageID
 	for _, deletedMessage := range deleted {
 		if deletedMessage.ID == summaryMessageID.String {
 			summaryMessageID = sql.NullString{}
-			break
+			summaryCutMessageID = sql.NullString{}
+		}
+		if deletedMessage.ID == summaryCutMessageID.String {
+			summaryCutMessageID = sql.NullString{}
+		}
+		if deletedMessage.ID == prevSummaryMessageID.String {
+			prevSummaryMessageID = sql.NullString{}
+			prevSummaryCutMessageID = sql.NullString{}
+		}
+		if deletedMessage.ID == prevSummaryCutMessageID.String {
+			prevSummaryCutMessageID = sql.NullString{}
 		}
 	}
 	dbSession, err = qtx.UpdateSession(ctx, db.UpdateSessionParams{
-		ID:                dbSession.ID,
-		Title:             dbSession.Title,
-		PromptTokens:      0,
-		CompletionTokens:  0,
-		SummaryMessageID:  summaryMessageID,
-		Cost:              dbSession.Cost,
-		Todos:             dbSession.Todos,
-		EstimatedUsage:    1,
-		UnseenLocalTokens: 0,
-		Model:             dbSession.Model,
-		Provider:          dbSession.Provider,
+		ID:                      dbSession.ID,
+		Title:                   dbSession.Title,
+		PromptTokens:            0,
+		CompletionTokens:        0,
+		SummaryMessageID:        summaryMessageID,
+		SummaryCutMessageID:     summaryCutMessageID,
+		PrevSummaryMessageID:    prevSummaryMessageID,
+		PrevSummaryCutMessageID: prevSummaryCutMessageID,
+		Cost:                    dbSession.Cost,
+		Todos:                   dbSession.Todos,
+		EstimatedUsage:          1,
+		UnseenLocalTokens:       0,
+		Model:                   dbSession.Model,
+		Provider:                dbSession.Provider,
 	})
 	if err != nil {
 		return RollbackResult{}, fmt.Errorf("repairing rollback session state: %w", err)
@@ -551,6 +583,9 @@ func (s *service) Rollback(ctx context.Context, sessionID, messageID string) (Ro
 		persistedSession.UnseenLocalTokens = 0
 		persistedSession.EstimatedUsage = true
 		persistedSession.SummaryMessageID = summaryMessageID.String
+		persistedSession.SummaryCutMessageID = summaryCutMessageID.String
+		persistedSession.PrevSummaryMessageID = prevSummaryMessageID.String
+		persistedSession.PrevSummaryCutMessageID = prevSummaryCutMessageID.String
 		persistedSession.UpdatedAt = dbSession.UpdatedAt
 		committedSession = persistedSession
 	}

@@ -73,6 +73,7 @@ var builtinToolPolicies = map[string]builtinToolPolicy{
 	"task_output":        {capabilities: []string{capabilityProcessRead}, planSafe: true},
 	"task_stop":          {capabilities: []string{capabilityProcessControl}},
 	"todos":              {capabilities: []string{capabilityApplicationWrite}, planSafe: true},
+	"tool_palette":       {capabilities: []string{capabilityApplicationRead}, planSafe: true},
 	"view":               {capabilities: []string{capabilityWorkspaceRead}, planSafe: true},
 	"write":              {capabilities: []string{capabilityWorkspaceWrite}},
 }

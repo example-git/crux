@@ -163,7 +163,9 @@ func (m *mockSessionAgent) SummarizeWithRuntime(_ context.Context, _ string, _ f
 	}
 	return nil
 }
-func (m *mockSessionAgent) GenerateTitle(context.Context, string, string) {}
+
+func (m *mockSessionAgent) RestoreSummarize(context.Context, string) error { return nil }
+func (m *mockSessionAgent) GenerateTitle(context.Context, string, string)  {}
 func (m *mockSessionAgent) GenerateMemory(context.Context, string, string, int64) (string, error) {
 	return `{"memories":[]}`, nil
 }

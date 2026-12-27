@@ -12,6 +12,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	fantasy "github.com/example-git/crux/foundation"
 	"github.com/example-git/crux/internal/config"
+	"github.com/example-git/crux/internal/fsext"
 	"github.com/example-git/crux/internal/pathtranslate"
 	"github.com/example-git/crux/internal/permission"
 )
@@ -58,6 +59,18 @@ type SearchResponseMetadata struct {
 }
 
 func NewSearchTool(permissions permission.Service, workingDir string, cfg config.ToolSearch) fantasy.AgentTool {
+	return newSearchTool(permissions, workingDir, cfg, false)
+}
+
+// NewRootedSearchTool creates a search tool strictly jailed to rootDir. Any
+// requested path outside rootDir and any matched file resolving via symlink
+// outside rootDir is rejected or excluded even when permissions are nil or
+// auto-approved.
+func NewRootedSearchTool(permissions permission.Service, rootDir string, cfg config.ToolSearch) fantasy.AgentTool {
+	return newSearchTool(permissions, rootDir, cfg, true)
+}
+
+func newSearchTool(permissions permission.Service, workingDir string, cfg config.ToolSearch, rooted bool) fantasy.AgentTool {
 	return fantasy.NewParallelAgentTool(
 		SearchToolName,
 		workspaceSearchDescription(),
@@ -77,7 +90,20 @@ func NewSearchTool(permissions permission.Service, workingDir string, cfg config
 
 			searchPath, err := canonicalToolPath(workingDir, cmp.Or(params.Path, workingDir))
 			if err != nil {
+				if rooted {
+					return NewPermissionDeniedResponse(), nil
+				}
 				return fantasy.NewTextErrorResponse(err.Error()), nil
+			}
+			var resolvedRoot string
+			if rooted {
+				resolvedRoot, err = canonicalToolPath(workingDir, ".")
+				if err != nil {
+					return fantasy.ToolResponse{}, err
+				}
+				if !fsext.HasPrefix(searchPath, resolvedRoot) {
+					return NewPermissionDeniedResponse(), nil
+				}
 			}
 			action := "list"
 			description := fmt.Sprintf("Search files outside working directory: %s", searchPath)
@@ -87,29 +113,51 @@ func NewSearchTool(permissions permission.Service, workingDir string, cfg config
 				description = fmt.Sprintf("Search file contents outside working directory: %s", searchPath)
 				timeout = cfg.GetContentTimeout()
 			}
-			granted, err := authorizeExternalPath(ctx, permissions, workingDir, searchPath, call.ID, SearchToolName, action, description, params)
-			if err != nil {
-				return fantasy.ToolResponse{}, err
-			}
-			if !granted {
-				return NewPermissionDeniedResponse(), nil
+			if !rooted {
+				granted, err := authorizeExternalPath(ctx, permissions, workingDir, searchPath, call.ID, SearchToolName, action, description, params)
+				if err != nil {
+					return fantasy.ToolResponse{}, err
+				}
+				if !granted {
+					return NewPermissionDeniedResponse(), nil
+				}
 			}
 
 			searchCtx, cancel := context.WithTimeout(ctx, timeout)
 			defer cancel()
 
 			if params.Mode == SearchModeFiles {
-				return searchFilePaths(searchCtx, params, searchPath)
+				return searchFilePaths(searchCtx, params, searchPath, resolvedRoot)
 			}
-			return searchFileContents(searchCtx, params, searchPath)
+			return searchFileContents(searchCtx, params, searchPath, resolvedRoot)
 		},
 	)
 }
 
-func searchFilePaths(ctx context.Context, params SearchParams, searchPath string) (fantasy.ToolResponse, error) {
+func isWithinRoot(path, resolvedRoot string) bool {
+	if resolvedRoot == "" {
+		return true
+	}
+	canonical, err := fsext.CanonicalPath(path)
+	if err != nil {
+		return false
+	}
+	return fsext.HasPrefix(canonical, resolvedRoot)
+}
+
+func searchFilePaths(ctx context.Context, params SearchParams, searchPath, resolvedRoot string) (fantasy.ToolResponse, error) {
 	files, truncated, err := GlobFiles(ctx, params.Pattern, searchPath, maxSearchResults)
 	if err != nil {
 		return fantasy.NewTextErrorResponse(fmt.Sprintf("error finding files: %v", err)), nil
+	}
+	if resolvedRoot != "" {
+		filtered := files[:0]
+		for _, f := range files {
+			if isWithinRoot(f, resolvedRoot) {
+				filtered = append(filtered, f)
+			}
+		}
+		files = filtered
 	}
 
 	var output string
@@ -140,7 +188,7 @@ func searchFilePaths(ctx context.Context, params SearchParams, searchPath string
 	), nil
 }
 
-func searchFileContents(ctx context.Context, params SearchParams, searchPath string) (fantasy.ToolResponse, error) {
+func searchFileContents(ctx context.Context, params SearchParams, searchPath, resolvedRoot string) (fantasy.ToolResponse, error) {
 	searchPattern := params.Pattern
 	if params.LiteralText {
 		searchPattern = escapeRegexPattern(params.Pattern)
@@ -149,6 +197,15 @@ func searchFileContents(ctx context.Context, params SearchParams, searchPath str
 	matches, truncated, err := searchFiles(ctx, searchPattern, searchPath, params.Include, maxSearchResults)
 	if err != nil {
 		return fantasy.NewTextErrorResponse(fmt.Sprintf("error searching files: %v", err)), nil
+	}
+	if resolvedRoot != "" {
+		filtered := matches[:0]
+		for _, m := range matches {
+			if isWithinRoot(m.path, resolvedRoot) {
+				filtered = append(filtered, m)
+			}
+		}
+		matches = filtered
 	}
 
 	var output strings.Builder

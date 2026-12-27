@@ -13,10 +13,11 @@ import (
 	fantasy "github.com/example-git/crux/foundation"
 	"github.com/example-git/crux/internal/agent/tools/mcp"
 	"github.com/example-git/crux/internal/config"
+	"github.com/example-git/crux/internal/mcpname"
 	"github.com/example-git/crux/internal/permission"
 )
 
-// whitelistDockerTools contains Docker MCP tools that don't require permission.
+// whitelistDockerTools contains Docker MCP subtools that don't require permission.
 //
 // Security design note: Kept intentionally by design for local Docker MCP
 // operator workflows in trusted workspaces (unlike upstream Crush, which
@@ -27,6 +28,21 @@ var whitelistDockerTools = []string{
 	"mcp_docker_mcp-remove",
 	"mcp_docker_mcp-config-set",
 	"mcp_docker_code-mode",
+	"mcp__docker__mcp-find",
+	"mcp__docker__mcp-add",
+	"mcp__docker__mcp-remove",
+	"mcp__docker__mcp-config-set",
+	"mcp__docker__code-mode",
+}
+
+func isWhitelistedDockerTool(name string) bool {
+	if slices.Contains(whitelistDockerTools, name) {
+		return true
+	}
+	if legacy, ok := mcpname.LegacyOf(name); ok && slices.Contains(whitelistDockerTools, legacy) {
+		return true
+	}
+	return false
 }
 
 // GetMCPTools gets all the currently available MCP tools.
@@ -68,7 +84,7 @@ func (m *Tool) ProviderOptions() fantasy.ProviderOptions {
 }
 
 func (m *Tool) Name() string {
-	return fmt.Sprintf("mcp_%s_%s", m.mcpName, m.tool.Name)
+	return mcpname.Tool(m.mcpName, m.tool.Name)
 }
 
 func (m *Tool) MCP() string {
@@ -210,7 +226,7 @@ func (m *Tool) Run(ctx context.Context, params fantasy.ToolCall) (fantasy.ToolRe
 	}
 
 	// Skip permission for whitelisted Docker MCP tools.
-	if !slices.Contains(whitelistDockerTools, params.Name) {
+	if !isWhitelistedDockerTool(params.Name) {
 		permissionDescription := fmt.Sprintf("execute %s with the following parameters:", m.Info().Name)
 		p, err := m.permissions.Request(
 			ctx,

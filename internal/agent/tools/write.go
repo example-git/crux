@@ -16,6 +16,7 @@ import (
 
 	"github.com/example-git/crux/internal/lsp"
 	"github.com/example-git/crux/internal/permission"
+	"github.com/example-git/crux/internal/redact"
 )
 
 //go:embed write.md
@@ -100,9 +101,17 @@ func NewWriteTool(
 					return fantasy.ToolResponse{}, fmt.Errorf("error reading file: %w", readErr)
 				}
 				oldContent = string(oldBytes)
-				if oldContent == params.Content {
-					return fantasy.NewTextErrorResponse(fmt.Sprintf("File %s already contains the exact content. No changes made.", filePath)), nil
-				}
+			}
+			restored, restoreErr := redact.Restore(ctx, oldContent, params.Content)
+			if restoreErr != nil {
+				return fantasy.NewTextErrorResponse(restoreErr.Error()), nil
+			}
+			params.Content = restored
+			if fileInfo != nil && oldContent == params.Content {
+				return fantasy.NewTextErrorResponse(fmt.Sprintf("File %s already contains the exact content. No changes made.", filePath)), nil
+			}
+			if err := redact.Exposes(ctx, oldContent, params.Content); err != nil {
+				return fantasy.NewTextErrorResponse(err.Error()), nil
 			}
 
 			diff, additions, removals := diff.GenerateDiff(

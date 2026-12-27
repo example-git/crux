@@ -165,6 +165,9 @@ const (
 	StreamPartTypeFinish StreamPartType = "finish"
 	// StreamPartTypeError represents error stream part type.
 	StreamPartTypeError StreamPartType = "error"
+	// StreamPartTypeKeepalive represents a transport keepalive event that
+	// keeps the stream alive without emitting user-visible content.
+	StreamPartTypeKeepalive StreamPartType = "keepalive"
 )
 
 // StreamPart represents a part of a streaming response.

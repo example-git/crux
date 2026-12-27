@@ -31,6 +31,13 @@ func (err Error) Unwrap() error {
 	return err.Cause
 }
 
+// RetryableError may be implemented by errors outside ProviderError to opt into
+// retry backoff (for example, stream stall watchdogs).
+type RetryableError interface {
+	error
+	IsRetryable() bool
+}
+
 // ProviderError represents an error returned by an external provider.
 type ProviderError struct {
 	Message string

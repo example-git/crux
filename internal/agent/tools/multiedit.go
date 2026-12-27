@@ -14,6 +14,7 @@ import (
 	"github.com/example-git/crux/internal/history"
 	"github.com/example-git/crux/internal/lsp"
 	"github.com/example-git/crux/internal/permission"
+	"github.com/example-git/crux/internal/redact"
 )
 
 type MultiEditOperation struct {
@@ -184,7 +185,21 @@ func processMultiEditWithCreation(edit editContext, params MultiEditParams, call
 		return fantasy.NewTextErrorResponse(fmt.Sprintf("file already exists: %s", params.FilePath)), nil
 	}
 
-	currentContent, failedEdits, whitespaceCorrected := applyEditsToContent(firstEdit.NewString, params.Edits[1:], 1)
+	restoredEdits := make([]MultiEditOperation, len(params.Edits))
+	restore := redact.Restorer(edit.ctx, "")
+	for i, op := range params.Edits {
+		var rErr error
+		if op.OldString, rErr = restore(op.OldString); rErr != nil {
+			return fantasy.NewTextErrorResponse(rErr.Error()), nil
+		}
+		if op.NewString, rErr = restore(op.NewString); rErr != nil {
+			return fantasy.NewTextErrorResponse(rErr.Error()), nil
+		}
+		restoredEdits[i] = op
+	}
+	firstEdit = restoredEdits[0]
+
+	currentContent, failedEdits, whitespaceCorrected := applyEditsToContent(firstEdit.NewString, restoredEdits[1:], 1)
 
 	// Get session and message IDs
 	sessionID := GetSessionFromContext(edit.ctx)
@@ -290,7 +305,20 @@ func processMultiEditExistingFile(edit editContext, params MultiEditParams, call
 		return resp, nil
 	}
 
-	currentContent, failedEdits, whitespaceCorrected := applyEditsToContent(oldContent, params.Edits, 0)
+	restoredEdits := make([]MultiEditOperation, len(params.Edits))
+	restore := redact.Restorer(edit.ctx, oldContent)
+	for i, op := range params.Edits {
+		var rErr error
+		if op.OldString, rErr = restore(op.OldString); rErr != nil {
+			return fantasy.NewTextErrorResponse(rErr.Error()), nil
+		}
+		if op.NewString, rErr = restore(op.NewString); rErr != nil {
+			return fantasy.NewTextErrorResponse(rErr.Error()), nil
+		}
+		restoredEdits[i] = op
+	}
+
+	currentContent, failedEdits, whitespaceCorrected := applyEditsToContent(oldContent, restoredEdits, 0)
 
 	// Check if content actually changed
 	if oldContent == currentContent {
@@ -305,6 +333,9 @@ func processMultiEditExistingFile(edit editContext, params MultiEditParams, call
 			), nil
 		}
 		return fantasy.NewTextErrorResponse("no changes made - all edits resulted in identical content"), nil
+	}
+	if err := redact.Exposes(edit.ctx, oldContent, currentContent); err != nil {
+		return fantasy.NewTextErrorResponse(err.Error()), nil
 	}
 
 	// Generate diff and check permissions

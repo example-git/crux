@@ -367,6 +367,16 @@
           ],
           "type": "integer"
         },
+        "tool_timeout": {
+          "default": 300,
+          "description": "Timeout in seconds for MCP tool/resource/prompt calls (default 300)",
+          "examples": [
+            60,
+            300,
+            600
+          ],
+          "type": "integer"
+        },
         "type": {
           "default": "stdio",
           "description": "Type of MCP connection",
@@ -532,6 +542,25 @@
           "description": "Automatically setup LSPs based on root markers",
           "type": "boolean"
         },
+        "blocked_tools": {
+          "description": "Denylist of tool names, * globs, or @group aliases blocked for this config scope (always overrides enabled_tools)",
+          "items": {
+            "examples": [
+              "bash",
+              "mcp__*"
+            ],
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "cache_warm_interval_seconds": {
+          "default": 0,
+          "description": "Seconds between prompt-cache keepalive pings during long tool runs (0 disables)",
+          "examples": [
+            240
+          ],
+          "type": "integer"
+        },
         "codex_compaction_v2": {
           "default": false,
           "description": "Experimental: use only Codex remote compaction v2 instead of the default single-request readable summary",
@@ -565,6 +594,13 @@
           "default": false,
           "description": "Enable debug logging for LSP servers",
           "type": "boolean"
+        },
+        "default_active_tools": {
+          "description": "Initial subset of permitted tools active at session start (remaining permitted tools can be enabled via tool_palette)",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
         "default_connection": {
           "description": "Saved authenticated connection name used by default when execution_mode is remote or when crux connect is run without arguments",
@@ -607,6 +643,17 @@
             "examples": [
               "bash",
               "sourcegraph"
+            ],
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "enabled_tools": {
+          "description": "Allowlist of tool names, * globs, or @group aliases permitted for this config scope (empty permits all non-blocked tools)",
+          "items": {
+            "examples": [
+              "@readonly",
+              "mcp__docker__*"
             ],
             "type": "string"
           },
@@ -674,6 +721,14 @@
           "default": true,
           "description": "Show indeterminate progress updates during long operations",
           "type": "boolean"
+        },
+        "request_timeout": {
+          "default": 0,
+          "description": "Inactivity timeout in seconds between LLM stream parts (0 disables)",
+          "examples": [
+            120
+          ],
+          "type": "integer"
         },
         "response_verbosity": {
           "description": "GPT-5.6 final response verbosity sent through the ChatGPT Codex wire adapter",

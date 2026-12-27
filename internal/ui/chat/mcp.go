@@ -3,8 +3,8 @@ package chat
 import (
 	"encoding/json"
 	"fmt"
-	"strings"
 
+	"github.com/example-git/crux/internal/mcpname"
 	"github.com/example-git/crux/internal/message"
 	"github.com/example-git/crux/internal/ui/styles"
 )
@@ -32,12 +32,12 @@ type MCPToolRenderContext struct{}
 // RenderTool implements the [ToolRenderer] interface.
 func (b *MCPToolRenderContext) RenderTool(sty *styles.Styles, width int, opts *ToolRenderOpts) string {
 	cappedWidth := width
-	toolNameParts := strings.SplitN(opts.ToolCall.Name, "_", 3)
-	if len(toolNameParts) != 3 {
+	parts, ok := mcpname.Parse(opts.ToolCall.Name)
+	if !ok {
 		return toolErrorContent(sty, &message.ToolResult{Content: "Invalid tool name"}, cappedWidth)
 	}
-	mcpName := humanizedToolName(toolNameParts[1])
-	toolName := humanizedToolName(toolNameParts[2])
+	mcpName := humanizedToolName(parts.Server)
+	toolName := humanizedToolName(parts.Tool)
 
 	mcpName = sty.Tool.MCPName.Render(mcpName)
 	toolName = sty.Tool.MCPToolName.Render(toolName)

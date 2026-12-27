@@ -9,6 +9,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"charm.land/lipgloss/v2/table"
 	"github.com/example-git/crux/internal/config"
+	"github.com/example-git/crux/internal/mcpname"
 	"github.com/example-git/crux/internal/message"
 	"github.com/example-git/crux/internal/stringext"
 	"github.com/example-git/crux/internal/ui/styles"
@@ -44,6 +45,9 @@ func (d *DockerMCPToolRenderContext) RenderTool(sty *styles.Styles, width int, o
 	}
 
 	tool := strings.TrimPrefix(opts.ToolCall.Name, "mcp_"+config.DockerMCPName+"_")
+	if parts, ok := mcpname.Parse(opts.ToolCall.Name); ok && parts.Server == config.DockerMCPName {
+		tool = parts.Tool
+	}
 
 	mainParam := opts.ToolCall.Input
 	extraArgs := map[string]string{}
@@ -278,5 +282,8 @@ func (d *DockerMCPToolRenderContext) makeCompactHeader(sty *styles.Styles, tool 
 
 // IsDockerMCPTool returns true if the tool name is a Docker MCP tool.
 func IsDockerMCPTool(name string) bool {
+	if parts, ok := mcpname.Parse(name); ok && parts.Server == config.DockerMCPName {
+		return true
+	}
 	return strings.HasPrefix(name, "mcp_"+config.DockerMCPName+"_")
 }

@@ -18,6 +18,7 @@ import (
 	"github.com/example-git/crux/internal/fsext"
 	"github.com/example-git/crux/internal/hooks"
 	"github.com/example-git/crux/internal/message"
+	"github.com/example-git/crux/internal/redact"
 	"github.com/example-git/crux/internal/stringext"
 	"github.com/example-git/crux/internal/ui/anim"
 	"github.com/example-git/crux/internal/ui/common"
@@ -889,6 +890,7 @@ func preSliceCollapsedLines(content string, maxLines int) (string, bool) {
 
 // toolOutputPlainContent renders plain text with optional expansion support.
 func toolOutputPlainContent(sty *styles.Styles, content string, width int, expanded bool) string {
+	content = redact.StripNote(content)
 	preClipped := false
 	if !expanded {
 		content, preClipped = preSliceCollapsedLines(content, responseContextHeight+2)
@@ -932,6 +934,7 @@ func toolOutputCodeContent(sty *styles.Styles, path, content string, offset, wid
 }
 
 func toolOutputCodePanel(sty *styles.Styles, path, content string, offset, width int, expanded bool) string {
+	content = redact.StripNote(content)
 	content = stringext.NormalizeSpace(content)
 
 	lines := strings.Split(content, "\n")
@@ -1372,6 +1375,7 @@ func toolOutputMarkdownContent(sty *styles.Styles, content string, width int, ex
 }
 
 func toolOutputMarkdownPanel(sty *styles.Styles, content string, width int, expanded bool) string {
+	content = redact.StripNote(content)
 	content = stringext.NormalizeSpace(content)
 	renderer := common.QuietMarkdownRenderer(sty, summaryContentWidth(sty, width))
 	mu := common.LockMarkdownRenderer(renderer)

@@ -2,10 +2,12 @@ package mcp
 
 import (
 	"context"
+	"errors"
 	"iter"
 	"log/slog"
 
 	"github.com/example-git/crux/internal/config"
+	mcpoauth "github.com/example-git/crux/internal/oauth/mcp"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -82,8 +84,15 @@ func (runtime *Manager) RefreshPrompts(ctx context.Context, name string) {
 		return
 	}
 
-	prompts, err := getPrompts(ctx, session)
+	prompts, err := getPrompts(mcpoauth.WithoutInteractive(ctx), session)
 	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || errors.Is(err, mcpoauth.ErrInteractiveAuthRequired) {
+			if errors.Is(err, context.DeadlineExceeded) {
+				runtime.markStale(name, "prompts", func() { runtime.RefreshPrompts(context.Background(), name) })
+			}
+			slog.Warn("Refresh prompts skipped; keeping live session", "name", name, "error", err)
+			return
+		}
 		runtime.updateState(name, StateError, err, nil, Counts{})
 		return
 	}

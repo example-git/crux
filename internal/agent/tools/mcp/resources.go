@@ -7,6 +7,7 @@ import (
 	"log/slog"
 
 	"github.com/example-git/crux/internal/config"
+	mcpoauth "github.com/example-git/crux/internal/oauth/mcp"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -132,8 +133,15 @@ func (runtime *Manager) RefreshResources(ctx context.Context, name string) {
 		return
 	}
 
-	resources, err := getResources(ctx, session)
+	resources, err := getResources(mcpoauth.WithoutInteractive(ctx), session)
 	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || errors.Is(err, mcpoauth.ErrInteractiveAuthRequired) {
+			if errors.Is(err, context.DeadlineExceeded) {
+				runtime.markStale(name, "resources", func() { runtime.RefreshResources(context.Background(), name) })
+			}
+			slog.Warn("Refresh resources skipped; keeping live session", "name", name, "error", err)
+			return
+		}
 		runtime.updateState(name, StateError, err, nil, Counts{})
 		return
 	}

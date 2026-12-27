@@ -15,7 +15,6 @@ import (
 	"github.com/example-git/crux/internal/agent/prompt"
 	"github.com/example-git/crux/internal/agent/tools"
 	"github.com/example-git/crux/internal/config"
-	cruxlog "github.com/example-git/crux/internal/log"
 	"github.com/example-git/crux/internal/permission"
 	"github.com/example-git/crux/internal/question"
 	"github.com/example-git/crux/internal/redact"
@@ -68,18 +67,6 @@ func validateAgenticFetchParams(ctx context.Context, params tools.AgenticFetchPa
 var agenticFetchPromptTmpl []byte
 
 func (c *coordinator) agenticFetchTool(_ context.Context, client *http.Client) (fantasy.AgentTool, error) {
-	if client == nil {
-		transport := cruxlog.CloneDefaultHTTPTransport()
-		transport.MaxIdleConns = 100
-		transport.MaxIdleConnsPerHost = 10
-		transport.IdleConnTimeout = 90 * time.Second
-
-		client = &http.Client{
-			Timeout:   30 * time.Second,
-			Transport: cruxlog.WrapHTTPTransport(transport),
-		}
-	}
-
 	return fantasy.NewParallelAgentTool(
 		tools.AgenticFetchToolName,
 		agenticFetchToolDescription,
@@ -131,17 +118,24 @@ func (c *coordinator) agenticFetchTool(_ context.Context, client *http.Client) (
 			}
 			defer os.RemoveAll(tmpDir)
 
+			runtimeSnapshot := c.modelSnapshotForContext(ctx)
+			cfg := runtimeSnapshot.Config()
+			callClient := client
+			if callClient == nil {
+				callClient = tools.NewFetchHTTPClient(30*time.Second, cfg.Permissions.MetadataFetchAllowed())
+			}
+
 			identity := tools.FetchIdentity{
 				Mode:        params.Mode,
 				Browser:     c.browserFetch,
 				SessionID:   validationResult.SessionID,
-				Environment: c.modelSnapshotForContext(ctx).Environment(),
+				Environment: runtimeSnapshot.Environment(),
 			}
 			var fullPrompt string
 
 			if params.URL != "" {
 				// URL mode: fetch the URL content first.
-				content, err := tools.FetchURLAndConvertWithIdentity(ctx, client, params.URL, call.ID, identity)
+				content, err := tools.FetchURLAndConvertWithIdentity(ctx, callClient, params.URL, call.ID, identity)
 				if errors.Is(err, question.ErrCancelled) {
 					return tools.NewPermissionDeniedResponse(), nil
 				}
@@ -182,8 +176,6 @@ func (c *coordinator) agenticFetchTool(_ context.Context, client *http.Client) (
 				return fantasy.ToolResponse{}, fmt.Errorf("error creating prompt: %s", err)
 			}
 
-			runtimeSnapshot := c.modelSnapshotForContext(ctx)
-			cfg := runtimeSnapshot.Config()
 			_, small, err := c.buildAgentModelsWithSnapshot(ctx, config.Agent{Model: config.SelectedModelTypeLarge}, true, runtimeSnapshot)
 			if err != nil {
 				return fantasy.ToolResponse{}, fmt.Errorf("error building models: %s", err)
@@ -208,18 +200,14 @@ func (c *coordinator) agenticFetchTool(_ context.Context, client *http.Client) (
 				return fantasy.ToolResponse{}, errors.New("small model provider not configured")
 			}
 
-			webClient := client
-			if webClient == nil {
-				webClient = tools.NewFetchHTTPClient(30*time.Second, cfg.Permissions.MetadataFetchAllowed())
-			}
-			webFetchTool := tools.NewWebFetchToolWithIdentity(tmpDir, webClient, identity)
-			webSearchTool := tools.NewWebSearchTool(client)
+			webFetchTool := tools.NewWebFetchToolWithIdentity(tmpDir, callClient, identity)
+			webSearchTool := tools.NewWebSearchTool(callClient)
 			fetchTools := []fantasy.AgentTool{
 				webFetchTool,
 				webSearchTool,
-				tools.NewSearchTool(nil, tmpDir, c.cfg.Config().Tools.Search),
-				tools.NewSourcegraphTool(client),
-				tools.NewViewTool(c.lspManager, c.permissions, c.filetracker, nil, tmpDir),
+				tools.NewRootedSearchTool(nil, tmpDir, cfg.Tools.Search),
+				tools.NewSourcegraphTool(callClient),
+				tools.NewRootedViewTool(c.lspManager, nil, c.filetracker, nil, tmpDir),
 			}
 
 			// Sub-agent tools run without hook interception. The top-level
@@ -252,9 +240,6 @@ func (c *coordinator) agenticFetchTool(_ context.Context, client *http.Client) (
 				ToolCallID:     call.ID,
 				Prompt:         fullPrompt,
 				SessionTitle:   "Fetch Analysis",
-				SessionSetup: func(sessionID string) {
-					c.permissions.AutoApproveSession(sessionID)
-				},
 			})
 		},
 	), nil

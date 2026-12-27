@@ -137,16 +137,25 @@ type ToolCall struct {
 
 func (ToolCall) isPart() {}
 
+type ToolResultOutcome string
+
+const (
+	ToolResultOutcomeCancelled   ToolResultOutcome = "cancelled"
+	ToolResultOutcomeInterrupted ToolResultOutcome = "interrupted"
+)
+
 type ToolResult struct {
-	ToolCallID       string           `json:"tool_call_id"`
-	Name             string           `json:"name"`
-	Content          string           `json:"content"`
-	Data             string           `json:"data"`
-	MIMEType         string           `json:"mime_type"`
-	Metadata         string           `json:"metadata"`
-	IsError          bool             `json:"is_error"`
-	ProviderExecuted bool             `json:"provider_executed,omitempty"`
-	ProviderMetadata ProviderMetadata `json:"provider_metadata,omitempty"`
+	ToolCallID       string            `json:"tool_call_id"`
+	Name             string            `json:"name"`
+	Content          string            `json:"content"`
+	Data             string            `json:"data"`
+	MIMEType         string            `json:"mime_type"`
+	Metadata         string            `json:"metadata"`
+	IsError          bool              `json:"is_error"`
+	Outcome          ToolResultOutcome `json:"outcome,omitempty"`
+	FinishedAtMs     int64             `json:"finished_at_ms,omitempty"`
+	ProviderExecuted bool              `json:"provider_executed,omitempty"`
+	ProviderMetadata ProviderMetadata  `json:"provider_metadata,omitempty"`
 }
 
 func (ToolResult) isPart() {}
@@ -550,6 +559,10 @@ func (m *Message) Retrying() (RetryingContent, bool) {
 }
 
 func (m *Message) AddFinish(reason FinishReason, message, details string) {
+	m.AddFinishAt(reason, message, details, time.Now().Unix())
+}
+
+func (m *Message) AddFinishAt(reason FinishReason, message, details string, at int64) {
 	m.ClearRetrying()
 	// remove any existing finish part
 	for i, part := range m.Parts {
@@ -558,7 +571,7 @@ func (m *Message) AddFinish(reason FinishReason, message, details string) {
 			break
 		}
 	}
-	m.Parts = append(m.Parts, Finish{Reason: reason, Time: time.Now().Unix(), Message: message, Details: details})
+	m.Parts = append(m.Parts, Finish{Reason: reason, Time: at, Message: message, Details: details})
 }
 
 func (m *Message) AddImageURL(url, detail string) {

@@ -31,6 +31,7 @@ const (
 	PayloadTypeTaskNotification       PayloadType = "task_notification"
 	PayloadTypeQuestionRequest        PayloadType = "question_batch_request"
 	PayloadTypeQuestionNotification   PayloadType = "question_batch_notification"
+	PayloadTypeResync                 PayloadType = "resync"
 )
 
 // Payload wraps a discriminated JSON payload with a type tag.
@@ -52,6 +53,9 @@ type (
 	Event[T any] struct {
 		Type    EventType `json:"type"`
 		Payload T         `json:"payload"`
+		// MustDeliver marks events published via PublishMustDeliver so
+		// re-publishers preserve delivery guarantees.
+		MustDeliver bool `json:"-"`
 	}
 
 	// Publisher can publish events of type T.

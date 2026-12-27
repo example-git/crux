@@ -18,6 +18,9 @@ import (
 // messages (e.g. "authorization cancelled: context canceled"), so we
 // check both the error chain and the message text.
 func isAuthTimeout(err error) bool {
+	if mcp.IsRequestTimeout(err) {
+		return false
+	}
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return true
 	}

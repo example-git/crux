@@ -26,6 +26,7 @@ import (
 	"github.com/example-git/crux/internal/imageattachment"
 	"github.com/example-git/crux/internal/lsp"
 	"github.com/example-git/crux/internal/permission"
+	"github.com/example-git/crux/internal/redact"
 	"github.com/example-git/crux/internal/skills"
 	_ "golang.org/x/image/webp"
 )
@@ -103,6 +104,32 @@ func NewViewTool(
 	workingDir string,
 	skillsPaths ...string,
 ) fantasy.AgentTool {
+	return newViewTool(lspManager, permissions, filetracker, skillTracker, workingDir, false, skillsPaths...)
+}
+
+// NewRootedViewTool creates a view tool strictly jailed to rootDir. Any path
+// outside rootDir (including ../ traversal, symlinks pointing outside rootDir,
+// and builtin virtual paths) is hard-denied even when permissions are nil or
+// auto-approved.
+func NewRootedViewTool(
+	lspManager *lsp.Manager,
+	permissions permission.Service,
+	filetracker filetracker.Service,
+	skillTracker *skills.Tracker,
+	rootDir string,
+) fantasy.AgentTool {
+	return newViewTool(lspManager, permissions, filetracker, skillTracker, rootDir, true)
+}
+
+func newViewTool(
+	lspManager *lsp.Manager,
+	permissions permission.Service,
+	filetracker filetracker.Service,
+	skillTracker *skills.Tracker,
+	workingDir string,
+	rooted bool,
+	skillsPaths ...string,
+) fantasy.AgentTool {
 	return fantasy.NewParallelAgentTool(
 		ViewToolName,
 		viewDescription(),
@@ -113,12 +140,18 @@ func NewViewTool(
 
 			// Handle builtin skill files (crux: prefix).
 			if strings.HasPrefix(params.FilePath, skills.BuiltinPrefix) {
+				if rooted {
+					return NewPermissionDeniedResponse(), nil
+				}
 				resp, err := readBuiltinFile(params, skillTracker)
 				return resp, err
 			}
 
 			filePath, err := canonicalToolPath(workingDir, params.FilePath)
 			if err != nil {
+				if rooted {
+					return NewPermissionDeniedResponse(), nil
+				}
 				return fantasy.ToolResponse{}, err
 			}
 			resolvedWorkingDir, err := canonicalToolPath(workingDir, ".")
@@ -127,7 +160,10 @@ func NewViewTool(
 			}
 
 			isOutsideWorkDir := !fsext.HasPrefix(filePath, resolvedWorkingDir)
-			isSkillFile := isInSkillsPath(filePath, skillsPaths)
+			if rooted && isOutsideWorkDir {
+				return NewPermissionDeniedResponse(), nil
+			}
+			isSkillFile := !rooted && isInSkillsPath(filePath, skillsPaths)
 
 			sessionID := GetSessionFromContext(ctx)
 			if sessionID == "" {
@@ -136,6 +172,9 @@ func NewViewTool(
 
 			// Request permission for files outside working directory, unless it's a skill file.
 			if isOutsideWorkDir && !isSkillFile {
+				if permissions == nil {
+					return NewPermissionDeniedResponse(), nil
+				}
 				granted, permReqErr := permissions.Request(
 					ctx,
 					permission.CreatePermissionRequest{
@@ -264,14 +303,17 @@ func NewViewTool(
 					params.Offset+len(strings.Split(content, "\n")))
 			}
 			output += "\n</file>\n"
-			filetracker.RecordRead(ctx, sessionID, filePath)
+			output = redact.Secrets(ctx, output)
+			if filetracker != nil {
+				filetracker.RecordRead(ctx, sessionID, filePath)
+			}
 			if !isSkillFile {
 				warmLSPAsync(lspManager, filePath)
 			}
 
 			meta := ViewResponseMetadata{
 				FilePath: filePath,
-				Content:  content,
+				Content:  redact.Hide(ctx, content),
 			}
 			if isSkillFile {
 				if skill, err := skills.Parse(filePath); err == nil {

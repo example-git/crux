@@ -39,7 +39,7 @@ INSERT INTO sessions (
     '',
     strftime('%s', 'now'),
     strftime('%s', 'now')
-) RETURNING id, parent_session_id, title, message_count, prompt_tokens, completion_tokens, cost, updated_at, created_at, summary_message_id, todos, mode, "plan", estimated_usage, unseen_local_tokens, forked_from_session_id, archived, analysis_effort, model, provider
+) RETURNING id, parent_session_id, title, message_count, prompt_tokens, completion_tokens, cost, updated_at, created_at, summary_message_id, todos, mode, "plan", estimated_usage, unseen_local_tokens, forked_from_session_id, archived, analysis_effort, model, provider, summary_cut_message_id, prev_summary_message_id, prev_summary_cut_message_id
 `
 
 type CreateSessionParams struct {
@@ -86,6 +86,9 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) (S
 		&i.AnalysisEffort,
 		&i.Model,
 		&i.Provider,
+		&i.SummaryCutMessageID,
+		&i.PrevSummaryMessageID,
+		&i.PrevSummaryCutMessageID,
 	)
 	return i, err
 }
@@ -101,7 +104,7 @@ func (q *Queries) DeleteSession(ctx context.Context, id string) error {
 }
 
 const getLastSession = `-- name: GetLastSession :one
-SELECT id, parent_session_id, title, message_count, prompt_tokens, completion_tokens, cost, updated_at, created_at, summary_message_id, todos, mode, "plan", estimated_usage, unseen_local_tokens, forked_from_session_id, archived, analysis_effort, model, provider
+SELECT id, parent_session_id, title, message_count, prompt_tokens, completion_tokens, cost, updated_at, created_at, summary_message_id, todos, mode, "plan", estimated_usage, unseen_local_tokens, forked_from_session_id, archived, analysis_effort, model, provider, summary_cut_message_id, prev_summary_message_id, prev_summary_cut_message_id
 FROM sessions
 WHERE archived = 0
 ORDER BY updated_at DESC
@@ -132,12 +135,15 @@ func (q *Queries) GetLastSession(ctx context.Context) (Session, error) {
 		&i.AnalysisEffort,
 		&i.Model,
 		&i.Provider,
+		&i.SummaryCutMessageID,
+		&i.PrevSummaryMessageID,
+		&i.PrevSummaryCutMessageID,
 	)
 	return i, err
 }
 
 const getSessionByID = `-- name: GetSessionByID :one
-SELECT id, parent_session_id, title, message_count, prompt_tokens, completion_tokens, cost, updated_at, created_at, summary_message_id, todos, mode, "plan", estimated_usage, unseen_local_tokens, forked_from_session_id, archived, analysis_effort, model, provider
+SELECT id, parent_session_id, title, message_count, prompt_tokens, completion_tokens, cost, updated_at, created_at, summary_message_id, todos, mode, "plan", estimated_usage, unseen_local_tokens, forked_from_session_id, archived, analysis_effort, model, provider, summary_cut_message_id, prev_summary_message_id, prev_summary_cut_message_id
 FROM sessions
 WHERE id = ? LIMIT 1
 `
@@ -166,12 +172,15 @@ func (q *Queries) GetSessionByID(ctx context.Context, id string) (Session, error
 		&i.AnalysisEffort,
 		&i.Model,
 		&i.Provider,
+		&i.SummaryCutMessageID,
+		&i.PrevSummaryMessageID,
+		&i.PrevSummaryCutMessageID,
 	)
 	return i, err
 }
 
 const listArchivedSessions = `-- name: ListArchivedSessions :many
-SELECT id, parent_session_id, title, message_count, prompt_tokens, completion_tokens, cost, updated_at, created_at, summary_message_id, todos, mode, "plan", estimated_usage, unseen_local_tokens, forked_from_session_id, archived, analysis_effort, model, provider
+SELECT id, parent_session_id, title, message_count, prompt_tokens, completion_tokens, cost, updated_at, created_at, summary_message_id, todos, mode, "plan", estimated_usage, unseen_local_tokens, forked_from_session_id, archived, analysis_effort, model, provider, summary_cut_message_id, prev_summary_message_id, prev_summary_cut_message_id
 FROM sessions
 WHERE parent_session_id is NULL AND archived = 1
 ORDER BY updated_at DESC
@@ -207,6 +216,9 @@ func (q *Queries) ListArchivedSessions(ctx context.Context) ([]Session, error) {
 			&i.AnalysisEffort,
 			&i.Model,
 			&i.Provider,
+			&i.SummaryCutMessageID,
+			&i.PrevSummaryMessageID,
+			&i.PrevSummaryCutMessageID,
 		); err != nil {
 			return nil, err
 		}
@@ -222,7 +234,7 @@ func (q *Queries) ListArchivedSessions(ctx context.Context) ([]Session, error) {
 }
 
 const listChildSessions = `-- name: ListChildSessions :many
-SELECT id, parent_session_id, title, message_count, prompt_tokens, completion_tokens, cost, updated_at, created_at, summary_message_id, todos, mode, "plan", estimated_usage, unseen_local_tokens, forked_from_session_id, archived, analysis_effort, model, provider
+SELECT id, parent_session_id, title, message_count, prompt_tokens, completion_tokens, cost, updated_at, created_at, summary_message_id, todos, mode, "plan", estimated_usage, unseen_local_tokens, forked_from_session_id, archived, analysis_effort, model, provider, summary_cut_message_id, prev_summary_message_id, prev_summary_cut_message_id
 FROM sessions
 WHERE parent_session_id = ?
 ORDER BY created_at ASC, id ASC
@@ -258,6 +270,9 @@ func (q *Queries) ListChildSessions(ctx context.Context, parentSessionID sql.Nul
 			&i.AnalysisEffort,
 			&i.Model,
 			&i.Provider,
+			&i.SummaryCutMessageID,
+			&i.PrevSummaryMessageID,
+			&i.PrevSummaryCutMessageID,
 		); err != nil {
 			return nil, err
 		}
@@ -273,7 +288,7 @@ func (q *Queries) ListChildSessions(ctx context.Context, parentSessionID sql.Nul
 }
 
 const listSessions = `-- name: ListSessions :many
-SELECT id, parent_session_id, title, message_count, prompt_tokens, completion_tokens, cost, updated_at, created_at, summary_message_id, todos, mode, "plan", estimated_usage, unseen_local_tokens, forked_from_session_id, archived, analysis_effort, model, provider
+SELECT id, parent_session_id, title, message_count, prompt_tokens, completion_tokens, cost, updated_at, created_at, summary_message_id, todos, mode, "plan", estimated_usage, unseen_local_tokens, forked_from_session_id, archived, analysis_effort, model, provider, summary_cut_message_id, prev_summary_message_id, prev_summary_cut_message_id
 FROM sessions
 WHERE parent_session_id is NULL AND archived = 0
 ORDER BY updated_at DESC
@@ -309,6 +324,9 @@ func (q *Queries) ListSessions(ctx context.Context) ([]Session, error) {
 			&i.AnalysisEffort,
 			&i.Model,
 			&i.Provider,
+			&i.SummaryCutMessageID,
+			&i.PrevSummaryMessageID,
+			&i.PrevSummaryCutMessageID,
 		); err != nil {
 			return nil, err
 		}
@@ -362,7 +380,7 @@ const setSessionArchived = `-- name: SetSessionArchived :one
 UPDATE sessions
 SET archived = ?
 WHERE id = ?
-RETURNING id, parent_session_id, title, message_count, prompt_tokens, completion_tokens, cost, updated_at, created_at, summary_message_id, todos, mode, "plan", estimated_usage, unseen_local_tokens, forked_from_session_id, archived, analysis_effort, model, provider
+RETURNING id, parent_session_id, title, message_count, prompt_tokens, completion_tokens, cost, updated_at, created_at, summary_message_id, todos, mode, "plan", estimated_usage, unseen_local_tokens, forked_from_session_id, archived, analysis_effort, model, provider, summary_cut_message_id, prev_summary_message_id, prev_summary_cut_message_id
 `
 
 type SetSessionArchivedParams struct {
@@ -394,6 +412,9 @@ func (q *Queries) SetSessionArchived(ctx context.Context, arg SetSessionArchived
 		&i.AnalysisEffort,
 		&i.Model,
 		&i.Provider,
+		&i.SummaryCutMessageID,
+		&i.PrevSummaryMessageID,
+		&i.PrevSummaryCutMessageID,
 	)
 	return i, err
 }
@@ -425,6 +446,9 @@ SET
     prompt_tokens = ?,
     completion_tokens = ?,
     summary_message_id = ?,
+    summary_cut_message_id = ?,
+    prev_summary_message_id = ?,
+    prev_summary_cut_message_id = ?,
     cost = ?,
     todos = ?,
     estimated_usage = ?,
@@ -432,21 +456,24 @@ SET
     model = ?,
     provider = ?
 WHERE id = ?
-RETURNING id, parent_session_id, title, message_count, prompt_tokens, completion_tokens, cost, updated_at, created_at, summary_message_id, todos, mode, "plan", estimated_usage, unseen_local_tokens, forked_from_session_id, archived, analysis_effort, model, provider
+RETURNING id, parent_session_id, title, message_count, prompt_tokens, completion_tokens, cost, updated_at, created_at, summary_message_id, todos, mode, "plan", estimated_usage, unseen_local_tokens, forked_from_session_id, archived, analysis_effort, model, provider, summary_cut_message_id, prev_summary_message_id, prev_summary_cut_message_id
 `
 
 type UpdateSessionParams struct {
-	Title             string         `json:"title"`
-	PromptTokens      int64          `json:"prompt_tokens"`
-	CompletionTokens  int64          `json:"completion_tokens"`
-	SummaryMessageID  sql.NullString `json:"summary_message_id"`
-	Cost              float64        `json:"cost"`
-	Todos             sql.NullString `json:"todos"`
-	EstimatedUsage    int64          `json:"estimated_usage"`
-	UnseenLocalTokens int64          `json:"unseen_local_tokens"`
-	Model             string         `json:"model"`
-	Provider          string         `json:"provider"`
-	ID                string         `json:"id"`
+	Title                   string         `json:"title"`
+	PromptTokens            int64          `json:"prompt_tokens"`
+	CompletionTokens        int64          `json:"completion_tokens"`
+	SummaryMessageID        sql.NullString `json:"summary_message_id"`
+	SummaryCutMessageID     sql.NullString `json:"summary_cut_message_id"`
+	PrevSummaryMessageID    sql.NullString `json:"prev_summary_message_id"`
+	PrevSummaryCutMessageID sql.NullString `json:"prev_summary_cut_message_id"`
+	Cost                    float64        `json:"cost"`
+	Todos                   sql.NullString `json:"todos"`
+	EstimatedUsage          int64          `json:"estimated_usage"`
+	UnseenLocalTokens       int64          `json:"unseen_local_tokens"`
+	Model                   string         `json:"model"`
+	Provider                string         `json:"provider"`
+	ID                      string         `json:"id"`
 }
 
 func (q *Queries) UpdateSession(ctx context.Context, arg UpdateSessionParams) (Session, error) {
@@ -455,6 +482,9 @@ func (q *Queries) UpdateSession(ctx context.Context, arg UpdateSessionParams) (S
 		arg.PromptTokens,
 		arg.CompletionTokens,
 		arg.SummaryMessageID,
+		arg.SummaryCutMessageID,
+		arg.PrevSummaryMessageID,
+		arg.PrevSummaryCutMessageID,
 		arg.Cost,
 		arg.Todos,
 		arg.EstimatedUsage,
@@ -485,6 +515,9 @@ func (q *Queries) UpdateSession(ctx context.Context, arg UpdateSessionParams) (S
 		&i.AnalysisEffort,
 		&i.Model,
 		&i.Provider,
+		&i.SummaryCutMessageID,
+		&i.PrevSummaryMessageID,
+		&i.PrevSummaryCutMessageID,
 	)
 	return i, err
 }
@@ -492,28 +525,33 @@ func (q *Queries) UpdateSession(ctx context.Context, arg UpdateSessionParams) (S
 const updateSessionCompaction = `-- name: UpdateSessionCompaction :one
 UPDATE sessions
 SET
+    prev_summary_message_id = summary_message_id,
+    prev_summary_cut_message_id = summary_cut_message_id,
     summary_message_id = ?,
+    summary_cut_message_id = ?,
     prompt_tokens = ?,
     completion_tokens = ?,
     cost = ?,
     estimated_usage = ?,
     unseen_local_tokens = 0
 WHERE id = ?
-RETURNING id, parent_session_id, title, message_count, prompt_tokens, completion_tokens, cost, updated_at, created_at, summary_message_id, todos, mode, "plan", estimated_usage, unseen_local_tokens, forked_from_session_id, archived, analysis_effort, model, provider
+RETURNING id, parent_session_id, title, message_count, prompt_tokens, completion_tokens, cost, updated_at, created_at, summary_message_id, todos, mode, "plan", estimated_usage, unseen_local_tokens, forked_from_session_id, archived, analysis_effort, model, provider, summary_cut_message_id, prev_summary_message_id, prev_summary_cut_message_id
 `
 
 type UpdateSessionCompactionParams struct {
-	SummaryMessageID sql.NullString `json:"summary_message_id"`
-	PromptTokens     int64          `json:"prompt_tokens"`
-	CompletionTokens int64          `json:"completion_tokens"`
-	Cost             float64        `json:"cost"`
-	EstimatedUsage   int64          `json:"estimated_usage"`
-	ID               string         `json:"id"`
+	SummaryMessageID    sql.NullString `json:"summary_message_id"`
+	SummaryCutMessageID sql.NullString `json:"summary_cut_message_id"`
+	PromptTokens        int64          `json:"prompt_tokens"`
+	CompletionTokens    int64          `json:"completion_tokens"`
+	Cost                float64        `json:"cost"`
+	EstimatedUsage      int64          `json:"estimated_usage"`
+	ID                  string         `json:"id"`
 }
 
 func (q *Queries) UpdateSessionCompaction(ctx context.Context, arg UpdateSessionCompactionParams) (Session, error) {
 	row := q.queryRow(ctx, q.updateSessionCompactionStmt, updateSessionCompaction,
 		arg.SummaryMessageID,
+		arg.SummaryCutMessageID,
 		arg.PromptTokens,
 		arg.CompletionTokens,
 		arg.Cost,
@@ -542,6 +580,9 @@ func (q *Queries) UpdateSessionCompaction(ctx context.Context, arg UpdateSession
 		&i.AnalysisEffort,
 		&i.Model,
 		&i.Provider,
+		&i.SummaryCutMessageID,
+		&i.PrevSummaryMessageID,
+		&i.PrevSummaryCutMessageID,
 	)
 	return i, err
 }

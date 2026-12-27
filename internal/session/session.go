@@ -102,30 +102,33 @@ func (g Goal) Active() bool {
 }
 
 type Session struct {
-	ID                  string
-	ParentSessionID     string
-	ForkedFromSessionID string
-	Archived            bool
-	Title               string
-	MessageCount        int64
-	PromptTokens        int64
-	CompletionTokens    int64
-	UnseenLocalTokens   int64
-	EstimatedUsage      bool
-	SummaryMessageID    string
-	Cost                float64
-	Todos               []Todo
-	Mode                Mode
-	Plan                string
-	Goal                Goal
-	AnalysisEffort      string
-	Model               string
-	Provider            string
-	Models              json.RawMessage
-	ModelRevision       int64
-	Instructions        Instructions
-	CreatedAt           int64
-	UpdatedAt           int64
+	ID                      string
+	ParentSessionID         string
+	ForkedFromSessionID     string
+	Archived                bool
+	Title                   string
+	MessageCount            int64
+	PromptTokens            int64
+	CompletionTokens        int64
+	UnseenLocalTokens       int64
+	EstimatedUsage          bool
+	SummaryMessageID        string
+	SummaryCutMessageID     string
+	PrevSummaryMessageID    string
+	PrevSummaryCutMessageID string
+	Cost                    float64
+	Todos                   []Todo
+	Mode                    Mode
+	Plan                    string
+	Goal                    Goal
+	AnalysisEffort          string
+	Model                   string
+	Provider                string
+	Models                  json.RawMessage
+	ModelRevision           int64
+	Instructions            Instructions
+	CreatedAt               int64
+	UpdatedAt               int64
 }
 
 func (s Session) ContextTokens() int64 {
@@ -345,6 +348,18 @@ func (s *service) Save(ctx context.Context, session Session) (Session, error) {
 		SummaryMessageID: sql.NullString{
 			String: session.SummaryMessageID,
 			Valid:  session.SummaryMessageID != "",
+		},
+		SummaryCutMessageID: sql.NullString{
+			String: session.SummaryCutMessageID,
+			Valid:  session.SummaryCutMessageID != "",
+		},
+		PrevSummaryMessageID: sql.NullString{
+			String: session.PrevSummaryMessageID,
+			Valid:  session.PrevSummaryMessageID != "",
+		},
+		PrevSummaryCutMessageID: sql.NullString{
+			String: session.PrevSummaryCutMessageID,
+			Valid:  session.PrevSummaryCutMessageID != "",
 		},
 		Cost: session.Cost,
 		Todos: sql.NullString{
@@ -994,27 +1009,30 @@ func (s *service) fromDBItem(item db.Session) Session {
 		slog.Error("Failed to unmarshal todos", "session_id", item.ID, "error", err)
 	}
 	return Session{
-		ID:                  item.ID,
-		ParentSessionID:     item.ParentSessionID.String,
-		ForkedFromSessionID: item.ForkedFromSessionID.String,
-		Archived:            item.Archived != 0,
-		Title:               item.Title,
-		MessageCount:        item.MessageCount,
-		PromptTokens:        item.PromptTokens,
-		CompletionTokens:    item.CompletionTokens,
-		EstimatedUsage:      item.EstimatedUsage != 0,
-		UnseenLocalTokens:   item.UnseenLocalTokens,
-		SummaryMessageID:    item.SummaryMessageID.String,
-		Cost:                item.Cost,
-		Todos:               todos,
-		Mode:                Mode(item.Mode),
-		Plan:                item.Plan,
-		AnalysisEffort:      item.AnalysisEffort,
-		Model:               item.Model,
-		Provider:            item.Provider,
-		Instructions:        Instructions{Mode: "inherit"},
-		CreatedAt:           item.CreatedAt,
-		UpdatedAt:           item.UpdatedAt,
+		ID:                      item.ID,
+		ParentSessionID:         item.ParentSessionID.String,
+		ForkedFromSessionID:     item.ForkedFromSessionID.String,
+		Archived:                item.Archived != 0,
+		Title:                   item.Title,
+		MessageCount:            item.MessageCount,
+		PromptTokens:            item.PromptTokens,
+		CompletionTokens:        item.CompletionTokens,
+		EstimatedUsage:          item.EstimatedUsage != 0,
+		UnseenLocalTokens:       item.UnseenLocalTokens,
+		SummaryMessageID:        item.SummaryMessageID.String,
+		SummaryCutMessageID:     item.SummaryCutMessageID.String,
+		PrevSummaryMessageID:    item.PrevSummaryMessageID.String,
+		PrevSummaryCutMessageID: item.PrevSummaryCutMessageID.String,
+		Cost:                    item.Cost,
+		Todos:                   todos,
+		Mode:                    Mode(item.Mode),
+		Plan:                    item.Plan,
+		AnalysisEffort:          item.AnalysisEffort,
+		Model:                   item.Model,
+		Provider:                item.Provider,
+		Instructions:            Instructions{Mode: "inherit"},
+		CreatedAt:               item.CreatedAt,
+		UpdatedAt:               item.UpdatedAt,
 	}
 }
 

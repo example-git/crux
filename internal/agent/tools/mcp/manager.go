@@ -11,6 +11,7 @@ import (
 	"github.com/example-git/crux/internal/csync"
 	mcpoauth "github.com/example-git/crux/internal/oauth/mcp"
 	"github.com/example-git/crux/internal/pubsub"
+	"golang.org/x/sync/semaphore"
 )
 
 var ErrClosed = errors.New("workspace MCP runtime is closed")
@@ -34,9 +35,10 @@ type Manager struct {
 	initDone      chan struct{}
 	initMu        sync.Mutex
 	initStarted   bool
+	initArmedAt   time.Time
 	initErr       error
-	renewMusMu    sync.Mutex
-	renewMus      map[string]*sync.Mutex
+	renewals      *csync.Map[string, *semaphore.Weighted]
+	stale         *csync.Map[staleList, func()]
 	gens          *csync.Map[string, uint64]
 	suppressMus   *csync.Map[string, *sync.Mutex]
 	newSession    func(context.Context, *config.ConfigStore, string, config.MCPConfig, config.VariableResolver, bool) (*ClientSession, error)
@@ -70,7 +72,7 @@ func newManager() *Manager {
 		ctx: ctx, cancel: cancel, closeDone: make(chan struct{}), initDone: make(chan struct{}),
 		sessions: csync.NewMap[string, *ClientSession](), states: csync.NewMap[string, ClientInfo](),
 		authURLs: csync.NewMap[string, *mcpoauth.Handler](), broker: pubsub.NewBroker[Event](),
-		renewMus: map[string]*sync.Mutex{}, gens: csync.NewMap[string, uint64](), suppressMus: csync.NewMap[string, *sync.Mutex](),
+		renewals: csync.NewMap[string, *semaphore.Weighted](), stale: csync.NewMap[staleList, func()](), gens: csync.NewMap[string, uint64](), suppressMus: csync.NewMap[string, *sync.Mutex](),
 		allTools: csync.NewMap[string, []*Tool](), allPrompts: csync.NewMap[string, []*Prompt](), allResources: csync.NewMap[string, []*Resource](),
 		lastHealthy: csync.NewMap[string, healthySession](),
 	}
@@ -102,30 +104,34 @@ func (r *Manager) admit(ctx context.Context) (context.Context, func(), error) {
 	return work, func() { stop(); cancel(); r.operations.Done() }, nil
 }
 
-// serverOperation serializes changes to one server while allowing other servers
-// and workspaces to connect independently. Waiting is canceled by shutdown.
+// serverOperation serializes changes to one server using a cancellable
+// semaphore while allowing other servers and workspaces to connect independently.
 func (r *Manager) serverOperation(ctx context.Context, name string) (context.Context, func(), error) {
 	work, done, err := r.admit(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
-	mu := r.renewLock(name)
-	for !mu.TryLock() {
-		timer := time.NewTimer(5 * time.Millisecond)
-		select {
-		case <-work.Done():
-			timer.Stop()
-			done()
-			return nil, nil, work.Err()
-		case <-timer.C:
+	sem, _ := r.renewals.Get(name)
+	if sem == nil {
+		sem = semaphore.NewWeighted(1)
+		r.lifecycle.Lock()
+		if existing, ok := r.renewals.Get(name); ok {
+			sem = existing
+		} else {
+			r.renewals.Set(name, sem)
 		}
+		r.lifecycle.Unlock()
 	}
-	if err := work.Err(); err != nil {
-		mu.Unlock()
+	if err := sem.Acquire(work, 1); err != nil {
 		done()
 		return nil, nil, err
 	}
-	return work, func() { mu.Unlock(); done() }, nil
+	if err := work.Err(); err != nil {
+		sem.Release(1)
+		done()
+		return nil, nil, err
+	}
+	return work, func() { sem.Release(1); done() }, nil
 }
 
 // Close cancels this workspace only. Cleanup continues after a caller's wait

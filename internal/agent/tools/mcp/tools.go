@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"iter"
 	"log/slog"
@@ -12,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/example-git/crux/internal/config"
+	mcpoauth "github.com/example-git/crux/internal/oauth/mcp"
 	"github.com/example-git/crux/internal/pathtranslate"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -228,8 +230,15 @@ func (runtime *Manager) RefreshTools(ctx context.Context, cfg *config.ConfigStor
 		return
 	}
 
-	tools, err := getTools(ctx, session)
+	tools, err := getTools(mcpoauth.WithoutInteractive(ctx), session)
 	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || errors.Is(err, mcpoauth.ErrInteractiveAuthRequired) {
+			if errors.Is(err, context.DeadlineExceeded) {
+				runtime.markStale(name, "tools", func() { runtime.RefreshTools(context.Background(), cfg, name) })
+			}
+			slog.Warn("Refresh tools skipped; keeping live session", "name", name, "error", err)
+			return
+		}
 		runtime.updateState(name, StateError, err, nil, Counts{})
 		return
 	}

@@ -17,6 +17,7 @@ import (
 
 	"github.com/example-git/crux/internal/lsp"
 	"github.com/example-git/crux/internal/permission"
+	"github.com/example-git/crux/internal/redact"
 )
 
 type EditParams struct {
@@ -157,6 +158,11 @@ func createNewFile(edit editContext, filePath, content string, call fantasy.Tool
 	if sessionID == "" {
 		return fantasy.ToolResponse{}, fmt.Errorf("session ID is required for creating a new file")
 	}
+	restoredContent, err := redact.Restore(edit.ctx, "", content)
+	if err != nil {
+		return fantasy.NewTextErrorResponse(err.Error()), nil
+	}
+	content = restoredContent
 
 	_, additions, removals := diff.GenerateDiff(
 		"",
@@ -372,8 +378,17 @@ func deleteContent(edit editContext, filePath, oldString string, replaceAll bool
 		return resp, nil
 	}
 
+	restore := redact.Restorer(edit.ctx, oldContent)
+	oldString, err = restore(oldString)
+	if err != nil {
+		return fantasy.NewTextErrorResponse(err.Error()), nil
+	}
+
 	newContent, whitespaceCorrected, err := findAndReplace(oldContent, oldString, "", replaceAll)
 	if err != nil {
+		return fantasy.NewTextErrorResponse(err.Error()), nil
+	}
+	if err := redact.Exposes(edit.ctx, oldContent, newContent); err != nil {
 		return fantasy.NewTextErrorResponse(err.Error()), nil
 	}
 
@@ -450,12 +465,25 @@ func replaceContent(edit editContext, filePath, oldString, newString string, rep
 		return resp, nil
 	}
 
+	restore := redact.Restorer(edit.ctx, oldContent)
+	oldString, err = restore(oldString)
+	if err != nil {
+		return fantasy.NewTextErrorResponse(err.Error()), nil
+	}
+	newString, err = restore(newString)
+	if err != nil {
+		return fantasy.NewTextErrorResponse(err.Error()), nil
+	}
+
 	result, whitespaceCorrected, err := findAndReplace(oldContent, oldString, newString, replaceAll)
 	if err != nil {
 		return fantasy.NewTextErrorResponse(err.Error()), nil
 	}
 	if result == oldContent {
 		return fantasy.NewTextErrorResponse("new content is the same as old content. No changes made."), nil
+	}
+	if err := redact.Exposes(edit.ctx, oldContent, result); err != nil {
+		return fantasy.NewTextErrorResponse(err.Error()), nil
 	}
 
 	_, additions, removals := diff.GenerateDiff(

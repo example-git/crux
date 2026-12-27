@@ -199,6 +199,10 @@ func isRetryableError(err error) bool {
 	if errors.As(err, &providerErr) {
 		return providerErr.IsRetryable()
 	}
+	var retryable RetryableError
+	if errors.As(err, &retryable) {
+		return retryable.IsRetryable()
+	}
 	if isAbortError(err) {
 		return false
 	}
