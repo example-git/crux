@@ -1,6 +1,7 @@
 package model
 
 import (
+	"hash/fnv"
 	"image"
 	"strings"
 	"time"
@@ -53,10 +54,12 @@ func scrollbarHideCmd(seq int) tea.Cmd {
 // waits before it starts warming the message cache it skipped mid-drag.
 const resizeSettleDuration = 120 * time.Millisecond
 
-// warmBatchSize is how many messages the chat renders into the width cache
-// per warming step. Kept small so no single step blocks the UI thread for
-// more than a frame or so, even on slow-to-render items.
-const warmBatchSize = 25
+// warmMaxBatchSize caps items per warming step when items are very fast, while
+// warmStepBudget bounds wall-clock work per frame so huge messages never hitch.
+const (
+	warmMaxBatchSize = 32
+	warmStepBudget   = 4 * time.Millisecond
+)
 
 // chatWarmMsg drives one incremental cache-warming step. The first one is
 // delayed until the resize settles; the rest fire immediately, one per
@@ -118,12 +121,10 @@ type Chat struct {
 	// bottom on new messages.
 	follow bool
 
-	// drawCache memoizes the decoded form of the last list.Render output so
-	// repeat frames with byte-identical content skip the per-cell ANSI
-	// reparse that uv.StyledString.Draw performs every call. See F9
-	// (docs/notes/2026-05-12-chat-rendering-perf.md §4.8). Bounded to one
-	// entry; invalidated implicitly by string inequality on the next Draw.
-	drawCache *chatDrawCache
+	// drawCaches is a bounded LRU of pre-decoded ScreenBuffers from recent
+	// list.Render outputs so repeat frames and back-and-forth scrolling skip
+	// the per-cell ANSI reparse that uv.StyledString.Draw performs.
+	drawCaches []*chatDrawCache
 
 	// Scrollbar visibility state
 	scrollbarVisible bool
@@ -170,10 +171,42 @@ const scrollbarHideDuration = 2 * time.Second
 // dimensions is the cheapest correct shape: StyledString.Draw runs once on
 // miss to populate it, and Buffer.Draw is an O(cells) cell copy with no
 // ANSI re-parse on hit.
+const maxChatDrawCacheEntries = 16
+
 type chatDrawCache struct {
+	hash     uint64
 	rendered string
 	method   ansi.Method
 	buf      uv.ScreenBuffer
+}
+
+func chatDrawHash(rendered string) uint64 {
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(rendered))
+	return h.Sum64()
+}
+
+func (m *Chat) lookupDrawCache(rendered string, method ansi.Method) *chatDrawCache {
+	h := chatDrawHash(rendered)
+	for i, entry := range m.drawCaches {
+		if entry.hash == h && entry.method == method && entry.rendered == rendered {
+			if i > 0 {
+				copy(m.drawCaches[1:i+1], m.drawCaches[:i])
+				m.drawCaches[0] = entry
+			}
+			return entry
+		}
+	}
+	entry := newChatDrawCache(rendered, method, h)
+	if len(m.drawCaches) >= maxChatDrawCacheEntries {
+		copy(m.drawCaches[1:], m.drawCaches[:maxChatDrawCacheEntries-1])
+		m.drawCaches[0] = entry
+	} else {
+		m.drawCaches = append(m.drawCaches, nil)
+		copy(m.drawCaches[1:], m.drawCaches[:len(m.drawCaches)-1])
+		m.drawCaches[0] = entry
+	}
+	return entry
 }
 
 // NewChat creates a new instance of [Chat] that handles chat interactions and
@@ -262,12 +295,8 @@ func (m *Chat) Draw(scr uv.Screen, area uv.Rectangle) {
 		// to the uncached path so behavior matches upstream exactly.
 		uv.NewStyledString(rendered).Draw(scr, listArea)
 	} else {
-		if m.drawCache == nil ||
-			m.drawCache.rendered != rendered ||
-			m.drawCache.method != method {
-			m.drawCache = newChatDrawCache(rendered, method)
-		}
-		drawCachedBuffer(scr, listArea, m.drawCache.buf)
+		entry := m.lookupDrawCache(rendered, method)
+		drawCachedBuffer(scr, listArea, entry.buf)
 	}
 
 	// Draw scrollbar if visible and needed. Only reached when not resizing
@@ -301,7 +330,7 @@ func (m *Chat) Draw(scr uv.Screen, area uv.Rectangle) {
 // with `method.StringWidth` per line matches what printString tallies
 // cell-by-cell, since both decode ANSI sequences and use the same width
 // method.
-func newChatDrawCache(rendered string, method ansi.Method) *chatDrawCache {
+func newChatDrawCache(rendered string, method ansi.Method, hash uint64) *chatDrawCache {
 	w, h := renderedBounds(rendered, method)
 	if w <= 0 {
 		w = 1
@@ -313,6 +342,7 @@ func newChatDrawCache(rendered string, method ansi.Method) *chatDrawCache {
 	buf.Method = method
 	uv.NewStyledString(rendered).Draw(buf, buf.Bounds())
 	return &chatDrawCache{
+		hash:     hash,
 		rendered: rendered,
 		method:   method,
 		buf:      buf,
@@ -370,7 +400,7 @@ func (m *Chat) WarmStep(seq int) (cmd tea.Cmd, done bool) {
 	if seq != m.resizeSettleSeq {
 		return nil, false
 	}
-	m.warmNext = m.list.Prewarm(m.warmNext, warmBatchSize)
+	m.warmNext = m.list.PrewarmBudget(m.warmNext, warmStepBudget, warmMaxBatchSize)
 	if m.warmNext >= m.list.Len() {
 		m.resizing = false
 		return nil, true
@@ -1259,7 +1289,9 @@ func (m *Chat) HasHighlight() bool {
 }
 
 // HighlightContent returns the currently highlighted content based on the mouse
-// selection. It returns an empty string if no content is highlighted.
+// selection. Items implementing [chat.CleanCopyable] return cleaned plain text
+// with markdown syntax/gutters stripped and soft-wrapped lines unwrapped.
+// It returns an empty string if no content is highlighted.
 func (m *Chat) HighlightContent() string {
 	startItemIdx, startLine, startCol, endItemIdx, endLine, endCol := m.getHighlightRange()
 	if startItemIdx < 0 || endItemIdx < 0 || startLine == endLine && startCol == endCol {
@@ -1267,30 +1299,45 @@ func (m *Chat) HighlightContent() string {
 	}
 
 	var sb strings.Builder
+	listWidth := m.list.Width()
+	wroteItem := false
 	for i := startItemIdx; i <= endItemIdx; i++ {
 		item := m.list.ItemAt(i)
-		if hi, ok := item.(list.Highlightable); ok {
-			startLine, startCol, endLine, endCol := hi.Highlight()
-			listWidth := m.list.Width()
+		hi, ok := item.(list.Highlightable)
+		if !ok {
+			continue
+		}
+		sLine, sCol, eLine, eCol := hi.Highlight()
+		var part string
+		if cc, ok := item.(chat.CleanCopyable); ok {
+			if cleaned, ok := cc.ExtractSelection(listWidth, sLine, sCol, eLine, eCol); ok {
+				part = cleaned
+			}
+		}
+		if part == "" {
 			var rendered string
 			if rr, ok := item.(list.RawRenderable); ok {
 				rendered = rr.RawRender(listWidth)
 			} else {
 				rendered = item.Render(listWidth)
 			}
-			sb.WriteString(list.HighlightContent(
+			part = list.HighlightContent(
 				rendered,
 				uv.Rect(0, 0, listWidth, lipgloss.Height(rendered)),
-				startLine,
-				startCol,
-				endLine,
-				endCol,
-			))
-			sb.WriteString(strings.Repeat("\n", m.list.GapAfter(i)))
+				sLine,
+				sCol,
+				eLine,
+				eCol,
+			)
 		}
+		if wroteItem {
+			sb.WriteString("\n\n")
+		}
+		sb.WriteString(strings.TrimRight(part, "\r\n"))
+		wroteItem = true
 	}
 
-	return strings.TrimSpace(sb.String())
+	return strings.TrimRight(sb.String(), "\r\n")
 }
 
 // ClearMouse clears the current mouse interaction state.
@@ -1420,7 +1467,7 @@ func (m *Chat) selectWord(itemIdx, x, itemY int) {
 	contentX := max(x-offset, 0)
 
 	line := ansi.Strip(lines[itemY])
-	startCol, endCol := findWordBoundaries(line, contentX)
+	startCol, endCol := chat.FindSmartWordBoundaries(line, contentX)
 	if startCol == endCol {
 		// No word found at position, fallback to single click behavior
 		m.mouseDown = true
@@ -1444,7 +1491,8 @@ func (m *Chat) selectWord(itemIdx, x, itemY int) {
 	m.mouseDragY = itemY
 }
 
-// selectLine selects the entire line at the given position within an item.
+// selectLine selects the entire logical line at the given position within an
+// item (including wrapped continuation rows when the item supports CleanCopyable).
 func (m *Chat) selectLine(itemIdx, itemY int) {
 	item := m.list.ItemAt(itemIdx)
 	if item == nil {
@@ -1452,11 +1500,12 @@ func (m *Chat) selectLine(itemIdx, itemY int) {
 	}
 
 	// Get the rendered content for this item
+	listWidth := m.list.Width()
 	var rendered string
 	if rr, ok := item.(list.RawRenderable); ok {
-		rendered = rr.RawRender(m.list.Width())
+		rendered = rr.RawRender(listWidth)
 	} else {
-		rendered = item.Render(m.list.Width())
+		rendered = item.Render(listWidth)
 	}
 
 	lines := strings.Split(rendered, "\n")
@@ -1464,20 +1513,28 @@ func (m *Chat) selectLine(itemIdx, itemY int) {
 		return
 	}
 
+	startRow, endRow := itemY, itemY
+	if cc, ok := item.(chat.CleanCopyable); ok {
+		lo, hi := cc.LogicalLineSpan(listWidth, itemY)
+		if lo >= 0 && hi >= lo && hi < len(lines) {
+			startRow, endRow = lo, hi
+		}
+	}
+
 	// Get line length (stripped of ANSI codes) and account for padding.
 	// SetHighlight will subtract the offset, so we need to add it here.
 	offset := chat.MessageLeftPaddingTotal
-	lineLen := ansi.StringWidth(lines[itemY])
+	lineLen := ansi.StringWidth(lines[endRow])
 
-	// Set selection to the entire line.
+	// Set selection to the entire logical line.
 	// Keep mouseDown true so HandleMouseUp triggers the copy.
 	m.mouseDown = true
 	m.mouseDownItem = itemIdx
 	m.mouseDownX = 0
-	m.mouseDownY = itemY
+	m.mouseDownY = startRow
 	m.mouseDragItem = itemIdx
 	m.mouseDragX = lineLen + offset
-	m.mouseDragY = itemY
+	m.mouseDragY = endRow
 }
 
 // findWordBoundaries finds the start and end column of the word at the given column.

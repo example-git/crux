@@ -65,3 +65,25 @@ func TestSupportsKittyUnicodePlaceholders(t *testing.T) {
 		require.False(t, caps.SupportsKittyUnicodePlaceholders())
 	})
 }
+
+func TestSupportsProgressBarAndPointerShapes(t *testing.T) {
+	t.Parallel()
+	require.True(t, SupportsProgressBar(uv.Environ{"TERM_PROGRAM=WezTerm"}, ""))
+	require.True(t, SupportsProgressBar(uv.Environ{"TERM=xterm-kitty"}, ""))
+	require.True(t, SupportsProgressBar(uv.Environ{"TERM=foot"}, ""))
+	require.True(t, SupportsProgressBar(uv.Environ{"VTE_VERSION=7600"}, ""))
+	require.True(t, SupportsProgressBar(uv.Environ{"WT_SESSION=abc"}, ""))
+	require.False(t, SupportsProgressBar(uv.Environ{"TERM=xterm-256color"}, ""))
+	require.False(t, SupportsProgressBar(uv.Environ{"VTE_VERSION=7400"}, ""))
+
+	var emptyCaps Capabilities
+	require.False(t, emptyCaps.SupportsPointerShapes())
+
+	var ghosttyCaps Capabilities
+	ghosttyCaps.Update(tea.EnvMsg{"TERM=xterm-ghostty"})
+	require.True(t, ghosttyCaps.SupportsPointerShapes())
+
+	var dumbCaps Capabilities
+	dumbCaps.Update(tea.EnvMsg{"TERM=dumb"})
+	require.False(t, dumbCaps.SupportsPointerShapes())
+}

@@ -1144,6 +1144,11 @@
     "TUIOptions": {
       "additionalProperties": false,
       "properties": {
+        "adaptive_theme": {
+          "default": false,
+          "description": "Automatically switch between dark and light TUI themes when the terminal reports OS color-scheme changes (DEC mode 2031)",
+          "type": "boolean"
+        },
         "compact_mode": {
           "default": false,
           "description": "Enable compact mode for the TUI interface",

@@ -2,6 +2,7 @@ package list
 
 import (
 	"strings"
+	"time"
 )
 
 // List represents a list of items that can be lazily rendered. A list is
@@ -210,6 +211,30 @@ func (l *List) Prewarm(from, batch int) int {
 		l.renderItemEntry(idx)
 	}
 	return end
+}
+
+// PrewarmBudget renders items starting at from until either budget elapses or
+// maxBatch items have been rendered (always warming at least one item when
+// from < len(items)). This prevents large messages from spiking a single frame
+// during post-resize cache warming.
+func (l *List) PrewarmBudget(from int, budget time.Duration, maxBatch int) int {
+	if from < 0 {
+		from = 0
+	}
+	if maxBatch <= 0 {
+		maxBatch = 1
+	}
+	end := min(from+maxBatch, len(l.items))
+	start := time.Now()
+	idx := from
+	for idx < end {
+		l.renderItemEntry(idx)
+		idx++
+		if budget > 0 && time.Since(start) >= budget {
+			break
+		}
+	}
+	return idx
 }
 
 // Overflows reports whether the items' total height exceeds the given

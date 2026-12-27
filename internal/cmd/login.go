@@ -4,6 +4,8 @@ import (
 	"os"
 	"os/signal"
 
+	"github.com/charmbracelet/x/ansi"
+	"github.com/charmbracelet/x/term"
 	"github.com/example-git/crux/internal/clipboard"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/providerregistry"
@@ -38,7 +40,16 @@ crux login --force copilot
 		force, _ := cmd.Flags().GetBool("force")
 		ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt)
 		defer stop()
-		return runWorkspaceLogin(ctx, ws, args, force, cmd.InOrStdin(), cmd.OutOrStdout(), browser.OpenURL, func(code string) { clipboard.WriteText(code) })
+		return runWorkspaceLogin(ctx, ws, args, force, cmd.InOrStdin(), cmd.OutOrStdout(), browser.OpenURL, func(code string) {
+			clipboard.WriteText(code)
+			if term.IsTerminal(os.Stderr.Fd()) {
+				seq := ansi.SetSystemClipboard(code)
+				if os.Getenv("TMUX") != "" && len(seq) <= 65536 {
+					seq += ansi.TmuxPassthrough(seq)
+				}
+				_, _ = os.Stderr.WriteString(seq)
+			}
+		})
 	},
 }
 

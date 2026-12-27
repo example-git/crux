@@ -188,6 +188,14 @@ type View struct {
 	// [MouseModeNone], [MouseModeCellMotion], or [MouseModeAllMotion].
 	MouseMode MouseMode
 
+	// MouseCursor sets the OS mouse pointer shape using OSC 22 when supported.
+	// Empty string leaves the pointer at the terminal default.
+	MouseCursor MouseCursorShape
+
+	// ReportColorScheme enables DEC mode 2031 live dark/light color-scheme
+	// reporting (emits DarkColorSchemeMsg / LightColorSchemeMsg).
+	ReportColorScheme bool
+
 	// KeyboardEnhancements describes what keyboard enhancement features Bubble
 	// Tea should request from the terminal.
 	//
@@ -316,6 +324,28 @@ const (
 	// supported by the terminal it will fall back to normal mode (X10).
 	MouseModeAllMotion
 )
+
+// MouseCursorShape represents a CSS/OSC 22 mouse pointer shape name.
+type MouseCursorShape string
+
+const (
+	// MouseCursorDefault leaves the terminal pointer shape at its default.
+	MouseCursorDefault MouseCursorShape = ""
+	// MouseCursorArrow explicitly resets the pointer shape to "default".
+	MouseCursorArrow MouseCursorShape = "default"
+	// MouseCursorPointer indicates an interactive/clickable target.
+	MouseCursorPointer MouseCursorShape = "pointer"
+	// MouseCursorText indicates an editable text input region.
+	MouseCursorText MouseCursorShape = "text"
+)
+
+// DarkColorSchemeMsg is emitted when the terminal reports a dark color scheme
+// via DEC mode 2031 (CSI ? 997 ; 1 n).
+type DarkColorSchemeMsg uv.DarkColorSchemeEvent
+
+// LightColorSchemeMsg is emitted when the terminal reports a light color scheme
+// via DEC mode 2031 (CSI ? 997 ; 2 n).
+type LightColorSchemeMsg uv.LightColorSchemeEvent
 
 // ProgressBarState represents the state of the progress bar.
 type ProgressBarState int
@@ -860,13 +890,13 @@ func (p *Program) eventLoop(model Model, cmds chan Cmd) (Model, error) {
 				p.execute(ansi.RequestSystemClipboard)
 
 			case setClipboardMsg:
-				p.execute(ansi.SetSystemClipboard(string(msg)))
+				p.execute(formatClipboardSequence(p.environ, ansi.SystemClipboard, string(msg)))
 
 			case readPrimaryClipboardMsg:
 				p.execute(ansi.RequestPrimaryClipboard)
 
 			case setPrimaryClipboardMsg:
-				p.execute(ansi.SetPrimaryClipboard(string(msg)))
+				p.execute(formatClipboardSequence(p.environ, ansi.PrimaryClipboard, string(msg)))
 
 			case backgroundColorMsg:
 				p.execute(ansi.RequestBackgroundColor)
@@ -1028,31 +1058,24 @@ func (p *Program) execBatchMsg(msg BatchMsg) {
 }
 
 // shouldQuerySynchronizedOutput determines whether the terminal should be
-// queried for various capabilities.
+// queried for DEC mode 2026 (synchronized output) and mode 2027 (Unicode core)
+// via non-blocking DECRQM requests.
 //
-// This function checks for terminals that are known to support mode 2026,
-// while excluding SSH sessions which may be unreliable, unless it's a
-// known-good terminal like Windows Terminal.
-//
-// The function returns true for:
-//   - Terminals without TERM_PROGRAM set and not in SSH sessions
-//   - Windows Terminal (WT_SESSION is set)
-//   - Terminals with TERM_PROGRAM set (except Apple Terminal) and not in SSH sessions
-//   - Specific terminal types: ghostty, wezterm, alacritty, kitty, rio
+// SSH sessions and multiplexers such as tmux are intentionally allowed so that
+// modern outer terminals and tmux 3.2+ negotiate synchronized frames and
+// grapheme widths instead of falling back unnecessarily. Only empty/dumb TERM
+// values and Apple Terminal are excluded.
 func shouldQuerySynchronizedOutput(environ uv.Environ) bool {
 	termType := environ.Getenv("TERM")
-	termProg, okTermProg := environ.LookupEnv("TERM_PROGRAM")
-	_, okSSHTTY := environ.LookupEnv("SSH_TTY")
-	_, okWTSession := environ.LookupEnv("WT_SESSION")
+	termProg := environ.Getenv("TERM_PROGRAM")
 
-	return (!okTermProg && !okSSHTTY) ||
-		okWTSession ||
-		(okTermProg && !strings.Contains(termProg, "Apple") && !okSSHTTY) ||
-		strings.Contains(termType, "ghostty") ||
-		strings.Contains(termType, "wezterm") ||
-		strings.Contains(termType, "alacritty") ||
-		strings.Contains(termType, "kitty") ||
-		strings.Contains(termType, "rio")
+	if termType == "" || strings.EqualFold(termType, "dumb") {
+		return false
+	}
+	if strings.Contains(termProg, "Apple") {
+		return false
+	}
+	return true
 }
 
 // Run initializes the program and runs its event loops, blocking until it gets

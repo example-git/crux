@@ -55,7 +55,7 @@ func (f *FetchToolRenderContext) RenderTool(sty *styles.Styles, width int, opts 
 		toolParams = append(toolParams, "timeout", formatTimeout(params.Timeout))
 	}
 
-	header := toolHeader(sty, opts.Status, "Fetch", cappedWidth, opts, toolParams...)
+	header := WrapOSC8URLs(toolHeader(sty, opts.Status, "Fetch", cappedWidth, opts, toolParams...))
 	if opts.Compact {
 		return header
 	}
@@ -126,7 +126,7 @@ func (w *WebFetchToolRenderContext) RenderTool(sty *styles.Styles, width int, op
 	}
 
 	toolParams := []string{params.URL}
-	header := toolHeader(sty, opts.Status, "Fetch", cappedWidth, opts, toolParams...)
+	header := WrapOSC8URLs(toolHeader(sty, opts.Status, "Fetch", cappedWidth, opts, toolParams...))
 	if opts.Compact {
 		return header
 	}

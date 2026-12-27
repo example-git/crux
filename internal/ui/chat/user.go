@@ -81,9 +81,9 @@ func (m *UserMessageItem) RawRender(width int) string {
 	mu.Unlock()
 
 	if err != nil {
-		content = msgContent
+		content = WrapOSC8URLs(msgContent)
 	} else {
-		content = strings.TrimSuffix(result, "\n")
+		content = WrapOSC8URLs(strings.TrimSuffix(result, "\n"))
 	}
 
 	if len(m.message.BinaryContent()) > 0 {
@@ -175,9 +175,31 @@ func (m *UserMessageItem) renderAttachments(width int) string {
 
 // HandleKeyEvent implements KeyEventHandler.
 func (m *UserMessageItem) HandleKeyEvent(key tea.KeyMsg) (bool, tea.Cmd) {
-	if k := key.String(); k == "c" || k == "y" {
-		text := m.message.Content().Text
-		return true, common.CopyToClipboard(text, "Message copied to clipboard")
+	switch key.String() {
+	case "c", "y":
+		return true, common.CopyToClipboard(MarkdownToPlainText(m.message.Content().Text), "Message copied to clipboard")
+	case "C", "Y":
+		return true, common.CopyToClipboard(m.message.Content().Text, "Raw markdown copied to clipboard")
 	}
 	return false, nil
+}
+
+// ExtractSelection implements [CleanCopyable].
+func (m *UserMessageItem) ExtractSelection(width, startLine, startCol, endLine, endCol int) (string, bool) {
+	cappedWidth := cappedMessageWidth(width)
+	content, _, ok := m.getCachedRender(cappedWidth)
+	if !ok {
+		content = m.RawRender(width)
+	}
+	return extractMarkdownSelection(content, strings.TrimSpace(m.message.Content().Text), m.sty.PanelBackground, cappedWidth, startLine, startCol, endLine, endCol)
+}
+
+// LogicalLineSpan implements [CleanCopyable].
+func (m *UserMessageItem) LogicalLineSpan(width, visualLine int) (int, int) {
+	cappedWidth := cappedMessageWidth(width)
+	content, _, ok := m.getCachedRender(cappedWidth)
+	if !ok {
+		content = m.RawRender(width)
+	}
+	return markdownLogicalLineSpan(content, strings.TrimSpace(m.message.Content().Text), m.sty.PanelBackground, cappedWidth, visualLine)
 }

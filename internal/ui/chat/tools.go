@@ -589,11 +589,143 @@ func (t *baseToolMessageItem) HandleMouseClick(btn ansi.MouseButton, x, y int) b
 
 // HandleKeyEvent implements KeyEventHandler.
 func (t *baseToolMessageItem) HandleKeyEvent(key tea.KeyMsg) (bool, tea.Cmd) {
-	if k := key.String(); k == "c" || k == "y" {
+	switch key.String() {
+	case "c", "y":
+		text := t.formatCleanToolForCopy()
+		return true, common.CopyToClipboard(text, "Tool content copied to clipboard")
+	case "C", "Y":
 		text := t.formatToolForCopy()
 		return true, common.CopyToClipboard(text, "Tool content copied to clipboard")
 	}
 	return false, nil
+}
+
+// formatCleanToolForCopy returns raw tool output/code/command without markdown
+// wrapper headings or bold labels for quick interactive copy.
+func (t *baseToolMessageItem) formatCleanToolForCopy() string {
+	switch t.toolCall.Name {
+	case tools.BashToolName:
+		var params tools.BashParams
+		_ = json.Unmarshal([]byte(t.toolCall.Input), &params)
+		var meta tools.BashResponseMetadata
+		if t.result != nil {
+			_ = json.Unmarshal([]byte(t.result.Metadata), &meta)
+		}
+		output := meta.Output
+		if output == "" && t.result != nil && t.result.Content != tools.BashNoOutput {
+			output = t.result.Content
+		}
+		output = ansi.Strip(strings.TrimRight(output, "\n"))
+		if output != "" {
+			return output
+		}
+		return params.Command
+	case tools.ViewToolName:
+		if t.result != nil {
+			var meta tools.ViewResponseMetadata
+			if json.Unmarshal([]byte(t.result.Metadata), &meta) == nil && meta.Content != "" {
+				return meta.Content
+			}
+			return t.result.Content
+		}
+	case tools.WriteToolName:
+		var params tools.WriteParams
+		if json.Unmarshal([]byte(t.toolCall.Input), &params) == nil && params.Content != "" {
+			return params.Content
+		}
+	}
+	if t.result != nil && t.result.Content != "" {
+		return ansi.Strip(t.result.Content)
+	}
+	return t.formatToolForCopy()
+}
+
+// ExtractSelection implements [CleanCopyable].
+func (t *baseToolMessageItem) ExtractSelection(width, startLine, startCol, endLine, endCol int) (string, bool) {
+	toolItemWidth := cappedMessageWidth(width)
+	content, _, ok := t.getCachedRender(toolItemWidth)
+	if !ok {
+		content = t.RawRender(width)
+	}
+	return extractToolOrShellSelection(content, t.cleanSelectionSource(), toolItemWidth, startLine, startCol, endLine, endCol)
+}
+
+// LogicalLineSpan implements [CleanCopyable].
+func (t *baseToolMessageItem) LogicalLineSpan(width, visualLine int) (int, int) {
+	toolItemWidth := cappedMessageWidth(width)
+	content, _, ok := t.getCachedRender(toolItemWidth)
+	if !ok {
+		content = t.RawRender(width)
+	}
+	raw := t.cleanSelectionSource()
+	if raw == "" {
+		return visualLine, visualLine
+	}
+	buf, lineCount := renderToScreenBuffer(content, toolItemWidth)
+	if visualLine < 0 || visualLine >= lineCount {
+		return visualLine, visualLine
+	}
+	rawLines := make([]string, lineCount)
+	for y := range lineCount {
+		rawLines[y] = rowSliceText(buf.Line(y), 0, buf.Width(), nil, false, true)
+	}
+	if gutterW := detectLineNumberGutter(rawLines, 0, lineCount-1); gutterW > 0 {
+		lo, hi := visualLine, visualLine
+		for lo > 0 && strings.TrimSpace(rowSliceText(buf.Line(lo), 0, gutterW, nil, false, true)) == "" {
+			lo--
+		}
+		for hi+1 < lineCount && strings.TrimSpace(rowSliceText(buf.Line(hi+1), 0, gutterW, nil, false, true)) == "" &&
+			!disclosureFooterRE.MatchString(strings.TrimSpace(rawLines[hi+1])) {
+			hi++
+		}
+		return lo, hi
+	}
+	vrows := make([]bufRow, lineCount)
+	for y := range lineCount {
+		vrows[y] = bufRow{text: rawLines[y], isBlank: strings.TrimSpace(rawLines[y]) == ""}
+	}
+	rowToLogical, _ := buildLogicalRowMap(vrows, strings.Split(strings.ReplaceAll(raw, "\r\n", "\n"), "\n"))
+	target := rowToLogical[visualLine]
+	if target < 0 {
+		return visualLine, visualLine
+	}
+	lo, hi := visualLine, visualLine
+	for lo > 0 && rowToLogical[lo-1] == target {
+		lo--
+	}
+	for hi+1 < lineCount && rowToLogical[hi+1] == target {
+		hi++
+	}
+	return lo, hi
+}
+
+func (t *baseToolMessageItem) cleanSelectionSource() string {
+	switch t.toolCall.Name {
+	case tools.BashToolName:
+		var meta tools.BashResponseMetadata
+		if t.result != nil {
+			_ = json.Unmarshal([]byte(t.result.Metadata), &meta)
+		}
+		if meta.Output != "" {
+			return ansi.Strip(meta.Output)
+		}
+		if t.result != nil {
+			return ansi.Strip(t.result.Content)
+		}
+	case tools.ViewToolName:
+		if t.result != nil {
+			var meta tools.ViewResponseMetadata
+			if json.Unmarshal([]byte(t.result.Metadata), &meta) == nil && meta.Content != "" {
+				return meta.Content
+			}
+			return t.result.Content
+		}
+	default:
+		if t.result != nil {
+			return ansi.Strip(t.result.Content)
+		}
+	}
+	return ""
 }
 
 // pendingTool renders a tool that is still in progress with an animation.

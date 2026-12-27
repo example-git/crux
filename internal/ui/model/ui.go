@@ -24,7 +24,6 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/editor"
-	xstrings "github.com/charmbracelet/x/exp/strings"
 	"github.com/example-git/crux/foundation/bubbles/help"
 	"github.com/example-git/crux/foundation/bubbles/key"
 	"github.com/example-git/crux/foundation/bubbles/spinner"
@@ -73,6 +72,7 @@ import (
 	"github.com/example-git/crux/internal/version"
 	"github.com/example-git/crux/internal/workspace"
 	"github.com/google/uuid"
+	"github.com/pkg/browser"
 )
 
 // Compact mode breakpoints.
@@ -280,7 +280,15 @@ type UI struct {
 	// themeKey identifies the currently applied theme so applyTheme can
 	// skip the expensive style rebuild when switching to a provider that
 	// resolves to the same theme.
-	themeKey string
+	themeKey          string
+	terminalLightMode bool
+
+	// Reusable full-screen canvas and scroll-only frame cache to avoid
+	// allocating Width*Height cells per frame.
+	canvas           uv.ScreenBuffer
+	scrollFrameCache frameCache
+	mutationGen      uint64
+	inScrollBurst    bool
 
 	focus uiFocusState
 	state uiState
@@ -329,6 +337,7 @@ type UI struct {
 	// terminal.
 	sendProgressBar    bool
 	progressBarEnabled bool
+	unfocusedError     bool
 
 	// caps hold different terminal capabilities that we query for.
 	caps common.Capabilities
@@ -506,9 +515,11 @@ type UI struct {
 	todoIsSpinning bool
 
 	// mouse highlighting related state
-	lastClickTime time.Time
-	hoverX        int
-	hoverY        int
+	lastClickTime    time.Time
+	hoverX           int
+	hoverY           int
+	lastScreenClickX int
+	lastScreenClickY int
 
 	// providerUsage is the latest quota usage snapshot for the current
 	// provider (Claude, Codex, or Gemini/Antigravity OAuth). It is nil
@@ -909,6 +920,12 @@ func (m *UI) Update(msg tea.Msg) (updatedModel tea.Model, updateCommand tea.Cmd)
 	m.pruneAPIKeySessions()
 	// Update terminal capabilities
 	m.caps.Update(msg)
+	if m.isPureScrollMsg(msg) {
+		m.inScrollBurst = true
+	} else {
+		m.inScrollBurst = false
+		m.mutationGen++
+	}
 	m.trackSidebarDirectoryHover(msg)
 	// A sidebar selection owns its drag and release even outside the sidebar.
 	if handled, cmd := m.routeSidebarSessionInput(msg); handled {
@@ -1015,22 +1032,33 @@ func (m *UI) Update(msg tea.Msg) (updatedModel tea.Model, updateCommand tea.Cmd)
 			cmds = append(cmds, cmd)
 		}
 	case tea.EnvMsg:
-		// Is this Windows Terminal?
 		if !m.sendProgressBar {
-			m.sendProgressBar = slices.Contains(msg, "WT_SESSION")
+			m.sendProgressBar = common.SupportsProgressBar(uv.Environ(msg), m.caps.TerminalVersion)
 		}
 		cmds = append(cmds, common.QueryCmd(uv.Environ(msg)))
 	case tea.ModeReportMsg:
 		m.updateNotificationBackend()
 	case uv.UnknownOscEvent:
 		m.updateNotificationBackend()
+	case tea.DarkColorSchemeMsg:
+		m.terminalLightMode = false
+		if m.adaptiveThemeEnabled() {
+			m.applyThemeForProvider(m.currentLargeProviderID())
+		}
+	case tea.LightColorSchemeMsg:
+		m.terminalLightMode = true
+		if m.adaptiveThemeEnabled() {
+			m.applyThemeForProvider(m.currentLargeProviderID())
+		}
 	case tea.FocusMsg:
 		m.notifyWindowFocused = true
 		m.terminalBlurred = false
+		m.unfocusedError = false
 		cmds = append(cmds, m.staleWorkspaceRefreshCmds()...)
 	case tea.BlurMsg:
 		m.notifyWindowFocused = false
 		m.terminalBlurred = true
+		m.hoverX, m.hoverY = -1, -1
 	case pubsub.Event[notify.Notification]:
 		if msg.Payload.SessionID != "" && (m.session == nil || msg.Payload.SessionID != m.session.ID) {
 			break
@@ -1175,6 +1203,7 @@ func (m *UI) Update(msg tea.Msg) (updatedModel tea.Model, updateCommand tea.Cmd)
 		// session instead of a stale one.
 		m.invalidateBusyCaches()
 		m.invalidatePromptQueue()
+		m.unfocusedError = false
 		m.promptQueue = 0
 		m.promptQueueItems = nil
 		m.promptQueueDrafts = nil
@@ -1518,10 +1547,8 @@ func (m *UI) Update(msg tea.Msg) (updatedModel tea.Model, updateCommand tea.Cmd)
 			m.promptSuggestion = msg.text
 		}
 	case tea.TerminalVersionMsg:
-		termVersion := strings.ToLower(msg.Name)
-		// Only enable progress bar for the following terminals.
 		if !m.sendProgressBar {
-			m.sendProgressBar = xstrings.ContainsAnyOf(termVersion, "ghostty", "iterm2", "rio")
+			m.sendProgressBar = common.SupportsProgressBar(m.caps.Env, msg.Name)
 		}
 		return m, nil
 	case tea.WindowSizeMsg:
@@ -1562,9 +1589,18 @@ func (m *UI) Update(msg tea.Msg) (updatedModel tea.Model, updateCommand tea.Cmd)
 	case chatHighlightCopiedMsg:
 		m.chat.ClearMouse()
 	case DelayedClickMsg:
-		// Handle delayed single-click action (e.g., expansion).
-		m.chat.HandleDelayedClick(msg)
+		// Handle delayed single-click action (e.g., expansion), falling back to
+		// clicking an OSC 8 http(s) hyperlink cell under the click coordinate.
+		if !m.chat.HandleDelayedClick(msg) && !m.chat.HasHighlight() {
+			if urlStr := m.hyperlinkAt(m.lastScreenClickX, m.lastScreenClickY); urlStr != "" {
+				if cmd := m.openLinkURL(urlStr); cmd != nil {
+					cmds = append(cmds, cmd)
+				}
+			}
+		}
 	case tea.MouseClickMsg:
+		m.lastScreenClickX = msg.X
+		m.lastScreenClickY = msg.Y
 		// Pass mouse events to dialogs first if any are open.
 		if m.dialog.HasDialogs() {
 			if cmd := m.handleDialogMsg(msg); cmd != nil {
@@ -1640,18 +1676,20 @@ func (m *UI) Update(msg tea.Msg) (updatedModel tea.Model, updateCommand tea.Cmd)
 	case tea.MouseMotionMsg:
 		// Pass mouse events to dialogs first if any are open.
 		if m.dialog.HasDialogs() {
+			m.hoverX, m.hoverY = msg.X, msg.Y
 			m.dialog.Update(msg)
 			return m, tea.Batch(cmds...)
 		}
 		if m.handleInitializeHover(msg) {
+			m.hoverX, m.hoverY = msg.X, msg.Y
 			return m, tea.Batch(cmds...)
 		}
 
-		// Track hover position for inline editors.
-		if m.activeInline != nil {
-			if m.hoverX != msg.X || m.hoverY != msg.Y {
-				m.hoverX = msg.X
-				m.hoverY = msg.Y
+		// Track hover position for inline editors and OSC 22 pointer shapes.
+		if m.hoverX != msg.X || m.hoverY != msg.Y {
+			m.hoverX = msg.X
+			m.hoverY = msg.Y
+			if m.activeInline != nil {
 				if clickable, ok := m.activeInline.(dialog.MouseClickableEditor); ok {
 					clickable.SetHover(msg.X, msg.Y)
 				}
@@ -2728,6 +2766,9 @@ func (m *UI) handleDialogAction(action dialog.Action) tea.Cmd {
 			m.forceCompactMode = *msg.CompactMode
 			m.forceSidebar = !m.forceCompactMode
 			m.updateLayoutAndSize()
+		}
+		if msg.AdaptiveTheme != nil {
+			m.applyThemeForProvider(m.currentLargeProviderID())
 		}
 		if msg.DeliveryMode != "" {
 			if msg.DeliveryMode == string(agent.DeliverySteer) {
@@ -3877,6 +3918,10 @@ func (m *UI) handleKeyPressMsg(msg tea.KeyPressMsg) tea.Cmd {
 				}
 			case msg.String() == "esc" && m.chatSearchQuery != "":
 				m.clearChatSearch()
+			case key.Matches(msg, m.keyMap.Chat.Copy) && m.chat.HasHighlight():
+				cmds = append(cmds, m.copyChatHighlight())
+			case key.Matches(msg, m.keyMap.Chat.ClearHighlight) && m.chat.HasHighlight():
+				m.chat.ClearMouse()
 			case (msg.String() == "esc" || msg.String() == "backspace") && len(m.parentSessionStack) > 0 && !m.chat.HasHighlight():
 				if cmd := m.popSubagentDrillIn(); cmd != nil {
 					cmds = append(cmds, cmd)
@@ -4274,9 +4319,9 @@ func (m *UI) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 	return nil
 }
 
-// ViewBuffer renders the UI model directly into an Ultraviolet ScreenBuffer so
-// Bubble Tea's cursed renderer can consume cells without string flattening and
-// re-parsing.
+// ViewBuffer renders the UI model directly into a reusable Ultraviolet
+// ScreenBuffer so Bubble Tea's cursed renderer can consume cells without string
+// flattening, re-parsing, or per-frame heap allocation.
 func (m *UI) ViewBuffer() tea.View {
 	var v tea.View
 	v.AltScreen = true
@@ -4284,27 +4329,221 @@ func (m *UI) ViewBuffer() tea.View {
 		v.BackgroundColor = m.com.Styles.Background
 	}
 	v.ReportFocus = m.caps.ReportFocusEvents
+	v.ReportColorScheme = m.adaptiveThemeEnabled()
 	v.KeyboardEnhancements.ReportAlternateKeys = true
 	v.WindowTitle = "crux " + home.Short(m.com.Workspace.WorkingDir())
 
-	canvas := uv.NewScreenBuffer(m.width, m.height)
-	v.Cursor = m.Draw(canvas, canvas.Bounds())
+	if m.canvas.RenderBuffer == nil || m.canvas.Width() != m.width || m.canvas.Height() != m.height {
+		m.canvas = uv.NewScreenBuffer(m.width, m.height)
+	}
+
+	canUseCache := m.state == uiChat &&
+		!m.isAgentBusy() &&
+		!m.dialog.HasDialogs() &&
+		m.activeInline == nil &&
+		!m.taskPanelVisible() &&
+		os.Getenv("CRUX_UI_DEBUG") != "true" &&
+		m.width > 0 && m.height > 0
+
+	var cacheKey frameCacheKey
+	if canUseCache {
+		cacheKey = m.currentFrameCacheKey()
+		if m.inScrollBurst {
+			if cur, hit := m.scrollFrameCache.get(cacheKey, &m.canvas); hit {
+				v.Cursor = cur
+				goto frameReady
+			}
+		}
+		m.canvas.Clear()
+		v.Cursor = m.Draw(&m.canvas, m.canvas.Bounds())
+		m.scrollFrameCache.put(cacheKey, &m.canvas, v.Cursor)
+	} else {
+		m.canvas.Clear()
+		v.Cursor = m.Draw(&m.canvas, m.canvas.Bounds())
+	}
+frameReady:
+
 	// Draw establishes directory bounds on the very first frame. Hover needs
-	// unpressed motion; short paths retain the normal drag-only mouse mode.
+	// unpressed motion; short paths retain drag-only mode unless the terminal
+	// supports OSC 22 pointer shape changes.
 	v.MouseMode = tea.MouseModeCellMotion
-	if m.activeInline != nil || m.sidebarDirectoryCanHover() && m.sidebarSession.directoryOverflow {
+	if m.activeInline != nil || m.caps.SupportsPointerShapes() || m.sidebarDirectoryCanHover() && m.sidebarSession.directoryOverflow {
 		v.MouseMode = tea.MouseModeAllMotion
 	}
-
-	v.Screen = &canvas
-	if m.progressBarEnabled && m.sendProgressBar && m.isAgentBusy() {
-		// Step the keepalive value once every 2 seconds instead of every frame
-		// so Ghostty keeps the indeterminate progress bar alive while allowing
-		// viewEquals to skip unchanged intermediate frames.
-		v.ProgressBar = tea.NewProgressBar(tea.ProgressBarIndeterminate, int((time.Now().UnixNano()/int64(2*time.Second))%100))
+	if m.caps.SupportsPointerShapes() && !m.terminalBlurred {
+		v.MouseCursor = m.mouseCursorAt(m.hoverX, m.hoverY)
 	}
 
+	v.Screen = &m.canvas
+	v.ProgressBar = m.activeProgressBar()
+
 	return v
+}
+
+func (m *UI) isPureScrollMsg(msg tea.Msg) bool {
+	if m.dialog != nil && m.dialog.HasDialogs() || m.activeInline != nil || m.taskPanelVisible() {
+		return false
+	}
+	switch msg.(type) {
+	case common.CoalescedWheelMsg, tea.MouseWheelMsg:
+		return true
+	}
+	return false
+}
+
+func (m *UI) currentFrameCacheKey() frameCacheKey {
+	anchorIdx, anchorLine := m.chat.ViewportBottomAnchor()
+	return frameCacheKey{
+		mutationGen:         m.mutationGen,
+		width:               m.width,
+		height:              m.height,
+		chatAnchorIdx:       anchorIdx,
+		chatAnchorLine:      anchorLine,
+		chatSelected:        m.chat.list.Selected(),
+		chatScrollbarVis:    m.chat.scrollbarVisible,
+		sidebarOffset:       m.sidebarOffset,
+		sidebarScrollbarVis: m.sidebarScrollbarVisible,
+	}
+}
+
+func (m *UI) activeProgressBar() *tea.ProgressBar {
+	if !m.progressBarEnabled || !m.sendProgressBar {
+		return nil
+	}
+	if m.dialog != nil && m.dialog.ContainsDialog(dialog.PermissionsID) {
+		return tea.NewProgressBar(tea.ProgressBarWarning, 100)
+	}
+	if _, ok := m.activeInline.(*dialog.QuestionForm); ok {
+		return tea.NewProgressBar(tea.ProgressBarWarning, 100)
+	}
+	if m.unfocusedError && !m.isAgentBusy() {
+		return tea.NewProgressBar(tea.ProgressBarError, 100)
+	}
+	if !m.isAgentBusy() {
+		return nil
+	}
+	if m.session != nil && len(m.session.Todos) > 0 {
+		total := len(m.session.Todos)
+		completed := 0
+		inProgress := 0
+		for _, todo := range m.session.Todos {
+			switch todo.Status {
+			case session.TodoStatusCompleted:
+				completed++
+			case session.TodoStatusInProgress:
+				inProgress++
+			}
+		}
+		pct := (completed*100 + inProgress*50) / total
+		pct = max(5, min(99, pct))
+		return tea.NewProgressBar(tea.ProgressBarDefault, pct)
+	}
+	// Step the keepalive value once every 2 seconds instead of every frame
+	// so terminals keep the indeterminate progress bar alive while allowing
+	// viewEquals to skip unchanged intermediate frames.
+	return tea.NewProgressBar(tea.ProgressBarIndeterminate, int((time.Now().UnixNano()/int64(2*time.Second))%100))
+}
+
+func (m *UI) hyperlinkAt(x, y int) string {
+	if m.canvas.RenderBuffer == nil || x < 0 || y < 0 || x >= m.canvas.Width() || y >= m.canvas.Height() {
+		return ""
+	}
+	cell := m.canvas.CellAt(x, y)
+	if cell == nil || cell.Link.URL == "" {
+		return ""
+	}
+	if strings.HasPrefix(cell.Link.URL, "https://") || strings.HasPrefix(cell.Link.URL, "http://") {
+		return cell.Link.URL
+	}
+	return ""
+}
+
+func (m *UI) openLinkURL(rawURL string) tea.Cmd {
+	opener := browser.OpenURL
+	if m.oauthOpenURL != nil {
+		opener = m.oauthOpenURL
+	}
+	return func() tea.Msg {
+		if err := opener(rawURL); err != nil {
+			return util.NewErrorMsg(err)
+		}
+		return nil
+	}
+}
+
+func (m *UI) mouseCursorAt(x, y int) tea.MouseCursorShape {
+	if x < 0 || y < 0 || m.terminalBlurred {
+		return tea.MouseCursorDefault
+	}
+	if m.canvas.RenderBuffer != nil && m.canvas.Width() > 0 && m.canvas.Height() > 0 && x < m.canvas.Width() && y < m.canvas.Height() {
+		if cell := m.canvas.CellAt(x, y); cell != nil && cell.Link.URL != "" {
+			return tea.MouseCursorPointer
+		}
+	}
+	hasDialogs := m.dialog != nil && m.dialog.HasDialogs()
+	pt := image.Pt(x, y)
+	if m.state == uiChat && !m.isCompact && !hasDialogs {
+		if pt.In(m.sidebarSession.idRect) && m.sidebarSession.id != "" {
+			return tea.MouseCursorPointer
+		}
+		if pt.In(m.layout.sidebar.Inset(1)) {
+			if m.brand != nil && m.sidebarBrandLogoHeight > 0 && y < m.layout.sidebar.Min.Y+1+m.sidebarBrandLogoHeight {
+				return tea.MouseCursorPointer
+			}
+			logoHeight := 0
+			if m.sidebarDrawLogo != "" {
+				logoHeight = lipgloss.Height(m.sidebarDrawLogo)
+			}
+			contentLine := y - (m.layout.sidebar.Min.Y + 1 + logoHeight) + m.sidebarOffset
+			if contentLine == m.sidebarFilesHeaderLine {
+				return tea.MouseCursorPointer
+			}
+			if _, ok := m.sidebarFileLineToIndex[contentLine]; ok {
+				return tea.MouseCursorPointer
+			}
+			for _, line := range m.sidebarSectionHeaders {
+				if line == contentLine {
+					return tea.MouseCursorPointer
+				}
+			}
+		}
+	}
+	if m.activeInline == nil && !hasDialogs && m.attachments != nil && len(m.attachments.List()) > 0 && y == m.layout.editor.Min.Y {
+		relX := x - m.layout.editor.Min.X - 1
+		if m.attachments.Renderer().HitTestRemove(m.attachments.List(), relX) >= 0 {
+			return tea.MouseCursorPointer
+		}
+	}
+	if m.activeInline != nil && !hasDialogs && pt.In(m.layout.editor) {
+		return tea.MouseCursorPointer
+	}
+	if !hasDialogs && m.activeInline == nil && pt.In(m.layout.editor) {
+		return tea.MouseCursorText
+	}
+	return tea.MouseCursorDefault
+}
+
+func (m *UI) adaptiveThemeEnabled() bool {
+	if m.com == nil || m.com.Workspace == nil {
+		return false
+	}
+	cfg := m.com.Config()
+	return cfg != nil && cfg.Options != nil && cfg.Options.TUI != nil && cfg.Options.TUI.AdaptiveTheme
+}
+
+func (m *UI) effectiveLightMode() bool {
+	return m.adaptiveThemeEnabled() && m.terminalLightMode
+}
+
+func (m *UI) currentLargeProviderID() string {
+	if m.com == nil || m.com.Workspace == nil {
+		return ""
+	}
+	cfg := m.com.Config()
+	if cfg == nil {
+		return ""
+	}
+	return cfg.Models[config.SelectedModelTypeLarge].Provider
 }
 
 // View renders the UI model's view as a normalized string for callers and tests
@@ -5486,12 +5725,13 @@ func (m *UI) applyThemeForProvider(providerID string) {
 			m.cacheSidebarLogo(m.layout.sidebar.Dx())
 		}
 	}
-	key := styles.ThemeKeyForProvider(providerID)
+	light := m.effectiveLightMode()
+	key := styles.ThemeKeyForProviderWithMode(providerID, light)
 	if key == m.themeKey && !brandChanged {
 		return
 	}
 	m.themeKey = key
-	theme := styles.ThemeForProvider(providerID)
+	theme := styles.ThemeForProviderWithMode(providerID, light)
 	if brand != nil {
 		styles.ApplyBrandAccents(&theme, brand.GradA, brand.GradB, brand.Accent)
 	}
@@ -5575,7 +5815,8 @@ func (m *UI) sendMessage(content string, attachments ...message.Attachment) tea.
 		return util.ReportError(err)
 	}
 
-	// Start the turn timer.
+	// Start the turn timer and clear any prior unfocused error progress state.
+	m.unfocusedError = false
 	common.StartTurn()
 
 	submissionID := uuid.NewString()
@@ -6334,6 +6575,9 @@ func (m *UI) recordMessageError(msg *message.Message) {
 	if finish.Time > 0 {
 		at = time.Unix(finish.Time, 0)
 	}
+	if m.terminalBlurred {
+		m.unfocusedError = true
+	}
 	m.recordErrorRecord(dialog.ErrorRecord{Time: at, Message: text, Key: "message:" + msg.ID})
 }
 
@@ -7062,6 +7306,10 @@ func handleMCPResourcesEvent(ws workspace.Workspace, name string) tea.Cmd {
 
 func (m *UI) copyChatHighlight() tea.Cmd {
 	text := m.chat.HighlightContent()
+	if text == "" {
+		m.chat.ClearMouse()
+		return nil
+	}
 	return common.CopyToClipboardWithCallback(
 		text,
 		"Selected text copied to clipboard",

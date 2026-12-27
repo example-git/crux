@@ -347,9 +347,10 @@ type LSPConfig struct {
 }
 
 type TUIOptions struct {
-	DeliveryMode string `json:"delivery_mode,omitempty" jsonschema:"description=Preferred chat message delivery mode persisted by the Queue/Steer toggle,enum=queue,enum=steer,default=queue"`
-	CompactMode  bool   `json:"compact_mode,omitempty" jsonschema:"description=Enable compact mode for the TUI interface,default=false"`
-	DiffMode     string `json:"diff_mode,omitempty" jsonschema:"description=Diff mode for the TUI interface,enum=unified,enum=split"`
+	DeliveryMode  string `json:"delivery_mode,omitempty" jsonschema:"description=Preferred chat message delivery mode persisted by the Queue/Steer toggle,enum=queue,enum=steer,default=queue"`
+	CompactMode   bool   `json:"compact_mode,omitempty" jsonschema:"description=Enable compact mode for the TUI interface,default=false"`
+	AdaptiveTheme bool   `json:"adaptive_theme,omitempty" jsonschema:"description=Automatically switch between dark and light TUI themes when the terminal reports OS color-scheme changes (DEC mode 2031),default=false"`
+	DiffMode      string `json:"diff_mode,omitempty" jsonschema:"description=Diff mode for the TUI interface,enum=unified,enum=split"`
 	// Here we can add themes later or any TUI related options
 	//
 

@@ -25,18 +25,27 @@ type Highlighter func(x, y int, c *uv.Cell) *uv.Cell
 // HighlightContent returns the content with highlighted regions based on the specified parameters.
 func HighlightContent(content string, area image.Rectangle, startLine, startCol, endLine, endCol int) string {
 	var sb strings.Builder
+	var row strings.Builder
 	pos := image.Pt(-1, -1)
+	flushRow := func() {
+		sb.WriteString(strings.TrimRight(row.String(), " "))
+		row.Reset()
+	}
 	HighlightBuffer(content, area, startLine, startCol, endLine, endCol, func(x, y int, c *uv.Cell) *uv.Cell {
 		pos.X = x
 		if pos.Y == -1 {
 			pos.Y = y
 		} else if y > pos.Y {
+			flushRow()
 			sb.WriteString(strings.Repeat("\n", y-pos.Y))
 			pos.Y = y
 		}
-		sb.WriteString(c.Content)
+		row.WriteString(c.Content)
 		return c
 	})
+	if row.Len() > 0 {
+		flushRow()
+	}
 	if sb.Len() > 0 {
 		sb.WriteString("\n")
 	}

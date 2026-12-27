@@ -42,14 +42,14 @@ func TestChatDrawCache_HitOnIdenticalRender(t *testing.T) {
 
 	w, h := 80, 20
 	_ = renderToBuffer(t, u.chat, w, h)
-	require.NotNil(t, u.chat.drawCache, "first draw should populate cache")
-	firstCache := u.chat.drawCache
-	firstBuf := u.chat.drawCache.buf.RenderBuffer
+	require.NotEmpty(t, u.chat.drawCaches, "first draw should populate cache")
+	firstCache := u.chat.drawCaches[0]
+	firstBuf := firstCache.buf.RenderBuffer
 
 	_ = renderToBuffer(t, u.chat, w, h)
-	require.Same(t, firstCache, u.chat.drawCache,
+	require.Same(t, firstCache, u.chat.drawCaches[0],
 		"identical rendered string must reuse the same cache pointer")
-	require.Same(t, firstBuf, u.chat.drawCache.buf.RenderBuffer,
+	require.Same(t, firstBuf, u.chat.drawCaches[0].buf.RenderBuffer,
 		"identical rendered string must reuse the same RenderBuffer pointer")
 }
 
@@ -67,8 +67,8 @@ func TestChatDrawCache_MissOnDifferentRender(t *testing.T) {
 
 	w, h := 80, 20
 	_ = renderToBuffer(t, u.chat, w, h)
-	require.NotNil(t, u.chat.drawCache)
-	firstCache := u.chat.drawCache
+	require.NotEmpty(t, u.chat.drawCaches)
+	firstCache := u.chat.drawCaches[0]
 
 	// Replace the items so the rendered string differs.
 	u.chat.SetMessages(
@@ -77,8 +77,8 @@ func TestChatDrawCache_MissOnDifferentRender(t *testing.T) {
 	u.updateLayoutAndSize()
 
 	got := renderToBuffer(t, u.chat, w, h)
-	require.NotSame(t, firstCache, u.chat.drawCache,
-		"changed rendered string must replace the cache entry")
+	require.NotSame(t, firstCache, u.chat.drawCaches[0],
+		"changed rendered string must insert a new MRU cache entry")
 
 	// Output must match a fresh uv.NewStyledString render of the current
 	// list output for the same area. This is the byte-equivalence guard
@@ -103,9 +103,9 @@ func TestChatDrawCache_ReusedAcrossDifferentArea(t *testing.T) {
 
 	w, h := 80, 20
 	_ = renderToBuffer(t, u.chat, w, h)
-	require.NotNil(t, u.chat.drawCache)
-	firstCache := u.chat.drawCache
-	firstBuf := u.chat.drawCache.buf.RenderBuffer
+	require.NotEmpty(t, u.chat.drawCaches)
+	firstCache := u.chat.drawCaches[0]
+	firstBuf := firstCache.buf.RenderBuffer
 
 	// Draw the same content into a smaller buffer. The list output is
 	// width-sensitive in production (list.Render depends on width), so we
@@ -115,42 +115,41 @@ func TestChatDrawCache_ReusedAcrossDifferentArea(t *testing.T) {
 	smallScr := uv.NewScreenBuffer(40, 10)
 	u.chat.Draw(smallScr, uv.Rect(0, 0, 40, 10))
 
-	require.Same(t, firstCache, u.chat.drawCache,
+	require.Same(t, firstCache, u.chat.drawCaches[0],
 		"smaller area must still hit the cache")
-	require.Same(t, firstBuf, u.chat.drawCache.buf.RenderBuffer,
+	require.Same(t, firstBuf, u.chat.drawCaches[0].buf.RenderBuffer,
 		"cached RenderBuffer must be reused across area changes")
 
 	want := freshStyledRender(u.chat.list.Render(), 40, 10)
 	require.Equal(t, want, smallScr.Render())
 }
 
-// TestChatDrawCache_BoundedSize asserts the draw cache holds at most one
-// entry. This is structural — any future change that introduces an LRU or
-// ring would have to update this test.
+// TestChatDrawCache_BoundedSize asserts the draw cache is a bounded LRU of at
+// most maxChatDrawCacheEntries entries with MRU ordering on draw.
 func TestChatDrawCache_BoundedSize(t *testing.T) {
 	t.Parallel()
 
 	u := newTestUI()
 	w, h := 80, 20
 
-	// Cycle through several distinct list outputs and confirm that
-	// drawCache is still a single *chatDrawCache pointing at the most
-	// recent rendered string each time.
-	for i := range 5 {
+	for i := range maxChatDrawCacheEntries + 5 {
 		u.chat.SetMessages(
 			testMessageItem{id: "x", text: "tick " + strconv.Itoa(i)},
 		)
 		u.updateLayoutAndSize()
 		_ = renderToBuffer(t, u.chat, w, h)
-		require.NotNil(t, u.chat.drawCache)
-		require.Equal(t, u.chat.list.Render(), u.chat.drawCache.rendered,
-			"cache.rendered must always match the most recent list output")
+		require.NotEmpty(t, u.chat.drawCaches)
+		require.Equal(t, u.chat.list.Render(), u.chat.drawCaches[0].rendered,
+			"MRU entry rendered must always match the most recent list output")
+		require.LessOrEqual(t, len(u.chat.drawCaches), maxChatDrawCacheEntries)
 	}
+	require.Len(t, u.chat.drawCaches, maxChatDrawCacheEntries)
 
-	// Sanity: the type of drawCache is a single pointer, not a slice/map.
-	// This is enforced at compile time but checking it explicitly here
-	// keeps the bounded-size invariant visible to future readers.
-	require.IsType(t, (*chatDrawCache)(nil), u.chat.drawCache)
+	// Re-drawing the oldest cached entry promotes it to MRU without growing.
+	oldest := u.chat.drawCaches[len(u.chat.drawCaches)-1]
+	_ = u.chat.lookupDrawCache(oldest.rendered, oldest.method)
+	require.Same(t, oldest, u.chat.drawCaches[0])
+	require.Len(t, u.chat.drawCaches, maxChatDrawCacheEntries)
 }
 
 // freshStyledRender renders the same string through uv.NewStyledString into
@@ -188,9 +187,9 @@ func TestChatDrawCache_InvalidatedByWidthMethodSwap(t *testing.T) {
 		Method:       ansi.GraphemeWidth,
 	}
 	u.chat.Draw(scrA, uv.Rect(0, 0, w, h))
-	require.NotNil(t, u.chat.drawCache)
-	require.Equal(t, ansi.GraphemeWidth, u.chat.drawCache.method)
-	firstCache := u.chat.drawCache
+	require.NotEmpty(t, u.chat.drawCaches)
+	require.Equal(t, ansi.GraphemeWidth, u.chat.drawCaches[0].method)
+	firstCache := u.chat.drawCaches[0]
 
 	// Same string, swap the method. The cache key includes method, so
 	// this must rebuild even though `rendered` is byte-identical.
@@ -199,9 +198,9 @@ func TestChatDrawCache_InvalidatedByWidthMethodSwap(t *testing.T) {
 		Method:       ansi.WcWidth,
 	}
 	u.chat.Draw(scrB, uv.Rect(0, 0, w, h))
-	require.NotSame(t, firstCache, u.chat.drawCache,
+	require.NotSame(t, firstCache, u.chat.drawCaches[0],
 		"width method change must invalidate the cache")
-	require.Equal(t, ansi.WcWidth, u.chat.drawCache.method)
+	require.Equal(t, ansi.WcWidth, u.chat.drawCaches[0].method)
 }
 
 // fixedMethodScreen wraps a uv.ScreenBuffer but reports a custom (non
@@ -264,7 +263,7 @@ func TestChatDrawCache_FallbackOnNonAnsiMethod(t *testing.T) {
 	// And no cache was populated (or if it was, it wasn't used for
 	// this draw). Either way: drawing through the fallback must never
 	// leave a stale cache that future draws would reuse incorrectly.
-	require.Nil(t, u.chat.drawCache,
+	require.Empty(t, u.chat.drawCaches,
 		"fallback path must not populate the cache")
 }
 

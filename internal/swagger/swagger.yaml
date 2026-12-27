@@ -922,6 +922,8 @@ definitions:
     type: object
   config.TUIOptions:
     properties:
+      adaptive_theme:
+        type: boolean
       compact_mode:
         type: boolean
       completions:

@@ -1,5 +1,24 @@
 package tea
 
+import (
+	"github.com/charmbracelet/x/ansi"
+	uv "github.com/example-git/crux/foundation/ultraviolet"
+)
+
+const maxTmuxOSC52Bytes = 65536
+
+// formatClipboardSequence builds an OSC 52 sequence for the given selection
+// and text. When running inside tmux and the encoded sequence fits within the
+// passthrough limit, it emits both the raw OSC 52 (for tmux set-clipboard) and
+// a DCS tmux passthrough copy (for allow-passthrough configs).
+func formatClipboardSequence(environ uv.Environ, selection byte, text string) string {
+	seq := ansi.SetClipboard(selection, text)
+	if _, inTmux := environ.LookupEnv("TMUX"); inTmux && len(seq) <= maxTmuxOSC52Bytes {
+		return seq + ansi.TmuxPassthrough(seq)
+	}
+	return seq
+}
+
 // ClipboardMsg is a clipboard read message event. This message is emitted when
 // a terminal receives an OSC52 clipboard read message event.
 type ClipboardMsg struct {

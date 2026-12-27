@@ -3,6 +3,7 @@ package common
 import (
 	"bytes"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/charmbracelet/colorprofile"
@@ -40,6 +41,9 @@ type Capabilities struct {
 	ReportFocusEvents bool
 	// OSC99Notifications indicates whether the terminal supports OSC 99 notifications.
 	OSC99Notifications bool
+	// PointerShapes indicates whether the terminal is known to support OSC 22
+	// mouse pointer shape changes (pointer/text/default).
+	PointerShapes bool
 }
 
 // Update updates the capabilities based on the given message.
@@ -47,6 +51,7 @@ func (c *Capabilities) Update(msg any) {
 	switch m := msg.(type) {
 	case tea.EnvMsg:
 		c.Env = uv.Environ(m)
+		c.PointerShapes = detectPointerShapeSupport(c.Env, c.TerminalVersion)
 	case tea.ColorProfileMsg:
 		c.Profile = m.Profile
 	case tea.WindowSizeMsg:
@@ -65,6 +70,7 @@ func (c *Capabilities) Update(msg any) {
 		}
 	case tea.TerminalVersionMsg:
 		c.TerminalVersion = m.Name
+		c.PointerShapes = detectPointerShapeSupport(c.Env, c.TerminalVersion)
 	case tea.ModeReportMsg:
 		switch m.Mode {
 		case ansi.ModeFocusEvent:
@@ -144,6 +150,64 @@ func (c Capabilities) SupportsKittyUnicodePlaceholders() bool {
 // SupportsSixelGraphics returns true if the terminal supports Sixel graphics.
 func (c Capabilities) SupportsSixelGraphics() bool {
 	return c.SixelGraphics
+}
+
+// SupportsPointerShapes reports whether OSC 22 pointer shape updates should be
+// emitted for this terminal.
+func (c Capabilities) SupportsPointerShapes() bool {
+	return c.PointerShapes
+}
+
+// SupportsProgressBar reports whether the terminal supports OSC 9;4 progress
+// bars based on environment variables and optional XTVERSION string.
+func SupportsProgressBar(env uv.Environ, termVersion string) bool {
+	if _, ok := env.LookupEnv("WT_SESSION"); ok {
+		return true
+	}
+	if _, ok := env.LookupEnv("CONEMUANSI"); ok {
+		return true
+	}
+	if vteRaw := env.Getenv("VTE_VERSION"); vteRaw != "" {
+		if vteVer, err := strconv.Atoi(vteRaw); err == nil && vteVer >= 7600 {
+			return true
+		}
+	}
+	progressTerms := []string{
+		"ghostty", "iterm2", "iterm.app", "wezterm", "kitty",
+		"rio", "foot", "contour", "konsole", "mintty",
+		"warp", "tabby", "hyper",
+	}
+	for _, candidate := range []string{env.Getenv("TERM_PROGRAM"), env.Getenv("TERM"), termVersion} {
+		lower := strings.ToLower(candidate)
+		if lower != "" && xstrings.ContainsAnyOf(lower, progressTerms...) {
+			return true
+		}
+	}
+	return false
+}
+
+func detectPointerShapeSupport(env uv.Environ, termVersion string) bool {
+	if len(env) == 0 && termVersion == "" {
+		return false
+	}
+	termType := strings.ToLower(env.Getenv("TERM"))
+	if termType == "dumb" {
+		return false
+	}
+	if env.Getenv("VTE_VERSION") != "" {
+		return true
+	}
+	pointerTerms := []string{
+		"ghostty", "kitty", "wezterm", "alacritty", "foot",
+		"rio", "contour", "iterm", "xterm",
+	}
+	for _, candidate := range []string{env.Getenv("TERM_PROGRAM"), termType, termVersion} {
+		lower := strings.ToLower(candidate)
+		if lower != "" && xstrings.ContainsAnyOf(lower, pointerTerms...) {
+			return true
+		}
+	}
+	return false
 }
 
 // CellSize returns the size of a single terminal cell in pixels.

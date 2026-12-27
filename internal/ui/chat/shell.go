@@ -179,6 +179,47 @@ func (s *ShellItem) HandleKeyEvent(key tea.KeyMsg) (bool, tea.Cmd) {
 	return false, nil
 }
 
+// ExtractSelection implements [CleanCopyable].
+func (s *ShellItem) ExtractSelection(width, startLine, startCol, endLine, endCol int) (string, bool) {
+	rendered := s.rawRenderUnstyled(width)
+	raw := "$ " + s.command
+	if s.output.Len() > 0 {
+		raw += "\n" + ansi.Strip(s.output.String())
+	}
+	return extractToolOrShellSelection(rendered, raw, cappedMessageWidth(width), startLine, startCol, endLine, endCol)
+}
+
+// LogicalLineSpan implements [CleanCopyable].
+func (s *ShellItem) LogicalLineSpan(width, visualLine int) (int, int) {
+	rendered := s.rawRenderUnstyled(width)
+	raw := "$ " + s.command
+	if s.output.Len() > 0 {
+		raw += "\n" + ansi.Strip(s.output.String())
+	}
+	buf, lineCount := renderToScreenBuffer(rendered, cappedMessageWidth(width))
+	if visualLine < 0 || visualLine >= lineCount {
+		return visualLine, visualLine
+	}
+	vrows := make([]bufRow, lineCount)
+	for y := range lineCount {
+		t := rowSliceText(buf.Line(y), 0, buf.Width(), nil, false, true)
+		vrows[y] = bufRow{text: t, isBlank: strings.TrimSpace(t) == ""}
+	}
+	rowToLogical, _ := buildLogicalRowMap(vrows, strings.Split(strings.ReplaceAll(raw, "\r\n", "\n"), "\n"))
+	target := rowToLogical[visualLine]
+	if target < 0 {
+		return visualLine, visualLine
+	}
+	lo, hi := visualLine, visualLine
+	for lo > 0 && rowToLogical[lo-1] == target {
+		lo--
+	}
+	for hi+1 < lineCount && rowToLogical[hi+1] == target {
+		hi++
+	}
+	return lo, hi
+}
+
 // ScrollHorizontal adjusts the horizontal scroll offset by delta columns.
 func (s *ShellItem) ScrollHorizontal(delta int) {
 	s.xOffset = max(0, s.xOffset+delta)

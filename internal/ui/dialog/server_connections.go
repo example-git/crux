@@ -964,6 +964,7 @@ func (d *ServerConnections) handleHostPairingKey(press tea.KeyPressMsg) Action {
 			cmd := fmt.Sprintf("crux connect <name> --pair %s", d.activeEnroll.SetupCode())
 			clipboard.WriteText(cmd)
 			d.status = "Copied pairing command to clipboard."
+			return ActionCmd{Cmd: tea.SetClipboard(cmd)}
 		}
 	case "x":
 		if len(d.clients) > 0 {

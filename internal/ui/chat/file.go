@@ -57,6 +57,7 @@ func (v *ViewToolRenderContext) RenderTool(sty *styles.Styles, width int, opts *
 	}
 
 	header := toolHeader(sty, opts.Status, "View", cappedWidth, opts, toolParams...)
+	header = strings.Replace(header, file, WrapOSC8FilePath(file, params.FilePath), 1)
 	if opts.Compact {
 		return header
 	}
@@ -135,6 +136,7 @@ func (w *WriteToolRenderContext) RenderTool(sty *styles.Styles, width int, opts 
 
 	file := fsext.PrettyPath(params.FilePath)
 	header := toolHeader(sty, opts.Status, "Write", cappedWidth, opts, file)
+	header = strings.Replace(header, file, WrapOSC8FilePath(file, params.FilePath), 1)
 	if opts.Compact {
 		return header
 	}
@@ -204,6 +206,7 @@ func (e *EditToolRenderContext) RenderTool(sty *styles.Styles, width int, opts *
 
 	file := fsext.PrettyPath(params.FilePath)
 	header := toolHeader(sty, opts.Status, "Edit", width, opts, file)
+	header = strings.Replace(header, file, WrapOSC8FilePath(file, params.FilePath), 1)
 	if opts.Compact {
 		return header
 	}

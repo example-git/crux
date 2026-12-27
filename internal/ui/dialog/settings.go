@@ -56,8 +56,9 @@ type ActionSettingsOpenPanel struct {
 
 // ActionSettingsSyncUI notifies the main UI that a visual/delivery setting changed.
 type ActionSettingsSyncUI struct {
-	CompactMode  *bool
-	DeliveryMode string
+	CompactMode   *bool
+	AdaptiveTheme *bool
+	DeliveryMode  string
 }
 
 type (
@@ -102,6 +103,7 @@ type Settings struct {
 	deliveryMode       string
 	executionMode      string
 	compactMode        bool
+	adaptiveTheme      bool
 	networkTracing     bool
 	blocklistDisabled  bool
 	allowMetadataFetch bool
@@ -182,6 +184,7 @@ func NewSettings(com *common.Common, initialTab SettingsTab) *Settings {
 		deliveryMode:       delivery,
 		executionMode:      opts.EffectiveExecutionMode(),
 		compactMode:        tuiOpts.CompactMode,
+		adaptiveTheme:      tuiOpts.AdaptiveTheme,
 		networkTracing:     opts.NetworkTracing,
 		blocklistDisabled:  perms.CommandBlocklistDisabled(),
 		allowMetadataFetch: perms.MetadataFetchAllowed(),
@@ -479,15 +482,15 @@ func (s *Settings) handleEditingKey(press tea.KeyPressMsg) Action {
 		case SettingsTabGeneral:
 			list := parseCSVList(raw)
 			switch s.genCursor {
-			case 6:
+			case 7:
 				if s.saveGlobalField("permissions.allowed_commands", list) == nil {
 					s.allowedCommands = list
 				}
-			case 7:
+			case 8:
 				if s.saveGlobalField("permissions.safe_commands", list) == nil {
 					s.safeCommands = list
 				}
-			case 8:
+			case 9:
 				if s.saveGlobalField("permissions.blocked_commands", list) == nil {
 					s.blockedCommands = list
 				}
@@ -570,7 +573,7 @@ func (s *Settings) startEdit(initial string) Action {
 }
 
 func (s *Settings) handleGeneralKey(press tea.KeyPressMsg) Action {
-	const count = 9
+	const count = 10
 	switch press.String() {
 	case "up", "k":
 		s.genCursor = (s.genCursor + count - 1) % count
@@ -610,26 +613,33 @@ func (s *Settings) handleGeneralKey(press tea.KeyPressMsg) Action {
 			s.status = "Compact mode updated in user config."
 			return ActionSettingsSyncUI{CompactMode: &next}
 		case 3:
+			next := !s.adaptiveTheme
+			if s.saveGlobalField("options.tui.adaptive_theme", next) == nil {
+				s.adaptiveTheme = next
+				s.status = "Adaptive terminal theme updated in user config."
+				return ActionSettingsSyncUI{AdaptiveTheme: &next}
+			}
+		case 4:
 			next := !s.networkTracing
 			if s.saveGlobalField("options.network_tracing", next) == nil {
 				s.networkTracing = next
 				s.status = "Saved to user config (reopen workspace to apply network tracing)."
 			}
-		case 4:
+		case 5:
 			next := !s.blocklistDisabled
 			if s.saveGlobalField("permissions.disable_command_blocklist", next) == nil {
 				s.blocklistDisabled = next
 			}
-		case 5:
+		case 6:
 			next := !s.allowMetadataFetch
 			if s.saveGlobalField("permissions.allow_metadata_fetch", next) == nil {
 				s.allowMetadataFetch = next
 			}
-		case 6:
-			return s.startEdit(strings.Join(s.allowedCommands, ", "))
 		case 7:
-			return s.startEdit(strings.Join(s.safeCommands, ", "))
+			return s.startEdit(strings.Join(s.allowedCommands, ", "))
 		case 8:
+			return s.startEdit(strings.Join(s.safeCommands, ", "))
+		case 9:
 			return s.startEdit(strings.Join(s.blockedCommands, ", "))
 		}
 	}
@@ -845,6 +855,7 @@ func (s *Settings) drawGeneralTab(innerWidth, bodyHeight int) string {
 		{"Delivery Mode", strings.ToUpper(s.deliveryMode), "Queue waits for the active turn; Steer interrupts and redirects mid-turn (alt+s)."},
 		{"Default Execution Mode", s.executionMode, "Backend used on launch: in-process, local-daemon (Unix socket/pipe), or remote (saved mTLS connection)."},
 		{"Compact TUI Mode", onOff(s.compactMode), "Hide the sidebar and use compact spacing across terminals."},
+		{"Adaptive Terminal Theme", onOff(s.adaptiveTheme), "Sync dark/light TUI palette live with terminal color-scheme notifications (DEC mode 2031)."},
 		{"Network Traffic Tracing", onOff(s.networkTracing), "Record per-workspace HTTP/WebSocket traffic into a private SQLite DB (reopen workspace to apply)."},
 		{"Bash Command Blocklist", onOff(!s.blocklistDisabled), "When Off, disables the built-in bash/package-manager blocklist for trusted debugging workspaces."},
 		{"Allow Cloud Metadata Fetch", onOff(s.allowMetadataFetch), "Allow fetch/web_fetch/download tools to reach IMDS/cloud metadata IPs (off by default to block SSRF)."},

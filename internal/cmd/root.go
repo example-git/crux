@@ -26,7 +26,6 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/exp/charmtone"
-	xstrings "github.com/charmbracelet/x/exp/strings"
 	"github.com/charmbracelet/x/term"
 	tea "github.com/example-git/crux/foundation/bubbletea"
 	uv "github.com/example-git/crux/foundation/ultraviolet"
@@ -397,10 +396,7 @@ func supportsProgressBar() bool {
 	if !term.IsTerminal(os.Stderr.Fd()) {
 		return false
 	}
-	termProg := os.Getenv("TERM_PROGRAM")
-	_, isWindowsTerminal := os.LookupEnv("WT_SESSION")
-
-	return isWindowsTerminal || xstrings.ContainsAnyOf(strings.ToLower(termProg), "ghostty", "iterm2", "rio")
+	return common.SupportsProgressBar(uv.Environ(os.Environ()), "")
 }
 
 // useClientServer returns true when the client/server architecture is

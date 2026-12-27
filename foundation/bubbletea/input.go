@@ -86,6 +86,10 @@ func (p *Program) translateInputEvent(e uv.Event) Msg {
 		return KeyboardEnhancementsMsg(e)
 	case uv.ModeReportEvent:
 		return ModeReportMsg(e)
+	case uv.DarkColorSchemeEvent:
+		return DarkColorSchemeMsg(e)
+	case uv.LightColorSchemeEvent:
+		return LightColorSchemeMsg(e)
 	}
 	return e
 }

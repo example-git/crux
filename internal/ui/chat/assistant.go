@@ -750,7 +750,7 @@ func (a *AssistantMessageItem) renderThinking(thinking string, width int) string
 // findSafeMarkdownBoundary.
 func (a *AssistantMessageItem) renderMarkdown(content string, width int) string {
 	renderer := common.MarkdownRenderer(a.sty, width)
-	return a.streamingContent.Render(content, width, renderer)
+	return WrapOSC8URLs(a.streamingContent.Render(content, width, renderer))
 }
 
 func (a *AssistantMessageItem) currentAnim() *anim.Anim {
@@ -939,14 +939,17 @@ func (a *AssistantMessageItem) HandleMouseClick(btn ansi.MouseButton, x, y int) 
 // HandleKeyEvent implements KeyEventHandler.
 func (a *AssistantMessageItem) HandleKeyEvent(key tea.KeyMsg) (bool, tea.Cmd) {
 	switch key.String() {
-	case "c", "Y":
-		text := a.message.Content().Text
+	case "c":
+		text := MarkdownToPlainText(a.message.Content().Text)
 		return true, common.CopyToClipboard(text, "Message copied to clipboard")
+	case "C", "Y":
+		text := a.message.Content().Text
+		return true, common.CopyToClipboard(text, "Raw markdown copied to clipboard")
 	case "y":
 		text := a.message.Content().Text
 		fences := extractMarkdownCodeFences(text)
 		if len(fences) == 0 {
-			return true, common.CopyToClipboard(text, "Message copied to clipboard")
+			return true, common.CopyToClipboard(MarkdownToPlainText(text), "Message copied to clipboard")
 		}
 		idx := a.yankFenceIdx % len(fences)
 		a.yankFenceIdx++
@@ -957,6 +960,28 @@ func (a *AssistantMessageItem) HandleKeyEvent(key tea.KeyMsg) (bool, tea.Cmd) {
 		return true, common.CopyToClipboard(fences[idx], label)
 	}
 	return false, nil
+}
+
+// ExtractSelection implements [CleanCopyable].
+func (a *AssistantMessageItem) ExtractSelection(width, startLine, startCol, endLine, endCol int) (string, bool) {
+	cappedWidth := cappedMessageWidth(width)
+	rendered, _ := a.renderMessageContent(cappedWidth)
+	raw := strings.TrimSpace(a.message.Content().Text)
+	if thinking := strings.TrimSpace(a.message.ReasoningContent().Thinking); thinking != "" {
+		raw = thinking + "\n\n" + raw
+	}
+	return extractMarkdownSelection(rendered, raw, a.sty.PanelBackground, cappedWidth, startLine, startCol, endLine, endCol)
+}
+
+// LogicalLineSpan implements [CleanCopyable].
+func (a *AssistantMessageItem) LogicalLineSpan(width, visualLine int) (int, int) {
+	cappedWidth := cappedMessageWidth(width)
+	rendered, _ := a.renderMessageContent(cappedWidth)
+	raw := strings.TrimSpace(a.message.Content().Text)
+	if thinking := strings.TrimSpace(a.message.ReasoningContent().Thinking); thinking != "" {
+		raw = thinking + "\n\n" + raw
+	}
+	return markdownLogicalLineSpan(rendered, raw, a.sty.PanelBackground, cappedWidth, visualLine)
 }
 
 // extractMarkdownCodeFences returns the body of each fenced markdown code block

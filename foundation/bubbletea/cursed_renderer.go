@@ -21,6 +21,7 @@ type cursedRenderer struct {
 	buf           bytes.Buffer // updates buffer to be flushed to [w]
 	scr           *uv.TerminalRenderer
 	cellbuf       uv.ScreenBuffer
+	stagedScreen  uv.ScreenBuffer
 	lastView      *View
 	env           []string
 	term          string // the terminal type $TERM
@@ -119,12 +120,18 @@ func (s *cursedRenderer) start() {
 	if s.lastView.ReportFocus {
 		_, _ = s.scr.WriteString(ansi.SetModeFocusEvent)
 	}
+	if s.lastView.ReportColorScheme {
+		_, _ = s.scr.WriteString(ansi.SetModeLightDark + ansi.RequestLightDarkReport)
+	}
 	switch s.lastView.MouseMode {
 	case MouseModeNone:
 	case MouseModeCellMotion:
 		_, _ = s.scr.WriteString(ansi.SetModeMouseButtonEvent + ansi.SetModeMouseExtSgr)
 	case MouseModeAllMotion:
 		_, _ = s.scr.WriteString(ansi.SetModeMouseAnyEvent + ansi.SetModeMouseExtSgr)
+	}
+	if s.lastView.MouseCursor != "" {
+		_, _ = s.scr.WriteString(ansi.SetPointerShape(string(s.lastView.MouseCursor)))
 	}
 	if s.lastView.WindowTitle != "" {
 		_, _ = s.scr.WriteString(ansi.SetWindowTitle(s.lastView.WindowTitle))
@@ -179,12 +186,18 @@ func (s *cursedRenderer) close() (err error) {
 		if lv.ReportFocus {
 			_, _ = s.scr.WriteString(ansi.ResetModeFocusEvent)
 		}
+		if lv.ReportColorScheme {
+			_, _ = s.scr.WriteString(ansi.ResetModeLightDark)
+		}
 		switch lv.MouseMode {
 		case MouseModeNone:
 		case MouseModeCellMotion, MouseModeAllMotion:
 			_, _ = s.scr.WriteString(ansi.ResetModeMouseButtonEvent +
 				ansi.ResetModeMouseAnyEvent +
 				ansi.ResetModeMouseExtSgr)
+		}
+		if lv.MouseCursor != "" {
+			_, _ = s.scr.WriteString(ansi.SetPointerShape("default"))
 		}
 
 		if lv.WindowTitle != "" {
@@ -298,7 +311,8 @@ func (s *cursedRenderer) flush(closing bool) error {
 	// We're no longer starting.
 	s.starting = false
 
-	if frameArea != s.cellbuf.Bounds() {
+	resized := frameArea != s.cellbuf.Bounds()
+	if resized {
 		s.scr.Erase() // Force a full redraw to avoid artifacts.
 
 		// We need to reset the touched lines buffer to match the new height.
@@ -311,10 +325,14 @@ func (s *cursedRenderer) flush(closing bool) error {
 		s.cellbuf.Resize(frameArea.Dx(), frameArea.Dy())
 	}
 
+	// Alt screen mode.
+	shouldUpdateAltScreen := (s.lastView == nil && view.AltScreen) || (s.lastView != nil && s.lastView.AltScreen != view.AltScreen)
+
 	// Clear our screen buffer before copying the new frame into it to ensure
 	// we erase any old content.
 	if view.Screen != nil {
-		copyScreenBuffer(&s.cellbuf, view.Screen)
+		forceFull := resized || shouldUpdateAltScreen || len(s.cellbuf.Touched) != frameArea.Dy()
+		copyScreenBuffer(&s.cellbuf, view.Screen, forceFull)
 	} else {
 		s.cellbuf.Clear()
 		content.Draw(s.cellbuf, s.cellbuf.Bounds())
@@ -326,8 +344,6 @@ func (s *cursedRenderer) flush(closing bool) error {
 		s.cellbuf.Lines = s.cellbuf.Lines[frameHeight-s.height:]
 	}
 
-	// Alt screen mode.
-	shouldUpdateAltScreen := (s.lastView == nil && view.AltScreen) || (s.lastView != nil && s.lastView.AltScreen != view.AltScreen)
 	if shouldUpdateAltScreen {
 		// We want to enter/exit altscreen mode but defer writing the actual
 		// sequences until we flush the rest of the updates. This is because we
@@ -356,6 +372,15 @@ func (s *cursedRenderer) flush(closing bool) error {
 		}
 	}
 
+	// report color-scheme changes mode (DEC mode 2031).
+	if s.lastView == nil || s.lastView.ReportColorScheme != view.ReportColorScheme {
+		if view.ReportColorScheme {
+			_, _ = s.scr.WriteString(ansi.SetModeLightDark + ansi.RequestLightDarkReport)
+		} else if s.lastView != nil {
+			_, _ = s.scr.WriteString(ansi.ResetModeLightDark)
+		}
+	}
+
 	// mouse events mode.
 	if s.lastView == nil || view.MouseMode != s.lastView.MouseMode {
 		switch view.MouseMode {
@@ -375,6 +400,15 @@ func (s *cursedRenderer) flush(closing bool) error {
 				_, _ = s.scr.WriteString(ansi.ResetModeMouseButtonEvent)
 			}
 			_, _ = s.scr.WriteString(ansi.SetModeMouseAnyEvent + ansi.SetModeMouseExtSgr)
+		}
+	}
+
+	// mouse pointer shape (OSC 22).
+	if s.lastView == nil || view.MouseCursor != s.lastView.MouseCursor {
+		if view.MouseCursor != "" {
+			_, _ = s.scr.WriteString(ansi.SetPointerShape(string(view.MouseCursor)))
+		} else if s.lastView != nil && s.lastView.MouseCursor != "" {
+			_, _ = s.scr.WriteString(ansi.SetPointerShape("default"))
 		}
 	}
 
@@ -581,6 +615,9 @@ func (s *cursedRenderer) flush(closing bool) error {
 		}
 	}
 
+	if view.Screen != nil {
+		view.Screen = &s.cellbuf
+	}
 	s.lastView = &view
 
 	return nil
@@ -591,6 +628,17 @@ func (s *cursedRenderer) render(v View) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	if v.Screen != nil && v.Screen.RenderBuffer != nil {
+		w, h := v.Screen.Width(), v.Screen.Height()
+		if s.stagedScreen.RenderBuffer == nil || s.stagedScreen.Width() != w || s.stagedScreen.Height() != h {
+			s.stagedScreen = uv.NewScreenBuffer(w, h)
+		}
+		s.stagedScreen.Method = v.Screen.Method
+		for y := range h {
+			copy(s.stagedScreen.Lines[y][:w], v.Screen.Lines[y][:w])
+		}
+		v.Screen = &s.stagedScreen
+	}
 	s.view = v
 }
 
@@ -811,13 +859,36 @@ func setProgressBar(s *cursedRenderer, pb *ProgressBar) {
 	}
 }
 
-func copyScreenBuffer(dst, src *uv.ScreenBuffer) {
-	dst.Clear()
+func copyScreenBuffer(dst, src *uv.ScreenBuffer, forceFull bool) {
+	if dst == nil || dst.RenderBuffer == nil || src == nil || src.RenderBuffer == nil {
+		return
+	}
 	h := min(dst.Height(), src.Height())
 	w := min(dst.Width(), src.Width())
+	if forceFull {
+		dst.Clear()
+		for y := range h {
+			copy(dst.Lines[y][:w], src.Lines[y][:w])
+			dst.TouchLine(0, y, w)
+		}
+		return
+	}
 	for y := range h {
-		copy(dst.Lines[y][:w], src.Lines[y][:w])
-		dst.TouchLine(0, y, w)
+		dl, sl := dst.Lines[y], src.Lines[y]
+		first := -1
+		last := -1
+		for x := range w {
+			if !dl[x].Equal(&sl[x]) {
+				if first == -1 {
+					first = x
+				}
+				last = x
+			}
+		}
+		if first >= 0 {
+			copy(dl[first:last+1], sl[first:last+1])
+			dst.TouchLine(first, y, last-first+1)
+		}
 	}
 }
 
@@ -861,7 +932,9 @@ func viewEquals(a, b *View) bool {
 		a.AltScreen != b.AltScreen ||
 		a.DisableBracketedPasteMode != b.DisableBracketedPasteMode ||
 		a.ReportFocus != b.ReportFocus ||
+		a.ReportColorScheme != b.ReportColorScheme ||
 		a.MouseMode != b.MouseMode ||
+		a.MouseCursor != b.MouseCursor ||
 		a.WindowTitle != b.WindowTitle ||
 		a.ForegroundColor != b.ForegroundColor ||
 		a.BackgroundColor != b.BackgroundColor ||

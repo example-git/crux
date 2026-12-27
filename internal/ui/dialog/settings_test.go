@@ -135,6 +135,18 @@ func TestSettingsSavesToGlobalScope(t *testing.T) {
 	require.Equal(t, config.ScopeGlobal, ws.compactCalls[0].scope)
 	require.True(t, ws.compactCalls[0].value)
 
+	// Row 3: Adaptive terminal theme toggle -> writes to ScopeGlobal and returns sync action.
+	dlg.HandleMsg(tea.KeyPressMsg{Code: tea.KeyDown})
+	act = dlg.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter})
+	syncAct, ok = act.(ActionSettingsSyncUI)
+	require.True(t, ok)
+	require.NotNil(t, syncAct.AdaptiveTheme)
+	require.True(t, *syncAct.AdaptiveTheme)
+	lastWrite := ws.writes[len(ws.writes)-1]
+	require.Equal(t, config.ScopeGlobal, lastWrite.scope)
+	require.Equal(t, "options.tui.adaptive_theme", lastWrite.field)
+	require.Equal(t, true, lastWrite.value)
+
 	// Switch to Summarization tab and toggle Auto-summarization -> ScopeGlobal.
 	dlg.HandleMsg(tea.KeyPressMsg{Code: '2', Text: "2"})
 	require.Equal(t, SettingsTabSummarization, dlg.tab)
