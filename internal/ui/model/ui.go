@@ -233,6 +233,16 @@ type (
 	}
 )
 
+// WorkspaceSwitchTarget describes a backend switch requested from inside the
+// TUI (e.g., Server & Connections dialog) so the CLI supervisor can tear down
+// the current workspace and attach to the new one on the same terminal.
+type WorkspaceSwitchTarget struct {
+	Mode           workspace.EndpointMode
+	ConnectionName string
+	WorkspaceID    string
+	Path           string
+}
+
 // UI represents the main user interface model.
 type UI struct {
 	animationClock            anim.Clock
@@ -243,6 +253,8 @@ type UI struct {
 	sessionLoadGeneration     uint64
 	memReleaseSeq             uint64
 	freeOSMemory              func()
+	connectionDegraded        bool
+	requestedSwitch           *WorkspaceSwitchTarget
 	pathTranslationOpening    bool
 	sessionPresenceGeneration *atomic.Uint64
 
@@ -2124,6 +2136,7 @@ func (m *UI) handleConnectionEvent(msg workspace.ConnectionEvent) []tea.Cmd {
 	}
 	switch msg.State {
 	case workspace.ConnectionDegraded:
+		m.connectionDegraded = true
 		slog.Warn("Server connection degraded", "error", msg.Err, "stuck", msg.Stuck)
 		if msg.Stuck {
 			info.Type = util.InfoTypeError
@@ -2131,6 +2144,7 @@ func (m *UI) handleConnectionEvent(msg workspace.ConnectionEvent) []tea.Cmd {
 			info.TTL = time.Minute
 		}
 	case workspace.ConnectionRecovered:
+		m.connectionDegraded = false
 		info = util.InfoMsg{
 			Type: util.InfoTypeSuccess,
 			Msg:  "Reattached to the existing workspace.",
@@ -2688,6 +2702,22 @@ func (m *UI) handleDialogAction(action dialog.Action) tea.Cmd {
 		if cmd := m.openSettingsDialog(msg.Tab); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
+	case dialog.ActionOpenServerConnections:
+		m.dialog.CloseDialog(dialog.CommandsID)
+		if cmd := m.openServerConnectionsDialog(msg.Tab); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
+	case dialog.ActionSwitchWorkspaceTarget:
+		if sc, ok := m.dialog.Dialog(dialog.ServerConnectionsID).(*dialog.ServerConnections); ok && sc != nil {
+			sc.CloseResources()
+		}
+		m.requestedSwitch = &WorkspaceSwitchTarget{
+			Mode:           msg.Mode,
+			ConnectionName: msg.ConnectionName,
+			WorkspaceID:    msg.WorkspaceID,
+			Path:           msg.Path,
+		}
+		cmds = append(cmds, tea.Quit)
 	case dialog.ActionSettingsOpenPanel:
 		m.dialog.CloseDialog(dialog.SettingsID)
 		if cmd := m.openDialog(msg.DialogID); cmd != nil {
@@ -3314,6 +3344,11 @@ func (m *UI) handleKeyPressMsg(msg tea.KeyPressMsg) tea.Cmd {
 			return true
 		case key.Matches(msg, m.keyMap.Settings):
 			if cmd := m.openSettingsDialog(dialog.SettingsTabGeneral); cmd != nil {
+				cmds = append(cmds, cmd)
+			}
+			return true
+		case key.Matches(msg, m.keyMap.Connections):
+			if cmd := m.openServerConnectionsDialog(dialog.ServerTabConnections); cmd != nil {
 				cmds = append(cmds, cmd)
 			}
 			return true
@@ -4032,6 +4067,7 @@ func (m *UI) drawHeader(scr uv.Screen, area uv.Rectangle) {
 		area.Dx(),
 		m.lspErrorCount(),
 		m.providerUsage,
+		m.connectionDegraded,
 	)
 }
 
@@ -5977,6 +6013,10 @@ func (m *UI) openDialog(id string) tea.Cmd {
 		if cmd := m.openSettingsDialog(dialog.SettingsTabGeneral); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
+	case dialog.ServerConnectionsID:
+		if cmd := m.openServerConnectionsDialog(dialog.ServerTabConnections); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
 	case dialog.InstructionsID:
 		if cmd := m.openInstructionsDialog(); cmd != nil {
 			cmds = append(cmds, cmd)
@@ -6120,6 +6160,24 @@ func (m *UI) openSettingsDialog(tab dialog.SettingsTab) tea.Cmd {
 	settings := dialog.NewSettings(m.com, tab)
 	m.dialog.OpenDialog(settings)
 	return settings.InitialCmd()
+}
+
+// openServerConnectionsDialog opens the full-screen Server & Connections hub
+// on the requested tab.
+func (m *UI) openServerConnectionsDialog(tab dialog.ServerConnectionsTab) tea.Cmd {
+	if prev, ok := m.dialog.Dialog(dialog.ServerConnectionsID).(*dialog.ServerConnections); ok && prev != nil {
+		prev.CloseResources()
+	}
+	m.dialog.CloseDialog(dialog.ServerConnectionsID)
+	dlg := dialog.NewServerConnections(m.com, tab)
+	m.dialog.OpenDialog(dlg)
+	return dlg.InitialCmd()
+}
+
+// RequestedSwitch returns the backend/workspace switch target requested by the
+// user inside the TUI, or nil if the user simply exited.
+func (m *UI) RequestedSwitch() *WorkspaceSwitchTarget {
+	return m.requestedSwitch
 }
 
 func (m *UI) authenticateStudioProvider(action dialog.ActionProviderStudioAuth) tea.Cmd {

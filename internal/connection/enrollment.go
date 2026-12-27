@@ -2,6 +2,7 @@ package connection
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
@@ -32,11 +33,12 @@ const (
 )
 
 type EnrollmentSetup struct {
-	Version     int    `json:"v"`
-	Address     string `json:"a"`
-	Fingerprint string `json:"f"`
-	Token       string `json:"t"`
-	ExpiresAt   int64  `json:"e"`
+	Version       int    `json:"v"`
+	Address       string `json:"a"`
+	EnrollAddress string `json:"ea,omitempty"`
+	Fingerprint   string `json:"f"`
+	Token         string `json:"t"`
+	ExpiresAt     int64  `json:"e"`
 }
 
 type EnrollmentResult struct {
@@ -87,6 +89,15 @@ type enrollmentRequest struct {
 }
 
 func StartEnrollment(ctx context.Context, listenAddress, advertisedAddress string, ttl time.Duration, approve EnrollmentApprover) (*EnrollmentListener, error) {
+	return StartEnrollmentWithFinalAddress(ctx, listenAddress, advertisedAddress, "", ttl, approve)
+}
+
+// StartEnrollmentWithFinalAddress starts a temporary TLS 1.3 enrollment
+// listener. When finalServerAddress is non-empty (zero-downtime live pairing
+// against an already-running server daemon), the setup code directs the client's
+// enrollment POST to the temporary listener (ea) while persisting
+// finalServerAddress (a) for subsequent mTLS sessions.
+func StartEnrollmentWithFinalAddress(ctx context.Context, listenAddress, advertisedEnrollAddress, finalServerAddress string, ttl time.Duration, approve EnrollmentApprover) (*EnrollmentListener, error) {
 	if approve == nil {
 		return nil, errors.New("enrollment requires an explicit approver")
 	}
@@ -96,6 +107,13 @@ func StartEnrollment(ctx context.Context, listenAddress, advertisedAddress strin
 	listenHost, listenPort, err := parseEnrollmentAddress(listenAddress, true)
 	if err != nil {
 		return nil, fmt.Errorf("invalid enrollment listen address: %w", err)
+	}
+	normalizedFinal := ""
+	if strings.TrimSpace(finalServerAddress) != "" {
+		normalizedFinal, err = NormalizeConnectionAddress(strings.TrimSpace(finalServerAddress))
+		if err != nil {
+			return nil, fmt.Errorf("invalid final server address: %w", err)
+		}
 	}
 	storagePath, err := filepath.Abs(storePath())
 	if err != nil {
@@ -118,20 +136,37 @@ func StartEnrollment(ctx context.Context, listenAddress, advertisedAddress strin
 		return nil, fmt.Errorf("start enrollment listener: %w", err)
 	}
 	actualPort := listener.Addr().(*net.TCPAddr).Port
-	if advertisedAddress == "" {
+	advertisedEnroll := advertisedEnrollAddress
+	if advertisedEnroll == "" {
 		ip := net.ParseIP(listenHost)
 		if listenHost == "" || (ip != nil && ip.IsUnspecified()) {
 			listener.Close()
 			return nil, errors.New("--advertise is required when the enrollment listener uses a wildcard host")
 		}
-		advertisedAddress = "tcp://" + net.JoinHostPort(listenHost, strconv.Itoa(actualPort))
+		advertisedEnroll = "tcp://" + net.JoinHostPort(listenHost, strconv.Itoa(actualPort))
 	} else {
-		normalized, normalizeErr := NormalizeConnectionAddress(advertisedAddress)
+		// When the enrollment listener uses port 0 and caller passed a
+		// template advertise host:port matching a different port (live pairing),
+		// keep the advertised host and substitute the bound ephemeral port if needed.
+		normalized, normalizeErr := NormalizeConnectionAddress(advertisedEnroll)
 		if normalizeErr != nil {
 			listener.Close()
 			return nil, fmt.Errorf("invalid advertised address: %w", normalizeErr)
 		}
-		advertisedAddress = normalized
+		advertisedEnroll = normalized
+		if listenPort == "0" && normalizedFinal != "" {
+			if parsed, parseErr := url.Parse(advertisedEnroll); parseErr == nil {
+				advertisedEnroll = "tcp://" + net.JoinHostPort(parsed.Hostname(), strconv.Itoa(actualPort))
+			}
+		}
+	}
+	setupAddress := advertisedEnroll
+	setupEnrollAddress := ""
+	if normalizedFinal != "" {
+		setupAddress = normalizedFinal
+		if advertisedEnroll != normalizedFinal {
+			setupEnrollAddress = advertisedEnroll
+		}
 	}
 	tokenBytes := make([]byte, enrollmentTokenBytes)
 	if _, err := rand.Read(tokenBytes); err != nil {
@@ -140,11 +175,12 @@ func StartEnrollment(ctx context.Context, listenAddress, advertisedAddress strin
 	}
 	expiresAt := time.Now().Add(ttl)
 	setup := EnrollmentSetup{
-		Version:     enrollmentVersion,
-		Address:     advertisedAddress,
-		Fingerprint: certificateFingerprint(serverCertificate),
-		Token:       base64.RawURLEncoding.EncodeToString(tokenBytes),
-		ExpiresAt:   expiresAt.Unix(),
+		Version:       enrollmentVersion,
+		Address:       setupAddress,
+		EnrollAddress: setupEnrollAddress,
+		Fingerprint:   certificateFingerprint(serverCertificate),
+		Token:         base64.RawURLEncoding.EncodeToString(tokenBytes),
+		ExpiresAt:     expiresAt.Unix(),
 	}
 	codeBytes, err := json.Marshal(setup)
 	if err != nil {
@@ -211,6 +247,13 @@ func (e *EnrollmentListener) SetupCode() string {
 
 func (e *EnrollmentListener) Address() string {
 	return e.setup.Address
+}
+
+// EnrollAddress returns the reachable address of the temporary enrollment
+// listener (which equals Address unless a distinct final server address was
+// provided).
+func (e *EnrollmentListener) EnrollAddress() string {
+	return cmp.Or(e.setup.EnrollAddress, e.setup.Address)
 }
 
 func (e *EnrollmentListener) Wait(ctx context.Context) (EnrollmentResult, error) {
@@ -481,7 +524,8 @@ func Pair(ctx context.Context, name, setupCode string) (Connection, error) {
 	}
 	ctx, cancel := context.WithDeadline(ctx, time.Unix(setup.ExpiresAt, 0))
 	defer cancel()
-	address, err := url.Parse(setup.Address)
+	enrollTarget := cmp.Or(setup.EnrollAddress, setup.Address)
+	address, err := url.Parse(enrollTarget)
 	if err != nil {
 		return Connection{}, err
 	}
@@ -606,6 +650,12 @@ func DecodeEnrollmentSetup(setupCode string) (EnrollmentSetup, error) {
 	address, err := NormalizeConnectionAddress(setup.Address)
 	if err != nil || address != setup.Address {
 		return EnrollmentSetup{}, errors.New("enrollment setup contains an invalid server address")
+	}
+	if setup.EnrollAddress != "" {
+		enrollAddr, err := NormalizeConnectionAddress(setup.EnrollAddress)
+		if err != nil || enrollAddr != setup.EnrollAddress {
+			return EnrollmentSetup{}, errors.New("enrollment setup contains an invalid enrollment address")
+		}
 	}
 	token, err := base64.RawURLEncoding.DecodeString(setup.Token)
 	if err != nil || len(token) != enrollmentTokenBytes {

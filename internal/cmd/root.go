@@ -64,6 +64,7 @@ func init() {
 	rootCmd.PersistentFlags().BoolP("debug", "d", false, "Debug")
 	rootCmd.PersistentFlags().StringVarP(&clientHost, "host", "H", server.DefaultHost(), "Connect to a specific Crux server host (for advanced users)")
 	rootCmd.PersistentFlags().StringVar(&connectionName, "connection", "", "Use a saved authenticated server connection")
+	rootCmd.PersistentFlags().BoolVar(&forceLocalMode, "local", false, "Force local in-process workspace mode, ignoring configured execution_mode / default_connection")
 	rootCmd.Flags().BoolP("help", "h", false, "Help")
 	rootCmd.Flags().BoolP("yolo", "y", false, "Automatically accept all permissions (dangerous mode)")
 	rootCmd.Flags().String("initial-prompt", "", "Submit an initial prompt after startup")
@@ -126,22 +127,32 @@ crux --continue
 		if shouldOpenServerMenu(cmd, args) {
 			return runServerMenu(cmd)
 		}
+		target := resolveStartupExecutionTarget(cmd)
+		if target.Mode == workspace.EndpointRemote && connectionName == "" && shouldOpenDefaultRemoteMenu(cmd, args) {
+			prevConn := connectionName
+			connectionName = target.ConnectionName
+			defer func() { connectionName = prevConn }()
+			return runServerMenu(cmd)
+		}
 		sessionID, _ := cmd.Flags().GetString("session")
 		continueLast, _ := cmd.Flags().GetBool("continue")
 		initialPrompt, _ := cmd.Flags().GetString("initial-prompt")
-		ws, cleanup, err := setupWorkspaceWithProgressBar(cmd)
-		if err != nil {
-			return err
-		}
-		defer cleanup()
-		if sessionID != "" {
-			sess, err := resolveWorkspaceSessionID(cmd.Context(), ws, sessionID)
+		if sessionID != "" || continueLast || initialPrompt != "" {
+			ws, cleanup, err := setupWorkspaceWithProgressBar(cmd)
 			if err != nil {
 				return err
 			}
-			sessionID = sess.ID
+			defer cleanup()
+			if sessionID != "" {
+				sess, err := resolveWorkspaceSessionID(cmd.Context(), ws, sessionID)
+				if err != nil {
+					return err
+				}
+				sessionID = sess.ID
+			}
+			return runWorkspaceTUIWithPrompt(cmd.Context(), ws, sessionID, continueLast, initialPrompt, true)
 		}
-		return runWorkspaceTUIWithPrompt(cmd.Context(), ws, sessionID, continueLast, initialPrompt, true)
+		return runWithWorkspaceSupervisor(cmd, target)
 	},
 }
 
@@ -171,6 +182,18 @@ func runWorkspaceTUIWithPrompt(ctx context.Context, ws workspace.Workspace, sess
 		printSessionResume(model)
 	}
 	return nil
+}
+
+func shouldOpenDefaultRemoteMenu(cmd *cobra.Command, args []string) bool {
+	if len(args) != 0 {
+		return false
+	}
+	for _, name := range []string{"cwd", "data-dir", "session", "continue", "yolo", "channels", "initial-prompt"} {
+		if flag := cmd.Flags().Lookup(name); flag != nil && flag.Changed {
+			return false
+		}
+	}
+	return true
 }
 
 func shouldOpenServerMenu(cmd *cobra.Command, args []string) bool {
@@ -527,6 +550,20 @@ func setupClientServerWorkspace(cmd *cobra.Command) (workspace.Workspace, func()
 	}
 
 	clientWs := workspace.NewClientWorkspace(c, *protoWs)
+	if savedName := connectionName; savedName != "" {
+		clientWs.SetEndpointInfo(workspace.EndpointInfo{
+			Mode:           workspace.EndpointRemote,
+			ConnectionName: savedName,
+			Address:        clientHost,
+			WorkspaceID:    protoWs.ID,
+		})
+	} else {
+		clientWs.SetEndpointInfo(workspace.EndpointInfo{
+			Mode:        workspace.EndpointLocalDaemon,
+			Address:     clientHost,
+			WorkspaceID: protoWs.ID,
+		})
+	}
 
 	if protoWs.Config.IsConfigured() {
 		if err := clientWs.InitCoderAgent(cmd.Context()); err != nil {

@@ -16,22 +16,129 @@ import (
 var (
 	connectionsRevokeForce     bool
 	connectionsRevokeOperation string
+	connectionsListProbe       bool
 )
 
 var connectionsCmd = &cobra.Command{
 	Use:   "connections",
 	Short: "Manage authenticated network connections",
 	RunE: func(cmd *cobra.Command, _ []string) error {
+		defaultConn := readGlobalConfigString("options.default_connection")
+		if connectionsListProbe {
+			results, err := connection.ProbeAll(cmd.Context())
+			if err != nil {
+				return err
+			}
+			if len(results) == 0 {
+				cmd.Println("No saved connections.")
+				return nil
+			}
+			for _, r := range results {
+				marker := " "
+				if r.Name == defaultConn && defaultConn != "" {
+					marker = "*"
+				}
+				state := "offline"
+				detail := r.Error
+				if r.Authorized {
+					state = "ok"
+					detail = fmt.Sprintf("%dms fp=%s", r.Latency.Milliseconds(), shortFingerprint(r.ServerFingerprint))
+				}
+				cmd.Printf("%s %s\t%s\t%s\t%s\n", marker, r.Name, r.Address, state, detail)
+			}
+			return nil
+		}
 		items, err := connection.List(cmd.Context())
 		if err != nil {
 			return err
 		}
 		if len(items) == 0 {
-			fmt.Println("No saved connections.")
+			cmd.Println("No saved connections. Run `crux server setup` on a host, then `crux connect <name> --pair <setup-code>`.")
 			return nil
 		}
 		for _, item := range items {
-			fmt.Printf("%s\t%s\n", item.Name, item.Address)
+			marker := ""
+			if item.Name == defaultConn && defaultConn != "" {
+				marker = "\t[default]"
+			}
+			cmd.Printf("%s\t%s%s\n", item.Name, item.Address, marker)
+		}
+		return nil
+	},
+}
+
+var connectionsRemoveCmd = &cobra.Command{
+	Use:     "remove <name>",
+	Aliases: []string{"rm", "delete"},
+	Short:   "Remove a saved client connection",
+	Args:    cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		name := strings.TrimSpace(args[0])
+		if err := connection.Remove(cmd.Context(), name); err != nil {
+			return err
+		}
+		if readGlobalConfigString("options.default_connection") == name {
+			_ = clearGlobalDefaultConnection()
+		}
+		cmd.Printf("Removed saved connection %s. (To revoke access on the server, run `crux connections revoke <client-name>` there.)\n", name)
+		return nil
+	},
+}
+
+var connectionsRenameCmd = &cobra.Command{
+	Use:   "rename <old-name> <new-name>",
+	Short: "Rename a saved client connection",
+	Args:  cobra.ExactArgs(2),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		oldName := strings.TrimSpace(args[0])
+		newName := strings.TrimSpace(args[1])
+		if err := connection.Rename(cmd.Context(), oldName, newName); err != nil {
+			return err
+		}
+		if readGlobalConfigString("options.default_connection") == oldName {
+			_ = setGlobalConfigField("options.default_connection", newName)
+		}
+		cmd.Printf("Renamed connection %s -> %s.\n", oldName, newName)
+		return nil
+	},
+}
+
+var connectionsTestCmd = &cobra.Command{
+	Use:   "test [name]",
+	Short: "Probe reachability and mTLS authorization for saved connections",
+	Args:  cobra.MaximumNArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		var (
+			results []connection.ProbeResult
+			err     error
+		)
+		if len(args) == 1 {
+			r, probeErr := connection.Probe(cmd.Context(), args[0])
+			if probeErr != nil {
+				return probeErr
+			}
+			results = []connection.ProbeResult{r}
+		} else {
+			results, err = connection.ProbeAll(cmd.Context())
+			if err != nil {
+				return err
+			}
+		}
+		if len(results) == 0 {
+			cmd.Println("No saved connections.")
+			return nil
+		}
+		failed := false
+		for _, r := range results {
+			if r.Authorized {
+				cmd.Printf("%s\t%s\tok\t%dms\tfp=%s\n", r.Name, r.Address, r.Latency.Milliseconds(), shortFingerprint(r.ServerFingerprint))
+			} else {
+				failed = true
+				cmd.Printf("%s\t%s\tfail\t%s\n", r.Name, r.Address, r.Error)
+			}
+		}
+		if failed {
+			return errors.New("one or more connections failed probe")
 		}
 		return nil
 	},
@@ -186,6 +293,7 @@ func waitForPairedServer(ctx context.Context, saved connection.Connection) error
 }
 
 func init() {
+	connectionsCmd.Flags().BoolVar(&connectionsListProbe, "probe", false, "Probe reachability and mTLS authorization while listing")
 	connectionsRevokeCmd.Flags().BoolVarP(&connectionsRevokeForce, "force", "f", false, "Skip interactive revocation confirmation")
 	connectionsRevokeCmd.Flags().StringVar(&connectionsRevokeOperation, "operation", "", "Retry acknowledgement of an exact saved revocation operation")
 	connectionsCmd.AddCommand(
@@ -193,6 +301,9 @@ func init() {
 		connectionsAddCmd,
 		connectionsAuthorizeCmd,
 		connectionsPairCmd,
+		connectionsRemoveCmd,
+		connectionsRenameCmd,
+		connectionsTestCmd,
 		connectionsAuthorizedCmd,
 		connectionsRevokeCmd,
 	)

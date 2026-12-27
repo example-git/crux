@@ -100,6 +100,7 @@ type Settings struct {
 	// Tab 1: General & Permissions (stored at user level).
 	genCursor          int
 	deliveryMode       string
+	executionMode      string
 	compactMode        bool
 	networkTracing     bool
 	blocklistDisabled  bool
@@ -179,6 +180,7 @@ func NewSettings(com *common.Common, initialTab SettingsTab) *Settings {
 		com:                com,
 		tab:                initialTab,
 		deliveryMode:       delivery,
+		executionMode:      opts.EffectiveExecutionMode(),
 		compactMode:        tuiOpts.CompactMode,
 		networkTracing:     opts.NetworkTracing,
 		blocklistDisabled:  perms.CommandBlocklistDisabled(),
@@ -245,6 +247,7 @@ func (s *Settings) buildPanelEntries(cfg *config.Config) []settingsPanelEntry {
 		}
 	}
 	return []settingsPanelEntry{
+		{id: ServerConnectionsID, title: "Server & Connections", shortcut: "alt+c", summary: "Remote mTLS servers, live pairing, remote workspaces, and local daemon"},
 		{id: ProviderStudioID, title: "Provider Studio", shortcut: "alt+p", summary: providerSummary},
 		{id: InstructionsID, title: "Instructions & Sections", shortcut: "alt+i", summary: fmt.Sprintf("Mode: %s · %d sections disabled · preview & runtime controls", instrMode, disabledSections)},
 		{id: MCPServersID, title: "MCP Servers", shortcut: "", summary: fmt.Sprintf("%d configured server(s) · add, edit, or remove MCP servers", mcpCount)},
@@ -476,15 +479,15 @@ func (s *Settings) handleEditingKey(press tea.KeyPressMsg) Action {
 		case SettingsTabGeneral:
 			list := parseCSVList(raw)
 			switch s.genCursor {
-			case 5:
+			case 6:
 				if s.saveGlobalField("permissions.allowed_commands", list) == nil {
 					s.allowedCommands = list
 				}
-			case 6:
+			case 7:
 				if s.saveGlobalField("permissions.safe_commands", list) == nil {
 					s.safeCommands = list
 				}
-			case 7:
+			case 8:
 				if s.saveGlobalField("permissions.blocked_commands", list) == nil {
 					s.blockedCommands = list
 				}
@@ -567,7 +570,7 @@ func (s *Settings) startEdit(initial string) Action {
 }
 
 func (s *Settings) handleGeneralKey(press tea.KeyPressMsg) Action {
-	const count = 8
+	const count = 9
 	switch press.String() {
 	case "up", "k":
 		s.genCursor = (s.genCursor + count - 1) % count
@@ -585,6 +588,18 @@ func (s *Settings) handleGeneralKey(press tea.KeyPressMsg) Action {
 				return ActionSettingsSyncUI{DeliveryMode: next}
 			}
 		case 1:
+			next := config.ExecutionModeLocalDaemon
+			switch s.executionMode {
+			case config.ExecutionModeLocalDaemon:
+				next = config.ExecutionModeRemote
+			case config.ExecutionModeRemote:
+				next = config.ExecutionModeInProcess
+			}
+			if s.saveGlobalField("options.execution_mode", next) == nil {
+				s.executionMode = next
+				s.status = "Default execution mode set to " + next + " (takes effect on next launch)."
+			}
+		case 2:
 			next := !s.compactMode
 			if err := s.com.Workspace.SetCompactMode(config.ScopeGlobal, next); err != nil {
 				s.errMsg = err.Error()
@@ -594,27 +609,27 @@ func (s *Settings) handleGeneralKey(press tea.KeyPressMsg) Action {
 			s.errMsg = ""
 			s.status = "Compact mode updated in user config."
 			return ActionSettingsSyncUI{CompactMode: &next}
-		case 2:
+		case 3:
 			next := !s.networkTracing
 			if s.saveGlobalField("options.network_tracing", next) == nil {
 				s.networkTracing = next
 				s.status = "Saved to user config (reopen workspace to apply network tracing)."
 			}
-		case 3:
+		case 4:
 			next := !s.blocklistDisabled
 			if s.saveGlobalField("permissions.disable_command_blocklist", next) == nil {
 				s.blocklistDisabled = next
 			}
-		case 4:
+		case 5:
 			next := !s.allowMetadataFetch
 			if s.saveGlobalField("permissions.allow_metadata_fetch", next) == nil {
 				s.allowMetadataFetch = next
 			}
-		case 5:
-			return s.startEdit(strings.Join(s.allowedCommands, ", "))
 		case 6:
-			return s.startEdit(strings.Join(s.safeCommands, ", "))
+			return s.startEdit(strings.Join(s.allowedCommands, ", "))
 		case 7:
+			return s.startEdit(strings.Join(s.safeCommands, ", "))
+		case 8:
 			return s.startEdit(strings.Join(s.blockedCommands, ", "))
 		}
 	}
@@ -828,6 +843,7 @@ func (s *Settings) drawGeneralTab(innerWidth, bodyHeight int) string {
 		desc  string
 	}{
 		{"Delivery Mode", strings.ToUpper(s.deliveryMode), "Queue waits for the active turn; Steer interrupts and redirects mid-turn (alt+s)."},
+		{"Default Execution Mode", s.executionMode, "Backend used on launch: in-process, local-daemon (Unix socket/pipe), or remote (saved mTLS connection)."},
 		{"Compact TUI Mode", onOff(s.compactMode), "Hide the sidebar and use compact spacing across terminals."},
 		{"Network Traffic Tracing", onOff(s.networkTracing), "Record per-workspace HTTP/WebSocket traffic into a private SQLite DB (reopen workspace to apply)."},
 		{"Bash Command Blocklist", onOff(!s.blocklistDisabled), "When Off, disables the built-in bash/package-manager blocklist for trusted debugging workspaces."},

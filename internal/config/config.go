@@ -392,9 +392,31 @@ func (p *Permissions) MetadataFetchAllowed() bool {
 	return p != nil && p.AllowMetadataFetch != nil && *p.AllowMetadataFetch
 }
 
+// EffectiveExecutionMode returns the configured default execution backend,
+// falling back to ExecutionModeInProcess when unset or unrecognized.
+func (o *Options) EffectiveExecutionMode() string {
+	if o == nil {
+		return ExecutionModeInProcess
+	}
+	switch o.ExecutionMode {
+	case ExecutionModeLocalDaemon, ExecutionModeRemote, ExecutionModeInProcess:
+		return o.ExecutionMode
+	default:
+		return ExecutionModeInProcess
+	}
+}
+
+const (
+	ExecutionModeInProcess   = "in-process"
+	ExecutionModeLocalDaemon = "local-daemon"
+	ExecutionModeRemote      = "remote"
+)
+
 type Options struct {
 	NetworkTracing          bool                  `json:"network_tracing,omitempty" jsonschema:"description=Opt in to project-scoped HTTP and WebSocket traffic recording; reopen the workspace after changing this option,default=false"`
 	StorageCleanup          *StorageCleanupConfig `json:"storage_cleanup,omitempty" jsonschema:"description=Automatic cleanup and size limits for centralized workspace storage (tasks, traffic DBs, snapshots, logs)"`
+	ExecutionMode           string                `json:"execution_mode,omitempty" jsonschema:"description=Default workspace execution backend: in-process (single process)\\, local-daemon (persistent local Unix socket/named-pipe server)\\, or remote (saved mTLS connection),enum=in-process,enum=local-daemon,enum=remote,default=in-process"`
+	DefaultConnection       string                `json:"default_connection,omitempty" jsonschema:"description=Saved authenticated connection name used by default when execution_mode is remote or when crux connect is run without arguments"`
 	ContextPaths            []string              `json:"context_paths,omitempty" jsonschema:"description=Paths to files containing context information for the AI,example=.cursorrules,example=CRUX.md"`
 	GlobalContextPaths      []string              `json:"global_context_paths,omitempty" jsonschema:"description=Paths to files containing global context information for the AI,default=~/.ai-cli/crux/CRUX.md,default=~/.ai-cli/AGENTS.md"`
 	SkillsPaths             []string              `json:"skills_paths,omitempty" jsonschema:"description=Paths to directories containing Agent Skills (folders with SKILL.md files),example=~/.ai-cli/crux/skills,example=./skills"`

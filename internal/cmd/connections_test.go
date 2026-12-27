@@ -48,12 +48,18 @@ func TestConnectionsCommandsRegistered(t *testing.T) {
 		{args: []string{"connections", "add"}, want: connectionsAddCmd},
 		{args: []string{"connections", "authorize"}, want: connectionsAuthorizeCmd},
 		{args: []string{"connections", "pair"}, want: connectionsPairCmd},
+		{args: []string{"connections", "remove"}, want: connectionsRemoveCmd},
+		{args: []string{"connections", "rename"}, want: connectionsRenameCmd},
+		{args: []string{"connections", "test"}, want: connectionsTestCmd},
 		{args: []string{"connections", "authorized"}, want: connectionsAuthorizedCmd},
 		{args: []string{"connections", "revoke"}, want: connectionsRevokeCmd},
+		{args: []string{"server", "pair"}, want: serverPairCmd},
+		{args: []string{"connect"}, want: connectCmd},
 	} {
 		command, _, err := rootCmd.Find(test.args)
 		require.NoError(t, err)
 		require.Same(t, test.want, command)
 	}
 	require.NotNil(t, rootCmd.PersistentFlags().Lookup("connection"))
+	require.NotNil(t, rootCmd.PersistentFlags().Lookup("local"))
 }

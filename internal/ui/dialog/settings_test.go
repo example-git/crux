@@ -118,7 +118,13 @@ func TestSettingsSavesToGlobalScope(t *testing.T) {
 	require.Equal(t, config.ScopeGlobal, ws.writes[0].scope)
 	require.Equal(t, "options.tui.delivery_mode", ws.writes[0].field)
 
-	// Row 1: Compact mode toggle -> writes to ScopeGlobal via SetCompactMode.
+	// Row 1: Default execution mode cycle -> writes options.execution_mode.
+	dlg.HandleMsg(tea.KeyPressMsg{Code: tea.KeyDown})
+	dlg.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter})
+	require.Equal(t, "options.execution_mode", ws.writes[len(ws.writes)-1].field)
+	require.Equal(t, config.ExecutionModeLocalDaemon, ws.writes[len(ws.writes)-1].value)
+
+	// Row 2: Compact mode toggle -> writes to ScopeGlobal via SetCompactMode.
 	dlg.HandleMsg(tea.KeyPressMsg{Code: tea.KeyDown})
 	act = dlg.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter})
 	syncAct, ok = act.(ActionSettingsSyncUI)
@@ -148,11 +154,11 @@ func TestSettingsSavesToGlobalScope(t *testing.T) {
 	require.Equal(t, "options.storage_cleanup.enabled", last.field)
 	require.Equal(t, false, last.value)
 
-	// Switch to Panels tab and open first panel (ProviderStudio).
+	// Switch to Panels tab and open first panel (ServerConnections).
 	dlg.HandleMsg(tea.KeyPressMsg{Code: '5', Text: "5"})
 	require.Equal(t, SettingsTabPanels, dlg.tab)
 	act = dlg.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter})
 	openAct, ok := act.(ActionSettingsOpenPanel)
 	require.True(t, ok)
-	require.Equal(t, ProviderStudioID, openAct.DialogID)
+	require.Equal(t, ServerConnectionsID, openAct.DialogID)
 }

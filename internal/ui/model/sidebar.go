@@ -17,6 +17,7 @@ import (
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/ui/common"
 	"github.com/example-git/crux/internal/ui/logo"
+	"github.com/example-git/crux/internal/workspace"
 )
 
 // modelInfo renders the current model information including reasoning
@@ -238,9 +239,12 @@ func (m *UI) updateSidebarScrollState() {
 			sessionSection.idLine = len(sessionSection.lines) - 1
 		}
 	}
-	if options := m.com.Config().Options; options != nil && options.Debug {
-		if authority := m.workspaceAuthorityInfo(contentWidth); authority != "" {
-			add("authority", "Workspace Authority", authority)
+	if info := m.workspaceEndpointAndAuthorityInfo(contentWidth); info != "" {
+		showAuthority := m.com.Config().Options != nil && m.com.Config().Options.Debug
+		if workspace.EndpointOf(m.com.Workspace).Mode != workspace.EndpointInProcess {
+			add("authority", "Connection", info)
+		} else if showAuthority {
+			add("authority", "Workspace Authority", info)
 		}
 	}
 	if count := fileChangeCount(m.sessionFiles); count > 0 {

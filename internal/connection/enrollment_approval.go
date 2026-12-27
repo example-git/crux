@@ -28,6 +28,21 @@ type EnrollmentApprover func(context.Context, EnrollmentCandidate) error
 
 var ErrEnrollmentApprovalDenied = errors.New("enrollment approval denied")
 
+// SingleUseTokenApprover returns an EnrollmentApprover that commits enrollment
+// automatically once a caller has presented a valid 256-bit single-use setup
+// token, optionally notifying onApproved with the public identity metadata.
+func SingleUseTokenApprover(onApproved func(EnrollmentCandidate)) EnrollmentApprover {
+	return func(ctx context.Context, candidate EnrollmentCandidate) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if onApproved != nil {
+			onApproved(candidate)
+		}
+		return nil
+	}
+}
+
 func (e *EnrollmentListener) approveReserved(ctx context.Context, candidate EnrollmentCandidate, ready func(time.Time) error) error {
 	if err := approvalContextError(ctx, candidate.ExpiresAt); err != nil {
 		return err

@@ -576,6 +576,9 @@ func (c *Commands) defaultCommands() []*CommandItem {
 	// this menu (no key combos; the bottom bar is out of space).
 	commands = append(commands,
 		NewCommandItem(c.com.Styles, "settings", "Settings & Statistics", "alt+,", ActionOpenSettings{Tab: SettingsTabGeneral}).WithAliases("prefs", "preferences", "config"),
+		NewCommandItem(c.com.Styles, "connections", "Server & Connections", "alt+c", ActionOpenServerConnections{Tab: ServerTabConnections}).WithAliases("remote", "servers", "connect"),
+		NewCommandItem(c.com.Styles, "switch_workspace", "Connect / Switch Workspace", "", ActionOpenServerConnections{Tab: ServerTabWorkspaces}).WithAliases("switch", "workspace"),
+		NewCommandItem(c.com.Styles, "pair", "Pair Client or Server", "", ActionOpenServerConnections{Tab: ServerTabHostPairing}).WithAliases("enroll"),
 		NewCommandItem(c.com.Styles, "stats", "Usage Statistics", "", ActionOpenSettings{Tab: SettingsTabStats}).WithAliases("usage", "analytics", "tokens"),
 		NewCommandItem(c.com.Styles, "storage", "Storage & Auto-Cleanup", "", ActionOpenSettings{Tab: SettingsTabStorage}).WithAliases("cleanup", "disk", "prune"),
 		NewCommandItem(c.com.Styles, "providers", "Provider Studio (Add / Manage Providers)", "alt+p", ActionOpenProviderStudio{}).WithAliases("provider", "add provider", "setup"),

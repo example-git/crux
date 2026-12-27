@@ -566,6 +566,10 @@
           "description": "Enable debug logging for LSP servers",
           "type": "boolean"
         },
+        "default_connection": {
+          "description": "Saved authenticated connection name used by default when execution_mode is remote or when crux connect is run without arguments",
+          "type": "string"
+        },
         "disable_auto_summarize": {
           "default": false,
           "description": "Disable automatic conversation summarization",
@@ -607,6 +611,16 @@
             "type": "string"
           },
           "type": "array"
+        },
+        "execution_mode": {
+          "default": "in-process",
+          "description": "Default workspace execution backend: in-process (single process), local-daemon (persistent local Unix socket/named-pipe server), or remote (saved mTLS connection)",
+          "enum": [
+            "in-process",
+            "local-daemon",
+            "remote"
+          ],
+          "type": "string"
         },
         "global_context_paths": {
           "default": [

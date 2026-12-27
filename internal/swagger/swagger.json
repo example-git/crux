@@ -6859,6 +6859,9 @@
                 "debug_lsp": {
                     "type": "boolean"
                 },
+                "default_connection": {
+                    "type": "string"
+                },
                 "disable_auto_summarize": {
                     "type": "boolean"
                 },
@@ -6883,6 +6886,9 @@
                     "items": {
                         "type": "string"
                     }
+                },
+                "execution_mode": {
+                    "type": "string"
                 },
                 "global_context_paths": {
                     "type": "array",

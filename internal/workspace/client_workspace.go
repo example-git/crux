@@ -46,6 +46,7 @@ type ClientWorkspace struct {
 	authority *clientAuthority
 
 	mu                       sync.RWMutex
+	endpoint                 EndpointInfo
 	refreshSequence          atomic.Uint64
 	appliedRefresh           uint64
 	providerAuthReadSequence atomic.Uint64
@@ -94,6 +95,25 @@ func NewClientWorkspace(c *client.Client, ws proto.Workspace) *ClientWorkspace {
 
 func NewProtocolClientWorkspace(c *client.Client, ws proto.Workspace) *ClientWorkspace {
 	return newClientWorkspace(c, ws, false)
+}
+
+func (cw *ClientWorkspace) EndpointInfo() EndpointInfo {
+	cw.mu.RLock()
+	info := cw.endpoint
+	if info.Mode == "" {
+		info.Mode = EndpointLocalDaemon
+	}
+	if info.WorkspaceID == "" {
+		info.WorkspaceID = cw.ws.ID
+	}
+	cw.mu.RUnlock()
+	return info
+}
+
+func (cw *ClientWorkspace) SetEndpointInfo(info EndpointInfo) {
+	cw.mu.Lock()
+	cw.endpoint = info
+	cw.mu.Unlock()
 }
 
 func newClientWorkspace(c *client.Client, ws proto.Workspace, terminal bool) *ClientWorkspace {

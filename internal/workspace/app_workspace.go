@@ -44,6 +44,10 @@ type AppWorkspace struct {
 	presenceMu         sync.Mutex
 }
 
+func (*AppWorkspace) EndpointInfo() EndpointInfo {
+	return EndpointInfo{Mode: EndpointInProcess}
+}
+
 // NewAppWorkspace creates a new AppWorkspace wrapping the given app
 // and config store.
 func NewAppWorkspace(a *app.App, store *config.ConfigStore) *AppWorkspace {

@@ -37,7 +37,7 @@ func TestServerSetupRequiresAdvertisedWildcardAddress(t *testing.T) {
 	})
 
 	err := serverSetupCmd.RunE(serverSetupCmd, nil)
-	require.EqualError(t, err, "--advertise tcp://HOST:PORT is required when --host uses a wildcard address")
+	require.ErrorContains(t, err, "--advertise tcp://HOST:PORT is required when --host uses a wildcard address")
 }
 
 func TestServerSetupRejectsLoopbackTCPBeforeEnrollment(t *testing.T) {

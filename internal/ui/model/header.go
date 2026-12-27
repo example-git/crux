@@ -97,6 +97,7 @@ func (h *header) drawHeader(
 	width int,
 	lspErrorCount int,
 	providerUsage *oauthusage.Usage,
+	connectionDegraded bool,
 ) {
 	t := h.com.Styles
 	if width != h.width || compact != h.compact {
@@ -135,6 +136,7 @@ func (h *header) drawHeader(
 		detailsOpen,
 		availDetailWidth,
 		providerUsage,
+		connectionDegraded,
 	)
 
 	remainingWidth := width -
@@ -171,6 +173,7 @@ func renderHeaderDetails(
 	detailsOpen bool,
 	availWidth int,
 	providerUsage *oauthusage.Usage,
+	connectionDegraded bool,
 ) string {
 	t := com.Styles
 
@@ -214,6 +217,13 @@ func renderHeaderDetails(
 	result := cwd + metadata
 	if label := workspaceAuthorityLabel(cachedWorkspaceAuthority(com)); label != "" {
 		result = t.Header.WorkingDir.Render(label) + dot + result
+	}
+	if epLabel := workspaceEndpointLabel(com, connectionDegraded); epLabel != "" {
+		epStyle := t.Header.Percentage.Bold(true)
+		if connectionDegraded {
+			epStyle = t.LSP.ErrorDiagnostic.Bold(true)
+		}
+		result = epStyle.Render(epLabel) + dot + result
 	}
 	return ansi.Truncate(result, max(0, availWidth), "…")
 }
