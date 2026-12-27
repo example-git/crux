@@ -168,13 +168,28 @@ type ServerConnections struct {
 	activeEnroll   *connection.EnrollmentListener
 	enrollStatus   string
 
+	tabSpans   []uv.Rectangle
+	hoveredTab int
+
 	help help.Model
 	km   struct {
 		Tab, Nav, Select, Close key.Binding
 	}
 }
 
-var _ Dialog = (*ServerConnections)(nil)
+var (
+	_ Dialog              = (*ServerConnections)(nil)
+	_ FullScreenDialog    = (*ServerConnections)(nil)
+	_ PointerTargetDialog = (*ServerConnections)(nil)
+)
+
+// FullScreen implements [FullScreenDialog].
+func (*ServerConnections) FullScreen() bool { return true }
+
+// PointerAt implements [PointerTargetDialog].
+func (d *ServerConnections) PointerAt(x, y int) bool {
+	return hitFullScreenTab(d.tabSpans, x, y) >= 0
+}
 
 // NewServerConnections creates the full-screen Server & Connections dialog.
 func NewServerConnections(com *common.Common, initialTab ServerConnectionsTab) *ServerConnections {
@@ -183,12 +198,13 @@ func NewServerConnections(com *common.Common, initialTab ServerConnectionsTab) *
 		t = *com.Styles
 	}
 	d := &ServerConnections{
-		com:       com,
-		styles:    &t,
-		tab:       initialTab,
-		probes:    map[string]connection.ProbeResult{},
-		localAddr: server.DefaultHost(),
-		pairPort:  "9090",
+		com:        com,
+		styles:     &t,
+		tab:        initialTab,
+		hoveredTab: -1,
+		probes:     map[string]connection.ProbeResult{},
+		localAddr:  server.DefaultHost(),
+		pairPort:   "9090",
 	}
 	if com != nil && com.Workspace != nil && com.Config() != nil && com.Config().Options != nil {
 		d.defaultConn = com.Config().Options.DefaultConnection
@@ -533,6 +549,18 @@ func (d *ServerConnections) HandleMsg(msg tea.Msg) Action {
 		d.enrollStatus = fmt.Sprintf("Authorized client %q (%s). Running server accepts it immediately.", m.result.Name, shortHex(m.result.Fingerprint))
 		d.clientsLoading = true
 		return ActionCmd{Cmd: d.loadClientsCmd()}
+	case tea.MouseMotionMsg:
+		d.hoveredTab = hitFullScreenTab(d.tabSpans, m.X, m.Y)
+		return nil
+	case tea.MouseClickMsg:
+		if m.Button == uv.MouseLeft {
+			if idx := hitFullScreenTab(d.tabSpans, m.X, m.Y); idx >= 0 && idx < len(serverConnTabLabels) {
+				if d.formMode == scFormNone && d.confirmAction == "" {
+					return d.setTab(ServerConnectionsTab(idx))
+				}
+			}
+		}
+		return nil
 	case tea.KeyPressMsg:
 		return d.handleKey(m)
 	}
@@ -984,33 +1012,25 @@ func (d *ServerConnections) handleHostPairingKey(press tea.KeyPressMsg) Action {
 // Draw implements [Dialog].
 func (d *ServerConnections) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 	t := d.styles
-	width := max(56, min(124, area.Dx()-2))
-	height := max(20, min(40, area.Dy()-2))
-	innerWidth := max(24, width-t.Dialog.View.GetHorizontalFrameSize())
-	innerHeight := max(10, height-t.Dialog.View.GetVerticalFrameSize())
+	g := fullScreenGeometry(area)
+	title := common.DialogTitle(t, "Server & Connections", g.innerWidth, t.Dialog.TitleGradFromColor, t.Dialog.TitleGradToColor)
 
-	title := common.DialogTitle(t, "Server & Connections", innerWidth, t.Dialog.TitleGradFromColor, t.Dialog.TitleGradToColor)
+	tabY := g.originY + lipgloss.Height(title)
+	tabBar, spans := renderFullScreenTabs(t, serverConnTabLabels, int(d.tab), d.hoveredTab, g.innerWidth, g.originX, tabY)
+	d.tabSpans = spans
 
-	tabParts := make([]string, 0, len(serverConnTabLabels))
-	for i, lbl := range serverConnTabLabels {
-		if ServerConnectionsTab(i) == d.tab {
-			tabParts = append(tabParts, t.Dialog.SelectedItem.Padding(0, 1).Render(lbl))
-		} else {
-			tabParts = append(tabParts, t.Dialog.SecondaryText.Padding(0, 1).Render(lbl))
-		}
-	}
-	tabBar := ansi.Truncate(strings.Join(tabParts, " "), innerWidth, "…")
+	divider := fullScreenDivider(t, g.innerWidth)
 
 	var banner string
 	switch {
 	case d.errMsg != "":
-		banner = t.Tool.HookDenied.Render("Error: ") + t.Dialog.NormalItem.Render(ansi.Truncate(d.errMsg, max(10, innerWidth-8), "…"))
+		banner = t.Tool.HookDenied.Render("Error: ") + t.Dialog.NormalItem.Render(ansi.Truncate(d.errMsg, max(10, g.innerWidth-8), "…"))
 	case d.status != "":
-		banner = t.Tool.HookOK.Render("● ") + t.Dialog.NormalItem.Render(ansi.Truncate(d.status, max(10, innerWidth-3), "…"))
+		banner = t.Tool.HookOK.Render("● ") + t.Dialog.NormalItem.Render(ansi.Truncate(d.status, max(10, g.innerWidth-3), "…"))
 	case d.confirmAction != "":
 		banner = t.Dialog.SelectedItem.Render(fmt.Sprintf("Confirm %s for %q? [y] Yes  [n/esc] Cancel", d.confirmAction, d.confirmTarget))
 	default:
-		banner = t.Dialog.SecondaryText.Render("mTLS remote servers, workspace switching, local daemon & live pairing")
+		banner = t.Dialog.SecondaryText.Render(ansi.Truncate("mTLS remote servers, workspace switching, local daemon & live pairing", g.innerWidth, "…"))
 	}
 
 	var body string
@@ -1019,22 +1039,22 @@ func (d *ServerConnections) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 	}
 	switch d.tab {
 	case ServerTabConnections:
-		body += d.renderConnectionsTab(innerWidth)
+		body += d.renderConnectionsTab(g.innerWidth)
 	case ServerTabWorkspaces:
-		body += d.renderWorkspacesTab(innerWidth)
+		body += d.renderWorkspacesTab(g.innerWidth)
 	case ServerTabLocalDaemon:
-		body += d.renderDaemonTab(innerWidth)
+		body += d.renderDaemonTab(g.innerWidth)
 	case ServerTabHostPairing:
-		body += d.renderHostPairingTab(innerWidth)
+		body += d.renderHostPairingTab(g.innerWidth)
 	}
 
-	helpLine := renderDialogHelp(t, &d.help, d, innerWidth)
-	bodyHeight := max(6, innerHeight-lipgloss.Height(title)-lipgloss.Height(tabBar)-lipgloss.Height(banner)-lipgloss.Height(helpLine)-4)
-	bodyBox := lipgloss.NewStyle().Width(innerWidth).Height(bodyHeight).MaxHeight(bodyHeight).Render(body)
+	helpLine := renderDialogHelp(t, &d.help, d, g.innerWidth)
+	chromeH := lipgloss.Height(title) + lipgloss.Height(tabBar) + lipgloss.Height(divider) + lipgloss.Height(banner) + lipgloss.Height(helpLine) + 1
+	bodyHeight := max(6, g.innerH-chromeH)
+	bodyBox := lipgloss.NewStyle().Width(g.innerWidth).Height(bodyHeight).MaxHeight(bodyHeight).Render(body)
 
-	content := lipgloss.JoinVertical(lipgloss.Left, title, tabBar, banner, bodyBox, helpLine)
-	view := t.Dialog.View.Width(width).Render(content)
-	DrawCenter(scr, area, view)
+	content := lipgloss.JoinVertical(lipgloss.Left, title, tabBar, divider, banner, bodyBox, helpLine)
+	drawFullScreenView(scr, area, t.Background, g.padX, g.padY, content)
 	return nil
 }
 

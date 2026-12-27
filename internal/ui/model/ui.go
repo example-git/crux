@@ -4144,6 +4144,10 @@ func (m *UI) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 	// Clear the screen first
 	screen.Clear(scr)
 
+	if m.dialog.HasDialogs() && m.dialog.HasFullScreenDialog() {
+		return m.dialog.Draw(scr, scr.Bounds())
+	}
+
 	switch m.state {
 	case uiOnboarding:
 		m.drawHeader(scr, layout.header)
@@ -4481,6 +4485,11 @@ func (m *UI) mouseCursorAt(x, y int) tea.MouseCursorShape {
 		}
 	}
 	hasDialogs := m.dialog != nil && m.dialog.HasDialogs()
+	if hasDialogs {
+		if target, ok := m.dialog.DialogLast().(dialog.PointerTargetDialog); ok && target.PointerAt(x, y) {
+			return tea.MouseCursorPointer
+		}
+	}
 	pt := image.Pt(x, y)
 	if m.state == uiChat && !m.isCompact && !hasDialogs {
 		if pt.In(m.sidebarSession.idRect) && m.sidebarSession.id != "" {

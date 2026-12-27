@@ -596,7 +596,7 @@
           "type": "boolean"
         },
         "default_active_tools": {
-          "description": "Initial subset of permitted tools active at session start (remaining permitted tools can be enabled via tool_palette)",
+          "description": "Initial subset of permitted tools active at session start. When omitted and tool_palette is enabled, Crux starts with a lean 14-tool coding baseline (use [\"*\"] to activate all permitted tools at startup).",
           "items": {
             "type": "string"
           },

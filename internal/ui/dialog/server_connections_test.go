@@ -36,6 +36,12 @@ func TestServerConnectionsTabsAndDraw(t *testing.T) {
 		scr := uv.NewScreenBuffer(110, 32)
 		require.Nil(t, d.Draw(scr, area))
 	}
+	require.True(t, d.FullScreen())
+	require.Len(t, d.tabSpans, 4)
+	target := d.tabSpans[int(ServerTabLocalDaemon)]
+	require.True(t, d.PointerAt(target.Min.X, target.Min.Y))
+	d.HandleMsg(tea.MouseClickMsg{X: target.Min.X, Y: target.Min.Y, Button: uv.MouseLeft})
+	require.Equal(t, ServerTabLocalDaemon, d.tab)
 }
 
 func TestServerConnectionsWorkspaceQuickSwitch(t *testing.T) {

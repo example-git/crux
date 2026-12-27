@@ -250,15 +250,29 @@ func (c *coordinator) bindSessionRuntime(ctx context.Context, call *SessionAgent
 	call.applyModelSettings(settings)
 	call.runtime = &runtime
 	sessionID := call.SessionID
+	boundGenSeq := c.runtimeGenerationSeq.Load()
+	boundMCPFP := mcpToolsFingerprint(c.cfg)
 	call.RuntimeProvider = func(stepContext context.Context) (InstalledRuntime, error) {
 		current, err := c.sessions.Get(stepContext, sessionID)
 		if err != nil {
 			return InstalledRuntime{}, err
 		}
-		if current.ModelRevision == runtime.ModelRevision {
+		genSeq := c.runtimeGenerationSeq.Load()
+		mcpFP := mcpToolsFingerprint(c.cfg)
+		if current.ModelRevision == runtime.ModelRevision &&
+			genSeq == boundGenSeq &&
+			mcpFP == boundMCPFP &&
+			c.cfg.RuntimeSnapshot().SamePublication(runtime.Snapshot) {
 			return runtime, nil
 		}
-		return c.runtimeForSession(stepContext, sessionID)
+		next, err := c.runtimeForSession(stepContext, sessionID)
+		if err != nil {
+			return InstalledRuntime{}, err
+		}
+		boundGenSeq = genSeq
+		boundMCPFP = mcpFP
+		runtime = next
+		return next, nil
 	}
 	call.OnProviderWarning = func(w fantasy.CallWarning) {
 		model := runtime.LargeModel

@@ -55,6 +55,13 @@ func Tool(server, tool string) string {
 	return "mcp__" + s + "__" + t + suffix
 }
 
+// ServerSegment returns the cleaned server-name segment used inside
+// "mcp__<server>__<tool>" tool names.
+func ServerSegment(server string) string {
+	s, _ := clean(server, maxServerLen)
+	return s
+}
+
 // clean makes s a delimiter-safe segment of at most maxLen characters (no
 // limit when 0) and reports whether it came back unchanged.
 func clean(s string, maxLen int) (string, bool) {

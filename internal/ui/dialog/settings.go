@@ -31,6 +31,7 @@ type SettingsTab int
 
 const (
 	SettingsTabGeneral SettingsTab = iota
+	SettingsTabTools
 	SettingsTabSummarization
 	SettingsTabStorage
 	SettingsTabStats
@@ -39,10 +40,11 @@ const (
 
 var settingsTabLabels = []string{
 	"1 General",
-	"2 Summarization",
-	"3 Storage",
-	"4 Stats",
-	"5 Panels",
+	"2 Tools",
+	"3 Summarization",
+	"4 Storage",
+	"5 Stats",
+	"6 Panels",
 }
 
 // ActionOpenSettings opens the full-screen Settings dialog on a specific tab.
@@ -114,7 +116,23 @@ type Settings struct {
 	projectAllowedTools []string
 	projectBlockedTools []string
 
-	// Tab 2: Summarization (consolidates Summarization popover).
+	// Tab 2: Tools whitelist / blacklist toggle UI.
+	toolsMode         toolPolicyMode
+	toolsScope        config.Scope
+	toolsFilter       string
+	toolsFiltering    bool
+	toolsRows         []toolToggleRow
+	toolsCursor       int
+	toolsScroll       int
+	toolsHoveredRow   int
+	toolsRowSpans     []toolRowSpan
+	toolsModeSpans    []uv.Rectangle
+	toolsScopeSpans   []uv.Rectangle
+	toolsGroupSpecs   []config.ToolGroupSpec
+	toolsBuiltinSpecs []config.ToolEntrySpec
+	toolsMCPServers   []string
+
+	// Tab 3: Summarization (consolidates Summarization popover).
 	sumCursor    int
 	sumDisabled  bool
 	sumCap       int64
@@ -142,22 +160,46 @@ type Settings struct {
 	statsData        *stats.Stats
 	statsScroll      int
 
-	// Tab 5: Consolidated Workspace / Tool Panels Hub.
+	// Tab 6: Consolidated Workspace / Tool Panels Hub.
 	panelCursor int
 	panels      []settingsPanelEntry
 
+	tabSpans   []uv.Rectangle
+	hoveredTab int
+
 	help help.Model
 	km   struct {
-		Tab     key.Binding
-		Nav     key.Binding
-		Select  key.Binding
-		Refresh key.Binding
-		Scope   key.Binding
-		Close   key.Binding
+		Tab        key.Binding
+		Nav        key.Binding
+		Select     key.Binding
+		Mode       key.Binding
+		ToolsScope key.Binding
+		Filter     key.Binding
+		Refresh    key.Binding
+		Scope      key.Binding
+		Close      key.Binding
 	}
 }
 
-var _ Dialog = (*Settings)(nil)
+var (
+	_ Dialog              = (*Settings)(nil)
+	_ FullScreenDialog    = (*Settings)(nil)
+	_ PointerTargetDialog = (*Settings)(nil)
+)
+
+// FullScreen implements [FullScreenDialog].
+func (*Settings) FullScreen() bool { return true }
+
+// PointerAt implements [PointerTargetDialog].
+func (s *Settings) PointerAt(x, y int) bool {
+	if hitFullScreenTab(s.tabSpans, x, y) >= 0 {
+		return true
+	}
+	if s.tab == SettingsTabTools {
+		return s.toolsPointerAt(x, y)
+	}
+	return false
+}
 
 // NewSettings builds the full-screen Settings screen opened on initialTab.
 func NewSettings(com *common.Common, initialTab SettingsTab) *Settings {
@@ -210,6 +252,7 @@ func NewSettings(com *common.Common, initialTab SettingsTab) *Settings {
 		snapshotDays:   cleanup.EffectiveSnapshotRetentionDays(),
 		logDays:        cleanup.EffectiveLogRetentionDays(),
 		archivedDays:   cleanup.EffectiveArchivedSessionPruneDays(),
+		hoveredTab:     -1,
 	}
 
 	s.input = textinput.New()
@@ -217,13 +260,17 @@ func NewSettings(com *common.Common, initialTab SettingsTab) *Settings {
 	s.input.SetStyles(com.Styles.TextInput)
 	s.input.CharLimit = 256
 
+	s.initToolsState(cfg)
 	s.panels = s.buildPanelEntries(cfg)
 
 	s.help = help.New()
 	s.help.Styles = com.Styles.Help
-	s.km.Tab = key.NewBinding(key.WithKeys("tab", "shift+tab", "1", "2", "3", "4", "5"), key.WithHelp("tab/1-5", "tabs"))
+	s.km.Tab = key.NewBinding(key.WithKeys("tab", "shift+tab", "1", "2", "3", "4", "5", "6"), key.WithHelp("tab/1-6", "tabs"))
 	s.km.Nav = key.NewBinding(key.WithKeys("up", "down", "k", "j"), key.WithHelp("↑/↓", "navigate"))
 	s.km.Select = key.NewBinding(key.WithKeys("enter", "space"), key.WithHelp("enter", "toggle/edit"))
+	s.km.Mode = key.NewBinding(key.WithKeys("m", "b", "w"), key.WithHelp("m/b/w", "mode"))
+	s.km.ToolsScope = key.NewBinding(key.WithKeys("g"), key.WithHelp("g", "scope"))
+	s.km.Filter = key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "filter"))
 	s.km.Refresh = key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "refresh"))
 	s.km.Scope = key.NewBinding(key.WithKeys("a"), key.WithHelp("a", "all/current"))
 	s.km.Close = CloseKey
@@ -342,6 +389,9 @@ func (s *Settings) loadStatsCmd(allProjects bool) tea.Cmd {
 
 // ShortHelp implements [help.KeyMap].
 func (s *Settings) ShortHelp() []key.Binding {
+	if s.tab == SettingsTabTools {
+		return []key.Binding{s.km.Tab, s.km.Nav, s.km.Select, s.km.Mode, s.km.ToolsScope, s.km.Filter, s.km.Close}
+	}
 	if s.tab == SettingsTabStats {
 		return []key.Binding{s.km.Tab, s.km.Nav, s.km.Scope, s.km.Refresh, s.km.Close}
 	}
@@ -359,6 +409,46 @@ func (s *Settings) FullHelp() [][]key.Binding {
 // HandleMsg implements [Dialog].
 func (s *Settings) HandleMsg(msg tea.Msg) Action {
 	switch m := msg.(type) {
+	case tea.MouseMotionMsg:
+		s.hoveredTab = hitFullScreenTab(s.tabSpans, m.X, m.Y)
+		if s.tab == SettingsTabTools {
+			s.handleToolsHover(m.X, m.Y)
+		} else {
+			s.toolsHoveredRow = -1
+		}
+		return nil
+	case tea.MouseClickMsg:
+		if m.Button == uv.MouseLeft {
+			if idx := hitFullScreenTab(s.tabSpans, m.X, m.Y); idx >= 0 && idx < len(settingsTabLabels) {
+				if s.editing {
+					s.editing = false
+					s.input.Blur()
+				}
+				s.toolsFiltering = false
+				s.tab = SettingsTab(idx)
+				s.errMsg = ""
+				return s.onTabActivated()
+			}
+			if s.tab == SettingsTabTools && !s.toolsFiltering {
+				s.handleToolsClick(m.X, m.Y)
+			}
+		}
+		return nil
+	case tea.MouseWheelMsg:
+		if s.tab == SettingsTabTools {
+			if m.Button == uv.MouseWheelUp {
+				s.handleToolsWheel(-1)
+			} else if m.Button == uv.MouseWheelDown {
+				s.handleToolsWheel(1)
+			}
+		} else if s.tab == SettingsTabStats {
+			if m.Button == uv.MouseWheelUp && s.statsScroll > 0 {
+				s.statsScroll = max(0, s.statsScroll-3)
+			} else if m.Button == uv.MouseWheelDown {
+				s.statsScroll += 3
+			}
+		}
+		return nil
 	case settingsStorageLoadedMsg:
 		s.storageLoading = false
 		if m.err != nil {
@@ -405,6 +495,9 @@ func (s *Settings) HandleMsg(msg tea.Msg) Action {
 	if s.editing {
 		return s.handleEditingKey(press)
 	}
+	if s.tab == SettingsTabTools && s.toolsFiltering {
+		return s.handleToolsKey(press)
+	}
 
 	if key.Matches(press, CloseKey) {
 		return ActionClose{}
@@ -423,15 +516,18 @@ func (s *Settings) HandleMsg(msg tea.Msg) Action {
 		s.tab = SettingsTabGeneral
 		return s.onTabActivated()
 	case "2":
-		s.tab = SettingsTabSummarization
+		s.tab = SettingsTabTools
 		return s.onTabActivated()
 	case "3":
-		s.tab = SettingsTabStorage
+		s.tab = SettingsTabSummarization
 		return s.onTabActivated()
 	case "4":
-		s.tab = SettingsTabStats
+		s.tab = SettingsTabStorage
 		return s.onTabActivated()
 	case "5":
+		s.tab = SettingsTabStats
+		return s.onTabActivated()
+	case "6":
 		s.tab = SettingsTabPanels
 		return s.onTabActivated()
 	}
@@ -439,6 +535,8 @@ func (s *Settings) HandleMsg(msg tea.Msg) Action {
 	switch s.tab {
 	case SettingsTabGeneral:
 		return s.handleGeneralKey(press)
+	case SettingsTabTools:
+		return s.handleToolsKey(press)
 	case SettingsTabSummarization:
 		return s.handleSummarizationKey(press)
 	case SettingsTabStorage:
@@ -670,9 +768,13 @@ func (s *Settings) handleGeneralKey(press tea.KeyPressMsg) Action {
 		case 9:
 			return s.startEdit(strings.Join(s.blockedCommands, ", "))
 		case 10:
-			return s.startEdit(strings.Join(s.projectAllowedTools, ", "))
+			s.toolsMode = toolPolicyWhitelist
+			s.tab = SettingsTabTools
+			s.rebuildToolRows()
 		case 11:
-			return s.startEdit(strings.Join(s.projectBlockedTools, ", "))
+			s.toolsMode = toolPolicyBlacklist
+			s.tab = SettingsTabTools
+			s.rebuildToolRows()
 		}
 	}
 	return nil
@@ -795,55 +897,55 @@ func (s *Settings) handlePanelsKey(press tea.KeyPressMsg) Action {
 // Draw implements [Dialog].
 func (s *Settings) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 	t := s.com.Styles
-	width := max(56, min(124, area.Dx()-2))
-	height := max(20, min(40, area.Dy()-2))
-	innerWidth := max(24, width-t.Dialog.View.GetHorizontalFrameSize())
-	innerHeight := max(10, height-t.Dialog.View.GetVerticalFrameSize())
+	g := fullScreenGeometry(area)
 
-	title := common.DialogTitle(t, "Crux Settings & Statistics", innerWidth, t.Dialog.TitleGradFromColor, t.Dialog.TitleGradToColor)
+	title := common.DialogTitle(t, "Crux Settings & Statistics", g.innerWidth, t.Dialog.TitleGradFromColor, t.Dialog.TitleGradToColor)
 
-	tabParts := make([]string, 0, len(settingsTabLabels))
-	for i, label := range settingsTabLabels {
-		if SettingsTab(i) == s.tab {
-			tabParts = append(tabParts, t.Dialog.SelectedItem.Padding(0, 1).Render(label))
-		} else {
-			tabParts = append(tabParts, t.Dialog.SecondaryText.Padding(0, 1).Render(label))
-		}
-	}
-	tabBar := ansi.Truncate(strings.Join(tabParts, " "), innerWidth, "…")
+	tabY := g.originY + lipgloss.Height(title)
+	tabBar, spans := renderFullScreenTabs(t, settingsTabLabels, int(s.tab), s.hoveredTab, g.innerWidth, g.originX, tabY)
+	s.tabSpans = spans
+	divider := fullScreenDivider(t, g.innerWidth)
 
 	var banner string
 	switch {
 	case s.errMsg != "":
-		banner = t.Tool.HookDenied.Render("Error: ") + t.Dialog.NormalItem.Render(ansi.Truncate(s.errMsg, max(10, innerWidth-8), "…"))
+		banner = t.Tool.HookDenied.Render("Error: ") + t.Dialog.NormalItem.Render(ansi.Truncate(s.errMsg, max(10, g.innerWidth-8), "…"))
 	case s.status != "":
-		banner = t.Tool.HookOK.Render("● ") + t.Dialog.NormalItem.Render(ansi.Truncate(s.status, max(10, innerWidth-3), "…"))
+		banner = t.Tool.HookOK.Render("● ") + t.Dialog.NormalItem.Render(ansi.Truncate(s.status, max(10, g.innerWidth-3), "…"))
 	default:
-		banner = t.Dialog.SecondaryText.Render(ansi.Truncate("User-level config: "+home.Short(config.GlobalConfigData()), innerWidth, "…"))
+		banner = t.Dialog.SecondaryText.Render(ansi.Truncate("User-level config: "+home.Short(config.GlobalConfigData()), g.innerWidth, "…"))
 	}
 
-	helpLine := renderDialogHelp(t, &s.help, s, innerWidth)
-	chromeLines := lipgloss.Height(title) + 1 + lipgloss.Height(tabBar) + 1 + lipgloss.Height(banner) + 1 + lipgloss.Height(helpLine) + 1
-	bodyHeight := max(6, innerHeight-chromeLines)
+	helpLine := renderDialogHelp(t, &s.help, s, g.innerWidth)
+	chromeLines := lipgloss.Height(title) + lipgloss.Height(tabBar) + lipgloss.Height(divider) + lipgloss.Height(banner) + lipgloss.Height(helpLine) + 1
+	bodyHeight := max(6, g.innerH-chromeLines)
+	bodyY := tabY + lipgloss.Height(tabBar) + lipgloss.Height(divider) + lipgloss.Height(banner)
 
 	var body string
 	switch s.tab {
 	case SettingsTabGeneral:
-		body = s.drawGeneralTab(innerWidth, bodyHeight)
+		body = s.drawGeneralTab(g.innerWidth, bodyHeight)
+	case SettingsTabTools:
+		body = s.drawToolsTab(g.innerWidth, bodyHeight, g.originX, bodyY)
 	case SettingsTabSummarization:
-		body = s.drawSummarizationTab(innerWidth, bodyHeight)
+		body = s.drawSummarizationTab(g.innerWidth, bodyHeight)
 	case SettingsTabStorage:
-		body = s.drawStorageTab(innerWidth, bodyHeight)
+		body = s.drawStorageTab(g.innerWidth, bodyHeight)
 	case SettingsTabStats:
-		body = s.drawStatsTab(innerWidth, bodyHeight)
+		body = s.drawStatsTab(g.innerWidth, bodyHeight)
 	case SettingsTabPanels:
-		body = s.drawPanelsTab(innerWidth, bodyHeight)
+		body = s.drawPanelsTab(g.innerWidth, bodyHeight)
 	}
+	bodyBox := lipgloss.NewStyle().Width(g.innerWidth).Height(bodyHeight).MaxHeight(bodyHeight).Render(body)
 
-	content := lipgloss.JoinVertical(lipgloss.Left, title, tabBar, banner, body, helpLine)
-	view := t.Dialog.View.Width(width).Render(content)
-	DrawCenter(scr, area, view)
+	content := lipgloss.JoinVertical(lipgloss.Left, title, tabBar, divider, banner, bodyBox, helpLine)
+	drawFullScreenView(scr, area, t.Background, g.padX, g.padY, content)
 	return nil
+}
+
+func wrapPaneStyle(width int, st lipgloss.Style, text string) string {
+	inner := max(8, width-st.GetHorizontalFrameSize())
+	return st.Width(width).Render(ansi.Wrap(text, inner, ""))
 }
 
 func (s *Settings) drawTwoPane(innerWidth, bodyHeight int, left, right string) string {
@@ -853,8 +955,8 @@ func (s *Settings) drawTwoPane(innerWidth, bodyHeight int, left, right string) s
 	leftW := (innerWidth - 3) / 2
 	rightW := innerWidth - leftW - 3
 	leftBox := lipgloss.NewStyle().Width(leftW).Height(bodyHeight).MaxHeight(bodyHeight).Render(left)
-	sep := s.com.Styles.Dialog.SecondaryText.Render(strings.Repeat("│\n", max(0, bodyHeight-1)) + "│")
-	rightBox := lipgloss.NewStyle().Width(rightW).Height(bodyHeight).MaxHeight(bodyHeight).PaddingLeft(1).Render(right)
+	sep := s.com.Styles.Dialog.SecondaryText.Padding(0, 0).Render(strings.Repeat("│\n", max(0, bodyHeight-1)) + "│")
+	rightBox := lipgloss.NewStyle().Width(rightW).Height(bodyHeight).MaxHeight(bodyHeight).Render(right)
 	return lipgloss.JoinHorizontal(lipgloss.Top, leftBox, " ", sep, " ", rightBox)
 }
 
@@ -894,8 +996,8 @@ func (s *Settings) drawGeneralTab(innerWidth, bodyHeight int) string {
 		{"Unblocked Commands", formatCSVPreview(s.allowedCommands), "Comma-separated commands removed from the built-in blocklist (e.g. curl, systemctl, brew)."},
 		{"Extra Safe Commands", formatCSVPreview(s.safeCommands), "Comma-separated bash command prefixes that skip permission prompts (e.g. docker ps, kubectl get)."},
 		{"Extra Blocked Commands", formatCSVPreview(s.blockedCommands), "Comma-separated additional commands always blocked in bash (honored even if built-in blocklist is Off)."},
-		{"Project Allowed Tools", formatCSVPreview(s.projectAllowedTools), "Per-project allowlist of tool names, * globs, or @group aliases (empty allows all non-blocked tools; tool_palette stays available)."},
-		{"Project Blocked Tools", formatCSVPreview(s.projectBlockedTools), "Per-project denylist of tool names, * globs, or @group aliases (always overrides allowed tools and tool_palette)."},
+		{"Project Allowed Tools", formatCSVPreview(s.projectAllowedTools), "Per-project allowlist of tool names, * globs, or @group aliases (empty allows all non-blocked tools; tool_palette stays available). Press Enter to edit in the 2 Tools toggle UI."},
+		{"Project Blocked Tools", formatCSVPreview(s.projectBlockedTools), "Per-project denylist of tool names, * globs, or @group aliases (always overrides allowed tools and tool_palette). Press Enter to edit in the 2 Tools toggle UI."},
 	}
 
 	var leftLines []string
@@ -915,21 +1017,22 @@ func (s *Settings) drawGeneralTab(innerWidth, bodyHeight int) string {
 
 	cur := rows[s.genCursor]
 	rightW := max(24, innerWidth-leftW-3)
+	scopeLabel := "Global user config"
+	actionHint := "Press Enter to toggle or edit."
+	if s.genCursor >= 10 {
+		scopeLabel = "Workspace (per-project override)"
+		actionHint = "Press Enter to open interactive checkbox toggles in the 2 Tools tab."
+	}
 	rightLines := []string{
-		t.Dialog.TitleText.Render(cur.label),
+		wrapPaneStyle(rightW, t.Dialog.TitleText, cur.label),
 		"",
-		t.Dialog.NormalItem.Width(rightW - 1).Render(ansi.Wrap(cur.desc, max(10, rightW-2), "")),
+		wrapPaneStyle(rightW, t.Dialog.NormalItem, cur.desc),
 		"",
-		t.Dialog.SecondaryText.Render("Scope: " + func() string {
-			if s.genCursor >= 10 {
-				return "Workspace (per-project override)"
-			}
-			return "Global user config"
-		}()),
-		t.Dialog.SecondaryText.Render("Path:  " + home.Short(config.GlobalConfigData())),
+		wrapPaneStyle(rightW, t.Dialog.SecondaryText, "Scope: "+scopeLabel),
+		wrapPaneStyle(rightW, t.Dialog.SecondaryText, "Path:  "+home.Short(config.GlobalConfigData())),
 		"",
-		t.Dialog.SecondaryText.Render("Press Enter to toggle or edit."),
-		t.Dialog.SecondaryText.Render("Per-project cruxrc/crux.json still overrides when present."),
+		wrapPaneStyle(rightW, t.Dialog.SecondaryText, actionHint),
+		wrapPaneStyle(rightW, t.Dialog.SecondaryText, "Per-project cruxrc/crux.json still overrides when present."),
 	}
 	return s.drawTwoPane(innerWidth, bodyHeight, strings.Join(leftLines, "\n"), strings.Join(rightLines, "\n"))
 }
@@ -976,12 +1079,12 @@ func (s *Settings) drawSummarizationTab(innerWidth, bodyHeight int) string {
 	cur := rows[s.sumCursor]
 	rightW := max(24, innerWidth-leftW-3)
 	rightLines := []string{
-		t.Dialog.TitleText.Render(cur.label),
+		wrapPaneStyle(rightW, t.Dialog.TitleText, cur.label),
 		"",
-		t.Dialog.NormalItem.Width(rightW - 1).Render(ansi.Wrap(cur.desc, max(10, rightW-2), "")),
+		wrapPaneStyle(rightW, t.Dialog.NormalItem, cur.desc),
 		"",
-		t.Dialog.SecondaryText.Render("Saved globally to user config."),
-		t.Dialog.SecondaryText.Render("Applies to newly admitted turns."),
+		wrapPaneStyle(rightW, t.Dialog.SecondaryText, "Saved globally to user config."),
+		wrapPaneStyle(rightW, t.Dialog.SecondaryText, "Applies to newly admitted turns."),
 	}
 	return s.drawTwoPane(innerWidth, bodyHeight, strings.Join(leftLines, "\n"), strings.Join(rightLines, "\n"))
 }
@@ -1044,10 +1147,10 @@ func (s *Settings) drawStorageTab(innerWidth, bodyHeight int) string {
 	rep := s.storageReport
 	var rightLines []string
 	rightLines = append(rightLines,
-		t.Dialog.TitleText.Render("Centralized User Storage"),
-		t.Dialog.SecondaryText.Render(ansi.Truncate("Root:    "+home.Short(rep.WorkspacesRoot), rightW-1, "…")),
-		t.Dialog.SecondaryText.Render(ansi.Truncate("Active:  "+home.Short(rep.CurrentDataDir), rightW-1, "…")),
-		t.Dialog.SecondaryText.Render(fmt.Sprintf("Workspaces tracked: %d", rep.WorkspaceCount)),
+		wrapPaneStyle(rightW, t.Dialog.TitleText, "Centralized User Storage"),
+		wrapPaneStyle(rightW, t.Dialog.SecondaryText, "Root:   "+home.Short(rep.WorkspacesRoot)),
+		wrapPaneStyle(rightW, t.Dialog.SecondaryText, "Active: "+home.Short(rep.CurrentDataDir)),
+		wrapPaneStyle(rightW, t.Dialog.SecondaryText, fmt.Sprintf("Workspaces tracked: %d", rep.WorkspaceCount)),
 		"",
 	)
 	if s.storageLoading {
@@ -1215,11 +1318,11 @@ func (s *Settings) drawPanelsTab(innerWidth, bodyHeight int) string {
 	cur := s.panels[s.panelCursor]
 	rightW := max(24, innerWidth-leftW-3)
 	rightLines := []string{
-		t.Dialog.TitleText.Render(cur.title),
+		wrapPaneStyle(rightW, t.Dialog.TitleText, cur.title),
 		"",
-		t.Dialog.NormalItem.Width(rightW - 1).Render(ansi.Wrap(cur.summary, max(10, rightW-2), "")),
+		wrapPaneStyle(rightW, t.Dialog.NormalItem, cur.summary),
 		"",
-		t.Dialog.SecondaryText.Render("Press Enter to open."),
+		wrapPaneStyle(rightW, t.Dialog.SecondaryText, "Press Enter to open."),
 	}
 	return s.drawTwoPane(innerWidth, bodyHeight, strings.Join(leftLines, "\n"), strings.Join(rightLines, "\n"))
 }

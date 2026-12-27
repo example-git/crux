@@ -945,10 +945,13 @@ func (runtime *Manager) createSession(ctx context.Context, cfg *config.ConfigSto
 		},
 		&mcp.ClientOptions{
 			ToolListChangedHandler: func(context.Context, *mcp.ToolListChangedRequest) {
-				runtime.broker.Publish(pubsub.UpdatedEvent, Event{
-					Type: EventToolsListChanged,
-					Name: name,
-				})
+				go func() {
+					runtime.RefreshTools(runtime.ctx, cfg, name)
+					runtime.broker.Publish(pubsub.UpdatedEvent, Event{
+						Type: EventToolsListChanged,
+						Name: name,
+					})
+				}()
 			},
 			PromptListChangedHandler: func(context.Context, *mcp.PromptListChangedRequest) {
 				runtime.broker.Publish(pubsub.UpdatedEvent, Event{

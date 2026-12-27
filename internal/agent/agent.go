@@ -1473,9 +1473,23 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 						settings.OnAuthRefresh = modelAuthRefresh(largeModel, refreshAdmittedModel(&largeModel, func() Model { return runtime.LargeModel }, call.OnAuthRefresh))
 						settings.ModelProvider = func() fantasy.LanguageModel { return wrapModel(largeModel) }
 						prepared.Settings = &settings
+					} else if !next.Snapshot.SamePublication(runtime.Snapshot) || !sameAgentToolNames(next.Tools, runtime.Tools) {
+						runtime.Snapshot = next.Snapshot
+						runtime.Tools = next.Tools
+						runtime.PlanModeTools = next.PlanModeTools
+						agentTools, planModeTools = runtime.Tools, runtime.PlanModeTools
+						if call.InstructionIsolation {
+							var isolationErr error
+							agentTools, isolationErr = isolatedTools(agentTools, call.InstructionIsolationTools, true)
+							if isolationErr != nil {
+								return callContext, prepared, isolationErr
+							}
+							planModeTools, _ = isolatedTools(planModeTools, call.InstructionIsolationTools, false)
+						}
 					}
 				}
 				callContext = context.WithValue(callContext, sessionRuntimeKey{}, runtime.Snapshot)
+				callContext = context.WithValue(callContext, sessionInstalledRuntimeKey{}, runtime)
 				prepared.Model = wrapModel(largeModel)
 				prepared.Messages = cloneFantasyMessages(options.Messages)
 				if largeModel.AnthropicEfficiency == nil {
@@ -1489,15 +1503,16 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 					return callContext, prepared, fmt.Errorf("failed to refresh session mode: %w", getSessionErr)
 				}
 				stepTools := toolsForSessionMode(currentSession.Mode, agentTools, planModeTools)
+				liveCfg := runtime.Snapshot.Config()
 				var liveOpts *config.Options
 				var dataDir string
-				if cfg := runtime.Snapshot.Config(); cfg != nil {
-					liveOpts = cfg.Options
+				if liveCfg != nil {
+					liveOpts = liveCfg.Options
 					if liveOpts != nil {
 						dataDir = liveOpts.DataDirectory
 					}
 				}
-				stepTools = a.filterStepToolsForPalette(call.SessionID, stepTools, agentTools, liveOpts, largeModel)
+				stepTools = a.filterStepToolsForPalette(call.SessionID, stepTools, agentTools, liveCfg, liveOpts, largeModel, currentSession.Mode, currentSession.Goal.Active())
 				if !modelUsesCodexRuntime(largeModel) {
 					stepTools = capToolResults(stepTools, toolSpillDir(dataDir), toolResultLimit(int64(largeModel.CatalogModel.ContextWindow)))
 				}

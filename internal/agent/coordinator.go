@@ -1587,20 +1587,7 @@ func (c *coordinator) buildToolsForSkillsWithWorkingDir(ctx context.Context, age
 	}
 
 	if !isSubAgent && slices.Contains(agent.AllowedTools, config.ToolPaletteName) {
-		if sa, ok := c.currentAgent.(*sessionAgent); ok {
-			allTools = append(allTools, sa.newToolPaletteTool(
-				"",
-				func() []fantasy.AgentTool { return sa.Runtime().Tools },
-				func() *config.Options {
-					rt := sa.Runtime()
-					if cfg := rt.Snapshot.Config(); cfg != nil {
-						return cfg.Options
-					}
-					return c.cfg.Config().Options
-				},
-				func() Model { return sa.Runtime().LargeModel },
-			))
-		}
+		allTools = append(allTools, c.newCoordinatorToolPaletteTool())
 	}
 
 	var filteredTools []fantasy.AgentTool

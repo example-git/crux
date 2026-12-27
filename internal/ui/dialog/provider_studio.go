@@ -124,6 +124,9 @@ type ProviderStudio struct {
 	importRef    textinput.Model
 	importReport *providerplugin.DiagnosticReport
 
+	tabSpans   []uv.Rectangle
+	hoveredTab int
+
 	help help.Model
 	km   struct {
 		Tab    key.Binding
@@ -135,7 +138,19 @@ type ProviderStudio struct {
 	}
 }
 
-var _ Dialog = (*ProviderStudio)(nil)
+var (
+	_ Dialog              = (*ProviderStudio)(nil)
+	_ FullScreenDialog    = (*ProviderStudio)(nil)
+	_ PointerTargetDialog = (*ProviderStudio)(nil)
+)
+
+// FullScreen implements [FullScreenDialog].
+func (*ProviderStudio) FullScreen() bool { return true }
+
+// PointerAt implements [PointerTargetDialog].
+func (s *ProviderStudio) PointerAt(x, y int) bool {
+	return hitFullScreenTab(s.tabSpans, x, y) >= 0
+}
 
 // NewProviderStudio constructs the unified full-screen Provider Studio dialog.
 func NewProviderStudio(com *common.Common, isOnboarding bool) *ProviderStudio {
@@ -158,6 +173,7 @@ func NewProviderStudioWithService(com *common.Common, isOnboarding bool, svc pro
 		com:             com,
 		service:         svc,
 		isOnboarding:    isOnboarding,
+		hoveredTab:      -1,
 		installedFilter: makeInput("Filter installed providers..."),
 		setupFilter:     makeInput("Filter official APIs, local servers, & 26 presets..."),
 		setupAll:        providertemplates.All(),
@@ -561,6 +577,18 @@ func (s *ProviderStudio) HandleMsg(msg tea.Msg) Action {
 			}
 		}
 		return nil
+	case tea.MouseMotionMsg:
+		s.hoveredTab = hitFullScreenTab(s.tabSpans, msg.X, msg.Y)
+		return nil
+	case tea.MouseClickMsg:
+		if msg.Button == uv.MouseLeft {
+			if idx := hitFullScreenTab(s.tabSpans, msg.X, msg.Y); idx >= 0 && idx < len(studioTabLabels) {
+				if !s.confirmRemoveActive {
+					s.setTab(studioTab(idx))
+				}
+			}
+		}
+		return nil
 	case tea.KeyPressMsg:
 		return s.handleKey(msg)
 	}
@@ -960,66 +988,57 @@ func (s *ProviderStudio) handleImportBundleKey(msg tea.KeyPressMsg) Action {
 // Draw implements [Dialog].
 func (s *ProviderStudio) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 	t := s.com.Styles
-	width := max(52, min(118, area.Dx()-2))
-	height := max(18, min(38, area.Dy()-2))
-	innerWidth := max(24, width-t.Dialog.View.GetHorizontalFrameSize())
-	innerHeight := max(10, height-t.Dialog.View.GetVerticalFrameSize())
+	g := fullScreenGeometry(area)
 
 	titleText := "Provider Studio"
 	if s.isOnboarding {
 		titleText = "Welcome to Crux · Provider Studio"
 	}
-	title := common.DialogTitle(t, titleText, innerWidth, t.Dialog.TitleGradFromColor, t.Dialog.TitleGradToColor)
+	title := common.DialogTitle(t, titleText, g.innerWidth, t.Dialog.TitleGradFromColor, t.Dialog.TitleGradToColor)
 
-	// Tab bar (styled individually per segment).
-	tabParts := make([]string, 0, len(studioTabLabels))
-	for i, label := range studioTabLabels {
-		if studioTab(i) == s.tab {
-			tabParts = append(tabParts, t.Dialog.SelectedItem.Padding(0, 1).Render(label))
-		} else {
-			tabParts = append(tabParts, t.Dialog.SecondaryText.Padding(0, 1).Render(label))
-		}
-	}
-	tabBar := ansi.Truncate(strings.Join(tabParts, " "), innerWidth, "…")
+	tabY := g.originY + lipgloss.Height(title)
+	tabBar, spans := renderFullScreenTabs(t, studioTabLabels, int(s.tab), s.hoveredTab, g.innerWidth, g.originX, tabY)
+	s.tabSpans = spans
+	divider := fullScreenDivider(t, g.innerWidth)
 
 	// Optional status / error banner.
 	var banner string
 	switch {
 	case s.errMsg != "":
-		banner = t.Tool.HookDenied.Render("Error: ") + t.Dialog.NormalItem.Render(ansi.Truncate(s.errMsg, max(10, innerWidth-8), "…"))
+		banner = t.Tool.HookDenied.Render("Error: ") + t.Dialog.NormalItem.Render(ansi.Truncate(s.errMsg, max(10, g.innerWidth-8), "…"))
 	case s.status != "":
-		banner = t.Tool.HookOK.Render("● ") + t.Dialog.NormalItem.Render(ansi.Truncate(s.status, max(10, innerWidth-3), "…"))
+		banner = t.Tool.HookOK.Render("● ") + t.Dialog.NormalItem.Render(ansi.Truncate(s.status, max(10, g.innerWidth-3), "…"))
 	case s.isOnboarding:
-		banner = t.Dialog.SecondaryText.Render(ansi.Truncate("Add an official API, local Ollama/vLLM server, preset, or import your own bundle — then press ctrl+o to choose a model.", innerWidth, "…"))
+		banner = t.Dialog.SecondaryText.Render(ansi.Truncate("Add an official API, local Ollama/vLLM server, preset, or import your own bundle — then press ctrl+o to choose a model.", g.innerWidth, "…"))
 	}
 
-	helpLine := renderDialogHelp(t, &s.help, s, innerWidth)
-	chromeLines := lipgloss.Height(title) + 1 + lipgloss.Height(tabBar) + 1 + lipgloss.Height(helpLine) + 1
+	helpLine := renderDialogHelp(t, &s.help, s, g.innerWidth)
+	chromeLines := lipgloss.Height(title) + lipgloss.Height(tabBar) + lipgloss.Height(divider) + lipgloss.Height(helpLine) + 1
 	if banner != "" {
-		chromeLines += lipgloss.Height(banner) + 1
+		chromeLines += lipgloss.Height(banner)
 	}
-	bodyHeight := max(6, innerHeight-chromeLines)
+	bodyHeight := max(6, g.innerH-chromeLines)
 
 	var body string
 	switch s.tab {
 	case studioTabInstalled:
-		body = s.drawInstalledTab(innerWidth, bodyHeight)
+		body = s.drawInstalledTab(g.innerWidth, bodyHeight)
 	case studioTabQuickSetup:
-		body = s.drawQuickSetupTab(innerWidth, bodyHeight)
+		body = s.drawQuickSetupTab(g.innerWidth, bodyHeight)
 	case studioTabCustomBuilder:
-		body = s.drawCustomBuilderTab(innerWidth, bodyHeight)
+		body = s.drawCustomBuilderTab(g.innerWidth, bodyHeight)
 	case studioTabImportBundle:
-		body = s.drawImportBundleTab(innerWidth, bodyHeight)
+		body = s.drawImportBundleTab(g.innerWidth, bodyHeight)
 	}
+	bodyBox := lipgloss.NewStyle().Width(g.innerWidth).Height(bodyHeight).MaxHeight(bodyHeight).Render(body)
 
-	parts := []string{title, tabBar}
+	parts := []string{title, tabBar, divider}
 	if banner != "" {
 		parts = append(parts, banner)
 	}
-	parts = append(parts, body, helpLine)
+	parts = append(parts, bodyBox, helpLine)
 	content := lipgloss.JoinVertical(lipgloss.Left, parts...)
-	view := t.Dialog.View.Width(width).Render(content)
-	DrawCenter(scr, area, view)
+	drawFullScreenView(scr, area, t.Background, g.padX, g.padY, content)
 	return nil
 }
 

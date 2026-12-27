@@ -10,17 +10,23 @@ import (
 	fantasy "github.com/example-git/crux/foundation"
 	"github.com/example-git/crux/internal/agent/tools"
 	"github.com/example-git/crux/internal/config"
+	"github.com/example-git/crux/internal/mcpname"
+	"github.com/example-git/crux/internal/session"
 )
 
 type ToolPaletteParams struct {
 	Action string   `json:"action" enum:"list,enable,disable,set,reset" description:"Action to perform: list available/active tools, enable tools, disable tools, set the exact active tool list, or reset to defaults"`
-	Tools  []string `json:"tools,omitempty" description:"Tool names, * globs (e.g. mcp__docker__*), or @group aliases (@readonly, @edit, @exec, @web, @lsp, @mcp, @memory, @project, @subagent, @traffic)"`
+	Tools  []string `json:"tools,omitempty" description:"Tool names, * globs (e.g. mcp__docker__*), or @group aliases (@bg, @edit, @exec, @lsp, @mcp, @memory, @plan, @project, @readonly, @subagent, @traffic, @web)"`
 }
 
 type sessionToolPalette struct {
-	mu          sync.Mutex
-	active      map[string]bool
-	initialized bool
+	mu                sync.Mutex
+	active            map[string]bool
+	initialized       bool
+	initialMCPServers map[string]bool
+	seededMCPServers  map[string]bool
+	knownMCPTools     map[string]bool
+	dynamicMCPTools   map[string]bool
 }
 
 func (a *sessionAgent) paletteForSession(sessionID string) *sessionToolPalette {
@@ -40,6 +46,29 @@ func (a *sessionAgent) paletteForSession(sessionID string) *sessionToolPalette {
 	return created
 }
 
+func catalogHasToolPalette(catalog []fantasy.AgentTool) bool {
+	for _, t := range catalog {
+		if t.Info().Name == config.ToolPaletteName {
+			return true
+		}
+	}
+	return false
+}
+
+func enabledMCPServers(cfg *config.Config) map[string]bool {
+	out := make(map[string]bool)
+	if cfg == nil {
+		return out
+	}
+	for name, mcpCfg := range cfg.MCP {
+		if mcpCfg.Disabled {
+			continue
+		}
+		out[mcpname.ServerSegment(name)] = true
+	}
+	return out
+}
+
 func initialPaletteActiveSet(catalog []fantasy.AgentTool, opts *config.Options, model Model) map[string]bool {
 	active := make(map[string]bool, len(catalog))
 	var defaultActive []string
@@ -47,6 +76,7 @@ func initialPaletteActiveSet(catalog []fantasy.AgentTool, opts *config.Options, 
 		defaultActive = opts.DefaultActiveTools
 	}
 	trimmed := compactOmittedToolsForModel(model)
+	useBaseline := len(defaultActive) == 0 && catalogHasToolPalette(catalog)
 	for _, t := range catalog {
 		name := t.Info().Name
 		if name == config.ToolPaletteName {
@@ -62,12 +92,133 @@ func initialPaletteActiveSet(catalog []fantasy.AgentTool, opts *config.Options, 
 		if slices.Contains(trimmed, name) {
 			continue
 		}
+		if useBaseline {
+			if slices.Contains(config.DefaultBaselineActiveTools, name) {
+				active[name] = true
+			}
+			continue
+		}
 		active[name] = true
 	}
 	return active
 }
 
-func (a *sessionAgent) filterStepToolsForPalette(sessionID string, stepTools []fantasy.AgentTool, fullCatalog []fantasy.AgentTool, opts *config.Options, model Model) []fantasy.AgentTool {
+func (p *sessionToolPalette) ensureMapsLocked() {
+	if p.active == nil {
+		p.active = make(map[string]bool)
+	}
+	if p.initialMCPServers == nil {
+		p.initialMCPServers = make(map[string]bool)
+	}
+	if p.seededMCPServers == nil {
+		p.seededMCPServers = make(map[string]bool)
+	}
+	if p.knownMCPTools == nil {
+		p.knownMCPTools = make(map[string]bool)
+	}
+	if p.dynamicMCPTools == nil {
+		p.dynamicMCPTools = make(map[string]bool)
+	}
+}
+
+func (p *sessionToolPalette) initLocked(catalog []fantasy.AgentTool, cfg *config.Config, opts *config.Options, model Model) {
+	p.active = initialPaletteActiveSet(catalog, opts, model)
+	p.initialMCPServers = enabledMCPServers(cfg)
+	p.seededMCPServers = make(map[string]bool)
+	p.knownMCPTools = make(map[string]bool)
+	p.dynamicMCPTools = make(map[string]bool)
+	for _, t := range catalog {
+		name := t.Info().Name
+		if parts, ok := mcpname.Parse(name); ok {
+			p.initialMCPServers[parts.Server] = true
+			p.seededMCPServers[parts.Server] = true
+			p.knownMCPTools[name] = true
+		}
+	}
+	p.initialized = true
+}
+
+func (p *sessionToolPalette) reconcileDynamicMCPLocked(catalog []fantasy.AgentTool, cfg *config.Config, opts *config.Options) {
+	p.ensureMapsLocked()
+	if cfg != nil {
+		currentEnabled := enabledMCPServers(cfg)
+		for srv := range p.initialMCPServers {
+			if !currentEnabled[srv] {
+				delete(p.initialMCPServers, srv)
+			}
+		}
+		for srv := range p.seededMCPServers {
+			if !currentEnabled[srv] {
+				delete(p.seededMCPServers, srv)
+			}
+		}
+		for name := range p.knownMCPTools {
+			parts, ok := mcpname.Parse(name)
+			if !ok || !currentEnabled[parts.Server] {
+				delete(p.knownMCPTools, name)
+				delete(p.dynamicMCPTools, name)
+				delete(p.active, name)
+			}
+		}
+	}
+
+	var defaultActive []string
+	if opts != nil {
+		defaultActive = opts.DefaultActiveTools
+	}
+
+	grouped := make(map[string][]string)
+	for _, t := range catalog {
+		name := t.Info().Name
+		if !opts.IsToolPermitted(name) {
+			continue
+		}
+		parts, ok := mcpname.Parse(name)
+		if !ok {
+			continue
+		}
+		grouped[parts.Server] = append(grouped[parts.Server], name)
+	}
+
+	for srv, names := range grouped {
+		if p.initialMCPServers[srv] && !p.seededMCPServers[srv] {
+			// Pre-configured startup MCP server finishing async connect: keep inactive by default.
+			p.seededMCPServers[srv] = true
+			for _, name := range names {
+				p.knownMCPTools[name] = true
+				if len(defaultActive) > 0 && config.MatchAnyToolPattern(defaultActive, name) {
+					p.active[name] = true
+				}
+			}
+			continue
+		}
+		// Either a mid-session added/enabled MCP server (!initialMCPServers[srv])
+		// or a new tool dynamically added to an already-seeded server (e.g. tools/list_changed).
+		p.seededMCPServers[srv] = true
+		for _, name := range names {
+			if p.knownMCPTools[name] {
+				continue
+			}
+			p.knownMCPTools[name] = true
+			p.dynamicMCPTools[name] = true
+			p.active[name] = true
+		}
+	}
+}
+
+func isPlanLifecycleTool(name string) bool {
+	switch name {
+	case tools.EnterPlanToolName, tools.ExitPlanToolName, tools.CompletePlanToolName:
+		return true
+	default:
+		return false
+	}
+}
+
+func (a *sessionAgent) filterStepToolsForPalette(sessionID string, stepTools []fantasy.AgentTool, fullCatalog []fantasy.AgentTool, cfg *config.Config, opts *config.Options, model Model, mode session.Mode, goalActive bool) []fantasy.AgentTool {
+	if opts == nil && cfg != nil {
+		opts = cfg.Options
+	}
 	p := a.paletteForSession(sessionID)
 	permitted := make([]fantasy.AgentTool, 0, len(stepTools))
 	for _, t := range stepTools {
@@ -80,30 +231,85 @@ func (a *sessionAgent) filterStepToolsForPalette(sessionID string, stepTools []f
 	}
 	p.mu.Lock()
 	if !p.initialized {
-		p.active = initialPaletteActiveSet(fullCatalog, opts, model)
-		p.initialized = true
+		p.initLocked(fullCatalog, cfg, opts, model)
+	} else {
+		p.reconcileDynamicMCPLocked(fullCatalog, cfg, opts)
 	}
 	active := p.active
 	p.mu.Unlock()
 
+	inPlan := mode.IsPlan()
 	out := make([]fantasy.AgentTool, 0, len(permitted))
 	for _, t := range permitted {
 		name := t.Info().Name
-		if name == config.ToolPaletteName || active[name] {
+		if name == config.ToolPaletteName || active[name] || (inPlan && isPlanLifecycleTool(name)) || (goalActive && name == tools.UpdateGoalToolName) {
 			out = append(out, t)
 		}
 	}
 	return out
 }
 
-func (a *sessionAgent) newToolPaletteTool(_ string, fullCatalogFn func() []fantasy.AgentTool, optsFn func() *config.Options, modelFn func() Model) fantasy.AgentTool {
+func sameAgentToolNames(a, b []fantasy.AgentTool) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].Info().Name != b[i].Info().Name {
+			return false
+		}
+	}
+	return true
+}
+
+func (c *coordinator) newCoordinatorToolPaletteTool() fantasy.AgentTool {
 	return fantasy.NewAgentTool(
 		config.ToolPaletteName,
-		"Inspect and manage which permitted tools are active in subsequent steps of this session. Supports exact tool names, * globs (e.g. mcp__docker__*), and @group aliases (@readonly, @edit, @exec, @web, @lsp, @mcp, @memory, @project, @subagent, @traffic). Operator-blocked tools cannot be enabled, and tool_palette cannot be disabled.",
+		"Inspect and manage which permitted tools are active in subsequent steps of this session. Only core coding tools start active by default (specialized packs start inactive to save context; mid-session added MCP servers/tools auto-enable). Supports exact tool names, * globs (e.g. mcp__docker__*), and @group aliases (@bg, @edit, @exec, @lsp, @mcp, @memory, @plan, @project, @readonly, @subagent, @traffic, @web). Operator-blocked tools cannot be enabled, and tool_palette cannot be disabled.",
+		func(ctx context.Context, params ToolPaletteParams, tc fantasy.ToolCall) (fantasy.ToolResponse, error) {
+			sa, ok := c.currentAgent.(*sessionAgent)
+			if !ok || sa == nil {
+				return fantasy.NewTextErrorResponse("tool_palette is unavailable in this session"), nil
+			}
+			rt := sa.runtimeForContext(ctx)
+			inner := sa.newToolPaletteTool(
+				"",
+				func() []fantasy.AgentTool { return rt.Tools },
+				func() *config.Config {
+					if cfg := rt.Snapshot.Config(); cfg != nil {
+						return cfg
+					}
+					return c.cfg.Config()
+				},
+				func() *config.Options {
+					if cfg := rt.Snapshot.Config(); cfg != nil {
+						return cfg.Options
+					}
+					return c.cfg.Config().Options
+				},
+				func() Model { return rt.LargeModel },
+			)
+			return inner.Run(ctx, tc)
+		},
+	)
+}
+
+func (a *sessionAgent) newToolPaletteTool(_ string, fullCatalogFn func() []fantasy.AgentTool, cfgFn func() *config.Config, optsFn func() *config.Options, modelFn func() Model) fantasy.AgentTool {
+	return fantasy.NewAgentTool(
+		config.ToolPaletteName,
+		"Inspect and manage which permitted tools are active in subsequent steps of this session. Only core coding tools start active by default (specialized packs start inactive to save context; mid-session added MCP servers/tools auto-enable). Supports exact tool names, * globs (e.g. mcp__docker__*), and @group aliases (@bg, @edit, @exec, @lsp, @mcp, @memory, @plan, @project, @readonly, @subagent, @traffic, @web). Operator-blocked tools cannot be enabled, and tool_palette cannot be disabled.",
 		func(ctx context.Context, params ToolPaletteParams, _ fantasy.ToolCall) (fantasy.ToolResponse, error) {
 			sessionID := tools.GetSessionFromContext(ctx)
 			catalog := fullCatalogFn()
-			opts := optsFn()
+			var cfg *config.Config
+			if cfgFn != nil {
+				cfg = cfgFn()
+			}
+			var opts *config.Options
+			if optsFn != nil {
+				opts = optsFn()
+			} else if cfg != nil {
+				opts = cfg.Options
+			}
 			model := modelFn()
 			p := a.paletteForSession(sessionID)
 			if p == nil {
@@ -125,8 +331,9 @@ func (a *sessionAgent) newToolPaletteTool(_ string, fullCatalogFn func() []fanta
 			p.mu.Lock()
 			defer p.mu.Unlock()
 			if !p.initialized {
-				p.active = initialPaletteActiveSet(catalog, opts, model)
-				p.initialized = true
+				p.initLocked(catalog, cfg, opts, model)
+			} else {
+				p.reconcileDynamicMCPLocked(catalog, cfg, opts)
 			}
 
 			matchPermitted := func(patterns []string) (matched []string, unmatched []string) {
@@ -225,7 +432,13 @@ func (a *sessionAgent) newToolPaletteTool(_ string, fullCatalogFn func() []fanta
 				p.active = next
 				return fantasy.NewTextResponse(formatStatus(fmt.Sprintf("Set active tools (%d matched)", len(matched)), unmatched)), nil
 			case "reset":
-				p.active = initialPaletteActiveSet(catalog, opts, model)
+				next := initialPaletteActiveSet(catalog, opts, model)
+				for name := range p.dynamicMCPTools {
+					if opts.IsToolPermitted(name) && slices.Contains(permittedNames, name) {
+						next[name] = true
+					}
+				}
+				p.active = next
 				return fantasy.NewTextResponse(formatStatus("Reset active tools to defaults.", nil)), nil
 			default:
 				return fantasy.NewTextErrorResponse(fmt.Sprintf("unknown action %q (expected list, enable, disable, set, or reset)", params.Action)), nil

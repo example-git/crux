@@ -55,3 +55,39 @@ func TestParseToolListCSV(t *testing.T) {
 	require.Nil(t, ParseToolListCSV("  "))
 	require.Equal(t, []string{"@readonly", "bash", "mcp__docker__*"}, ParseToolListCSV(" @readonly, bash , mcp__docker__*, bash "))
 }
+
+func TestDefaultBaselineAndCatalogSpecs(t *testing.T) {
+	t.Parallel()
+
+	require.Len(t, DefaultBaselineActiveTools, 14)
+	for _, name := range []string{"view", "ls", "search", "codebase_search", "edit", "multiedit", "write", "bash", "question", "todos", "skill_load", ToolPaletteName, "agent", "lsp_diagnostics"} {
+		require.Contains(t, DefaultBaselineActiveTools, name)
+	}
+
+	require.True(t, MatchToolPattern("@bg", "job_list"))
+	require.True(t, MatchToolPattern("@bg", "task_continue"))
+	require.True(t, MatchToolPattern("@bg", "subagent_script"))
+	require.True(t, MatchToolPattern("@plan", "enter_plan"))
+	require.True(t, MatchToolPattern("@plan", "exit_plan"))
+	require.True(t, MatchToolPattern("@plan", "complete_plan"))
+
+	groups := ToolGroupSpecs()
+	require.GreaterOrEqual(t, len(groups), 12)
+	for _, g := range groups {
+		require.NotEmpty(t, g.Name)
+		require.NotEmpty(t, g.Summary)
+		require.NotEmpty(t, g.Members)
+	}
+
+	builtins := BuiltinToolSpecs()
+	require.GreaterOrEqual(t, len(builtins), 50)
+	var defaultCount int
+	for _, spec := range builtins {
+		require.NotEmpty(t, spec.Name)
+		require.NotEmpty(t, spec.Summary)
+		if spec.DefaultActive {
+			defaultCount++
+		}
+	}
+	require.Equal(t, len(DefaultBaselineActiveTools), defaultCount)
+}
