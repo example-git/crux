@@ -5920,7 +5920,31 @@
         "config.Permissions": {
             "type": "object",
             "properties": {
+                "allow_metadata_fetch": {
+                    "type": "boolean"
+                },
+                "allowed_commands": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "allowed_tools": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "blocked_commands": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "disable_command_blocklist": {
+                    "type": "boolean"
+                },
+                "safe_commands": {
                     "type": "array",
                     "items": {
                         "type": "string"
@@ -6564,6 +6588,32 @@
                 "SelectedModelTypeSmall"
             ]
         },
+        "config.StorageCleanupConfig": {
+            "type": "object",
+            "properties": {
+                "archived_session_prune_days": {
+                    "type": "integer"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "log_retention_days": {
+                    "type": "integer"
+                },
+                "max_total_size_mb": {
+                    "type": "integer"
+                },
+                "snapshot_retention_days": {
+                    "type": "integer"
+                },
+                "task_retention_days": {
+                    "type": "integer"
+                },
+                "traffic_retention_days": {
+                    "type": "integer"
+                }
+            }
+        },
         "config.TUIOptions": {
             "type": "object",
             "properties": {
@@ -6864,6 +6914,9 @@
                     "items": {
                         "type": "string"
                     }
+                },
+                "storage_cleanup": {
+                    "$ref": "#/definitions/config.StorageCleanupConfig"
                 },
                 "summarization_context_cap": {
                     "type": "integer"

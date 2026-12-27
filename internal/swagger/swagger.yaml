@@ -413,7 +413,23 @@ definitions:
     type: object
   config.Permissions:
     properties:
+      allow_metadata_fetch:
+        type: boolean
+      allowed_commands:
+        items:
+          type: string
+        type: array
       allowed_tools:
+        items:
+          type: string
+        type: array
+      blocked_commands:
+        items:
+          type: string
+        type: array
+      disable_command_blocklist:
+        type: boolean
+      safe_commands:
         items:
           type: string
         type: array
@@ -887,6 +903,23 @@ definitions:
     x-enum-varnames:
     - SelectedModelTypeLarge
     - SelectedModelTypeSmall
+  config.StorageCleanupConfig:
+    properties:
+      archived_session_prune_days:
+        type: integer
+      enabled:
+        type: boolean
+      log_retention_days:
+        type: integer
+      max_total_size_mb:
+        type: integer
+      snapshot_retention_days:
+        type: integer
+      task_retention_days:
+        type: integer
+      traffic_retention_days:
+        type: integer
+    type: object
   config.TUIOptions:
     properties:
       compact_mode:
@@ -1098,6 +1131,8 @@ definitions:
         items:
           type: string
         type: array
+      storage_cleanup:
+        $ref: '#/definitions/config.StorageCleanupConfig'
       summarization_context_cap:
         type: integer
       summarization_fast_mode:
