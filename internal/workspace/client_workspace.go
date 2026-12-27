@@ -47,6 +47,7 @@ type ClientWorkspace struct {
 
 	mu                       sync.RWMutex
 	endpoint                 EndpointInfo
+	connectedClients         atomic.Int32
 	refreshSequence          atomic.Uint64
 	appliedRefresh           uint64
 	providerAuthReadSequence atomic.Uint64
@@ -107,6 +108,15 @@ func (cw *ClientWorkspace) EndpointInfo() EndpointInfo {
 		info.WorkspaceID = cw.ws.ID
 	}
 	cw.mu.RUnlock()
+	clients := int(cw.connectedClients.Load())
+	if cw.client != nil {
+		if live, ok := cw.client.WorkspaceConnectedClients(info.WorkspaceID); ok && live > 0 {
+			clients = live
+		}
+	}
+	if clients > info.ConnectedClients {
+		info.ConnectedClients = clients
+	}
 	return info
 }
 
@@ -129,7 +139,7 @@ func newClientWorkspace(c *client.Client, ws proto.Workspace, terminal bool) *Cl
 	}
 	mgr := skills.NewManager(nil, nil, states, options...)
 	subCtx, subCancel := context.WithCancel(context.Background())
-	return &ClientWorkspace{
+	cw := &ClientWorkspace{
 		authority:   newClientAuthority(c, ws),
 		client:      c,
 		ws:          ws,
@@ -139,6 +149,8 @@ func newClientWorkspace(c *client.Client, ws proto.Workspace, terminal bool) *Cl
 		subDone:     make(chan struct{}),
 		herdrClient: reporter,
 	}
+	cw.connectedClients.Store(int32(max(0, ws.ConnectedClients)))
+	return cw
 }
 
 // refreshWorkspace re-fetches the workspace from the server, updating
@@ -163,6 +175,9 @@ func (w *ClientWorkspace) refreshWorkspaceContext(ctx context.Context) error {
 	if w.ws.ID == workspaceID && sequence >= w.appliedRefresh && !olderClientAuthority(updated.Authority, w.ws.Authority) {
 		w.appliedRefresh = sequence
 		w.ws = *updated
+		if updated.ConnectedClients > 0 {
+			w.connectedClients.Store(int32(updated.ConnectedClients))
+		}
 	}
 	w.mu.Unlock()
 	return nil
@@ -946,7 +961,47 @@ func (w *ClientWorkspace) RefreshOAuthToken(ctx context.Context, scope config.Sc
 	if w.clientOwned() {
 		return w.mutateClientAuthority(ctx, func(store *config.ConfigStore) error {
 			for _, binding := range w.authority.accepted.Credentials {
-				if binding.Owner == owner && !binding.Unavailable && (binding.Account != nil || binding.OAuthToken != nil) {
+				if binding.Owner != owner || binding.Unavailable {
+					continue
+				}
+				if binding.ClientRelay {
+					localRuntime, err := w.authority.runtimeForRefresh(owner)
+					if err != nil {
+						return err
+					}
+					switch binding.AuthKind {
+					case config.AuthKindOAuthAccount:
+						expected, _ := w.authority.accepted.CapturedRelayedOAuthCredential(owner, binding.AccountID, binding.CredentialID)
+						if expected == nil {
+							var lookupErr error
+							expected, lookupErr = store.FindLocalOAuthAccountForRefresh(ctx, localRuntime, owner, binding.AccountID, binding.CredentialID)
+							if lookupErr != nil {
+								return lookupErr
+							}
+						}
+						if expected == nil {
+							return errors.New("accepted client runtime has no matching local OAuth account for this provider")
+						}
+						_, err = store.RefreshSelectedOAuthAccountForRuntime(ctx, scope, owner, *expected, true, localRuntime)
+						return err
+					case config.AuthKindOAuthToken:
+						_, expectedToken := w.authority.accepted.CapturedRelayedOAuthCredential(owner, "", binding.CredentialID)
+						if expectedToken == nil {
+							localProvider, ok := localRuntime.Config().Providers.Get(owner.ProviderID)
+							if ok && localProvider.OAuthToken != nil && config.OAuthTokenCredentialID(localProvider.OAuthToken) == binding.CredentialID {
+								expectedToken = localProvider.OAuthToken
+							}
+						}
+						if expectedToken == nil {
+							return errors.New("accepted client runtime has no matching local OAuth token for this provider")
+						}
+						_, err = store.RefreshProviderOAuthTokenForRuntime(ctx, scope, owner, expectedToken, localRuntime)
+						return err
+					default:
+						return errors.New("accepted client runtime has no OAuth credential for this provider")
+					}
+				}
+				if binding.Account != nil || binding.OAuthToken != nil {
 					runtime, err := w.authority.runtimeForRefresh(owner)
 					if err != nil {
 						return err
@@ -1256,6 +1311,18 @@ func (w *ClientWorkspace) runSubscription(send func(tuiloop.Msg)) {
 func (w *ClientWorkspace) runProtocolSubscription(send func(tuiloop.Msg), protocolEvents func(any)) {
 	w.subStarted.Store(true)
 	defer close(w.subDone)
+	if w.client != nil {
+		unsubPresence := w.client.OnWorkspacePresence(func(wsID string, count int) {
+			if wsID != w.workspaceID() || count < 0 {
+				return
+			}
+			w.connectedClients.Store(int32(count))
+			if send != nil {
+				send(PresenceEvent{Source: w, WorkspaceID: wsID, ConnectedClients: count})
+			}
+		})
+		defer unsubPresence()
+	}
 
 	backoff := channelReconnectInitialBackoff
 	degraded := false
@@ -1286,6 +1353,15 @@ func (w *ClientWorkspace) runProtocolSubscription(send func(tuiloop.Msg), protoc
 
 		attemptCtx, cancelAttempt := context.WithCancel(w.subCtx)
 		evc, err := w.subscribeAcceptedEvents(attemptCtx)
+		if err == nil && w.client != nil {
+			wsID := w.workspaceID()
+			if live, ok := w.client.WorkspaceConnectedClients(wsID); ok && live > 0 {
+				prev := w.connectedClients.Swap(int32(live))
+				if int32(live) != prev && send != nil {
+					send(PresenceEvent{Source: w, WorkspaceID: wsID, ConnectedClients: live})
+				}
+			}
+		}
 		if err == nil && degraded {
 			err = w.afterReconnect(send, recreatedFrom)
 		}
@@ -1398,6 +1474,9 @@ func (w *ClientWorkspace) installRecoveredWorkspace(created proto.Workspace) {
 	w.mu.Lock()
 	w.appliedRefresh = sequence
 	w.ws = created
+	if created.ConnectedClients > 0 {
+		w.connectedClients.Store(int32(created.ConnectedClients))
+	}
 	w.mu.Unlock()
 }
 

@@ -3,6 +3,8 @@ package config
 import (
 	"context"
 	"errors"
+	"log/slog"
+	"maps"
 	"regexp"
 	"runtime"
 	"sort"
@@ -45,27 +47,160 @@ func selectedImageOwners(images *ImageConfiguration) []providerplugin.ImageOwner
 	return result
 }
 
+func (s RuntimeSnapshot) validatedCapturedImageBundle(owner providerplugin.ImageOwner) (*manifest.ImageManifest, bool) {
+	cfg := s.Config()
+	if cfg == nil || cfg.providerScan == nil {
+		return nil, false
+	}
+	transport, ok := cfg.providerScan.bundles[owner.Digest]
+	if !ok {
+		return nil, false
+	}
+	bundle, err := providerplugin.ValidateDetachedBundle(transport)
+	if err != nil {
+		return nil, false
+	}
+	imageManifest := bundle.Image()
+	if imageManifest == nil || bundle.ID() != owner.PluginID || bundle.Version() != owner.Version || bundle.ProviderID() != owner.Backend {
+		return nil, false
+	}
+	return imageManifest, true
+}
+
+func (s RuntimeSnapshot) remoteEligibleImages(requirePreparedInputs bool) *ImageConfiguration {
+	cfg := s.Config()
+	if cfg == nil || cfg.Images == nil {
+		return nil
+	}
+	eligible := map[providerplugin.ImageOwner]bool{}
+	reboundProviders := map[string]ImageProviderConfiguration{}
+	for _, owner := range selectedImageOwners(cfg.Images) {
+		imageManifest, ok := s.validatedCapturedImageBundle(owner)
+		if !ok {
+			continue
+		}
+		if s.imageInputs != nil && s.imageInputs.hasFailure(owner) {
+			continue
+		}
+		providerCfg, hasProviderCfg := cfg.Images.Providers[owner.Backend]
+		if hasProviderCfg && providerCfg.Owner != owner {
+			continue
+		}
+		okCreds := true
+		for _, declaration := range imageManifest.Credentials {
+			switch declaration.Source {
+			case "environment":
+				if s.Getenv(declaration.Environment) == "" {
+					okCreds = false
+				}
+			case "browser":
+				if !hasProviderCfg || providerCfg.BrowserProfiles[declaration.ID] == "" {
+					okCreds = false
+				} else if requirePreparedInputs && (s.imageInputs == nil || !s.imageInputs.hasCookies(imageBrowserKey(owner, declaration.ID))) {
+					okCreds = false
+				}
+			case "provider":
+				if !hasProviderCfg {
+					okCreds = false
+					break
+				}
+				bound, boundOK := providerCfg.Credentials[declaration.ID]
+				if !boundOK || bound.ProviderID != declaration.Provider {
+					okCreds = false
+				}
+			}
+			if !okCreds {
+				break
+			}
+		}
+		if !okCreds {
+			continue
+		}
+		if hasProviderCfg {
+			clonedProvider := providerCfg
+			clonedProvider.Configuration = cloneProviderOptions(providerCfg.Configuration)
+			clonedProvider.Credentials = maps.Clone(providerCfg.Credentials)
+			clonedProvider.BrowserProfiles = maps.Clone(providerCfg.BrowserProfiles)
+			for credID, credOwner := range clonedProvider.Credentials {
+				if cfg.providerLoadIssue(credOwner.ProviderID) != nil {
+					continue
+				}
+				_, actualOwner, err := s.clientProviderDefinitionRaw(credOwner.ProviderID)
+				if err != nil {
+					okCreds = false
+					break
+				}
+				if actualOwner != credOwner {
+					if actualOwner.ProviderID == credOwner.ProviderID &&
+						actualOwner.Construction == credOwner.Construction &&
+						actualOwner.AccountNamespace == credOwner.AccountNamespace &&
+						actualOwner.ManifestID == credOwner.ManifestID {
+						clonedProvider.Credentials[credID] = actualOwner
+					} else {
+						okCreds = false
+						break
+					}
+				}
+			}
+			if !okCreds {
+				continue
+			}
+			reboundProviders[owner.Backend] = clonedProvider
+		}
+		if requirePreparedInputs {
+			for name := range imageManifest.ClientIdentities {
+				if s.imageInputs == nil || !s.imageInputs.hasIdentity("identity:"+imageBrowserKey(owner, name)) {
+					okCreds = false
+					break
+				}
+			}
+			if !okCreds {
+				continue
+			}
+		}
+		eligible[owner] = true
+	}
+	if len(eligible) == 0 {
+		return nil
+	}
+	result := &ImageConfiguration{}
+	for _, owner := range cfg.Images.Preferred {
+		if eligible[owner] {
+			result.Preferred = append(result.Preferred, owner)
+		}
+	}
+	for backend, providerCfg := range cfg.Images.Providers {
+		if eligible[providerCfg.Owner] {
+			if result.Providers == nil {
+				result.Providers = make(map[string]ImageProviderConfiguration)
+			}
+			result.Providers[backend] = reboundProviders[backend]
+		}
+	}
+	if len(result.Preferred) == 0 && len(result.Providers) == 0 {
+		return nil
+	}
+	return result
+}
+
 func (s RuntimeSnapshot) prepareImageClientIdentities(ctx context.Context) error {
 	if s.Config() == nil {
 		return errors.New("image configuration is unavailable")
 	}
-	for _, owner := range selectedImageOwners(s.Config().Images) {
-		if s.Config().providerScan == nil || s.imageInputs == nil {
-			return errors.New("client image input capture is unavailable")
-		}
-		transport, ok := s.Config().providerScan.bundles[owner.Digest]
+	owners := selectedImageOwners(s.remoteEligibleImages(false))
+	if len(owners) == 0 {
+		return nil
+	}
+	if s.imageInputs == nil {
+		return errors.New("client image input capture is unavailable")
+	}
+	for _, owner := range owners {
+		imageManifest, ok := s.validatedCapturedImageBundle(owner)
 		if !ok {
-			return errors.New("client image bundle was not captured")
+			continue
 		}
-		bundle, err := providerplugin.ValidateDetachedBundle(transport)
-		if err != nil {
-			return err
-		}
-		if bundle.Image() == nil || bundle.ID() != owner.PluginID || bundle.Version() != owner.Version || bundle.ProviderID() != owner.Backend {
-			return errors.New("client image owner does not match captured bundle")
-		}
-		names := make([]string, 0, len(bundle.Image().ClientIdentities))
-		for name := range bundle.Image().ClientIdentities {
+		names := make([]string, 0, len(imageManifest.ClientIdentities))
+		for name := range imageManifest.ClientIdentities {
 			names = append(names, name)
 		}
 		sort.Strings(names)
@@ -81,6 +216,10 @@ func (s RuntimeSnapshot) prepareImageClientIdentities(ctx context.Context) error
 					capture.mu.Unlock()
 					break
 				}
+				if _, failed := capture.failures[owner]; failed {
+					capture.mu.Unlock()
+					break
+				}
 				if done := capture.running[key]; done != nil {
 					capture.mu.Unlock()
 					select {
@@ -93,7 +232,7 @@ func (s RuntimeSnapshot) prepareImageClientIdentities(ctx context.Context) error
 				done := make(chan struct{})
 				capture.running[key] = done
 				capture.mu.Unlock()
-				declaration := bundle.Image().ClientIdentities[name]
+				declaration := imageManifest.ClientIdentities[name]
 				version, agent, err := clientidentity.ResolveWithEnvironment(ctx, &declaration, s.Environment())
 				capture.mu.Lock()
 				delete(capture.running, key)
@@ -103,7 +242,11 @@ func (s RuntimeSnapshot) prepareImageClientIdentities(ctx context.Context) error
 				close(done)
 				capture.mu.Unlock()
 				if err != nil {
-					return err
+					if ctx.Err() != nil {
+						return ctx.Err()
+					}
+					capture.recordFailure(owner, err.Error())
+					slog.Warn("Skipping unavailable client image identity for remote runtime", "backend", owner.Backend, "plugin_id", owner.PluginID, "error", err)
 				}
 				break
 			}
@@ -113,14 +256,24 @@ func (s RuntimeSnapshot) prepareImageClientIdentities(ctx context.Context) error
 }
 
 func (s RuntimeSnapshot) collectedImageClientIdentities() []RemoteImageClientIdentity {
-	if s.imageInputs == nil {
+	return s.collectedImageClientIdentitiesFor(s.remoteEligibleImages(true))
+}
+
+func (s RuntimeSnapshot) collectedImageClientIdentitiesFor(images *ImageConfiguration) []RemoteImageClientIdentity {
+	if s.imageInputs == nil || images == nil {
 		return nil
+	}
+	allowed := map[providerplugin.ImageOwner]bool{}
+	for _, owner := range selectedImageOwners(images) {
+		allowed[owner] = true
 	}
 	s.imageInputs.mu.Lock()
 	defer s.imageInputs.mu.Unlock()
 	keys := make([]string, 0, len(s.imageInputs.identities))
-	for key := range s.imageInputs.identities {
-		keys = append(keys, key)
+	for key, identity := range s.imageInputs.identities {
+		if allowed[identity.Owner] {
+			keys = append(keys, key)
+		}
 	}
 	sort.Strings(keys)
 	var result []RemoteImageClientIdentity

@@ -29,6 +29,10 @@ type controllerV1 struct {
 	peerJournal     map[string]peerJournalEntry
 	menuPeersMu     sync.Mutex
 	menuPeers       map[string]map[*serverPeerChannel]struct{}
+	presencePeersMu sync.Mutex
+	presencePeers   map[string]map[*serverPeerChannel]struct{}
+	peerLLMHubMu    sync.Mutex
+	peerLLMHub      *peerLLMHub
 }
 
 // registerMenuPeer records peer as eligible to receive connection-scoped
@@ -74,6 +78,53 @@ func (c *controllerV1) notifyWorkspaceListChanged(principal string) {
 	c.menuPeersMu.Unlock()
 	for _, peer := range peers {
 		_ = peer.enqueue(peerChannelOutbound{messageType: proto.PeerTypeWorkspaceListChanged, payload: proto.PeerWorkspaceListChanged{}})
+	}
+}
+
+func (c *controllerV1) registerWorkspacePresencePeer(workspaceID string, peer *serverPeerChannel) {
+	c.presencePeersMu.Lock()
+	defer c.presencePeersMu.Unlock()
+	if c.presencePeers == nil {
+		c.presencePeers = map[string]map[*serverPeerChannel]struct{}{}
+	}
+	peers := c.presencePeers[workspaceID]
+	if peers == nil {
+		peers = map[*serverPeerChannel]struct{}{}
+		c.presencePeers[workspaceID] = peers
+	}
+	peers[peer] = struct{}{}
+}
+
+func (c *controllerV1) unregisterWorkspacePresencePeer(workspaceID string, peer *serverPeerChannel) {
+	c.presencePeersMu.Lock()
+	defer c.presencePeersMu.Unlock()
+	peers := c.presencePeers[workspaceID]
+	if peers == nil {
+		return
+	}
+	delete(peers, peer)
+	if len(peers) == 0 {
+		delete(c.presencePeers, workspaceID)
+	}
+}
+
+func (c *controllerV1) notifyWorkspacePresence(workspaceID string) {
+	ws, err := c.backend.GetWorkspace(workspaceID)
+	if err != nil {
+		return
+	}
+	count := ws.ConnectedClients()
+	c.presencePeersMu.Lock()
+	peers := make([]*serverPeerChannel, 0, len(c.presencePeers[workspaceID]))
+	for peer := range c.presencePeers[workspaceID] {
+		if peer.supportsWorkspacePresence.Load() {
+			peers = append(peers, peer)
+		}
+	}
+	c.presencePeersMu.Unlock()
+	payload := proto.PeerWorkspacePresence{ConnectedClients: count}
+	for _, peer := range peers {
+		_ = peer.enqueue(peerChannelOutbound{workspaceID: workspaceID, messageType: proto.PeerTypeWorkspacePresence, payload: payload})
 	}
 }
 

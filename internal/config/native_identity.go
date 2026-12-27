@@ -237,7 +237,7 @@ func (snapshot RuntimeSnapshot) prepareNativeIdentities(ctx context.Context) err
 	for _, model := range snapshot.config.Models {
 		selected[model.Provider] = true
 	}
-	if images := snapshot.config.Images; images != nil {
+	if images := snapshot.remoteEligibleImages(false); images != nil {
 		for _, image := range images.Providers {
 			for _, owner := range image.Credentials {
 				selected[owner.ProviderID] = true

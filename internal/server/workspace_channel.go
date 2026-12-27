@@ -54,7 +54,11 @@ func (c *controllerV1) handleGetWorkspaceChannel(w http.ResponseWriter, r *http.
 		c.handleError(w, r, err)
 		return
 	}
-	defer c.backend.DetachClient(id, clientID)
+	c.notifyWorkspacePresence(id)
+	defer func() {
+		c.backend.DetachClient(id, clientID)
+		c.notifyWorkspacePresence(id)
+	}()
 	ws, err := c.backend.GetWorkspace(id)
 	if err != nil {
 		c.handleError(w, r, err)

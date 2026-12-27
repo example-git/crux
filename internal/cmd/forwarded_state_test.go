@@ -148,7 +148,11 @@ func TestCollectedRuntimeIncludesOnlySelectedCanonicalAccount(t *testing.T) {
 	require.Equal(t, accounts.ProviderCodex, owner.AccountNamespace)
 	require.Len(t, proposal.Credentials, 1)
 	require.Equal(t, owner, proposal.Credentials[0].Owner)
-	require.Equal(t, &entry, proposal.Credentials[0].Account)
+	require.True(t, proposal.Credentials[0].ClientRelay)
+	require.Equal(t, config.AuthKindOAuthAccount, proposal.Credentials[0].AuthKind)
+	require.Equal(t, entry.ID, proposal.Credentials[0].AccountID)
+	require.Equal(t, accounts.CredentialID(entry), proposal.Credentials[0].CredentialID)
+	require.Nil(t, proposal.Credentials[0].Account)
 
 	require.NoError(t, accounts.Save(t.Context(), "unknown.accounts", accounts.Entry{ID: "unknown", AccessToken: "unknown-secret"}))
 	proposal, err = store.CollectRemoteRuntime(t.Context(), 2)

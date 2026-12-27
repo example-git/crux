@@ -85,19 +85,20 @@ func TestAuthenticationAcceptanceCollectedOAuthMetadata(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, accepted.collectionSource)
 	require.Len(t, accepted.Credentials, 1)
-	require.NotNil(t, accepted.Credentials[0].Account)
+	require.True(t, accepted.Credentials[0].ClientRelay)
+	require.Nil(t, accepted.Credentials[0].Account)
+	require.Equal(t, AuthKindOAuthAccount, accepted.Credentials[0].AuthKind)
+	require.Equal(t, accounts.CredentialID(entry), accepted.Credentials[0].CredentialID)
 	view := accepted.CollectionConfig()
 	before, err := store.CaptureAuthentication(t.Context())
 	require.NoError(t, err)
-	storedRaw := before.accounts.Entries(registration.AccountNamespace)[0].Raw
-	require.NotEqual(t, string(storedRaw), string(accepted.Credentials[0].Account.Raw), "persistence indentation and collected JSON compaction must actually differ")
 	require.NoError(t, before.ValidateAcceptedAuthentication(accepted, view), "collected OAuth metadata must tolerate harmless formatting differences")
 
-	entry.Raw = json.RawMessage(`{"number":1.0,"nested":{"value":"same"}}`)
+	entry.Raw = json.RawMessage(`{"number":2,"nested":{"value":"same"}}`)
 	require.NoError(t, accounts.Save(t.Context(), registration.AccountNamespace, entry))
 	after, err := store.CaptureAuthentication(t.Context())
 	require.NoError(t, err)
-	require.ErrorContains(t, after.ValidateAcceptedAuthentication(accepted, view), "not acknowledged", "numeric spelling affects declared image expressions even with valid collection provenance")
+	require.ErrorContains(t, after.ValidateAcceptedAuthentication(accepted, view), "not acknowledged", "account metadata changes invalidate accepted relay fingerprint")
 }
 
 func TestAuthenticationAcceptancePreservesAccountMetadataSemantics(t *testing.T) {

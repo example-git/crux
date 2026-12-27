@@ -89,6 +89,15 @@ func CentralizedWorkspacesDir() string {
 	return centralizedWorkspacesDirFromEnvironment(env.New())
 }
 
+// CentralizedWorkspacesDir returns the workspaces root directory resolved from
+// this snapshot's captured environment rather than the process environment.
+func (s RuntimeSnapshot) CentralizedWorkspacesDir() string {
+	if s.environment != nil {
+		return centralizedWorkspacesDirFromEnvironment(s.environment)
+	}
+	return CentralizedWorkspacesDir()
+}
+
 func centralizedWorkspacesDirFromEnvironment(environment env.Env) string {
 	return filepath.Join(globalWorkspaceDirFromEnvironment(environment), "workspaces")
 }

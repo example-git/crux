@@ -239,11 +239,12 @@ func (m *UI) updateSidebarScrollState() {
 			sessionSection.idLine = len(sessionSection.lines) - 1
 		}
 	}
-	if info := m.workspaceEndpointAndAuthorityInfo(contentWidth); info != "" {
-		showAuthority := m.com.Config().Options != nil && m.com.Config().Options.Debug
-		if workspace.EndpointOf(m.com.Workspace).Mode != workspace.EndpointInProcess {
+	if workspace.EndpointOf(m.com.Workspace).Mode != workspace.EndpointInProcess {
+		if info := m.workspaceConnectionInfo(contentWidth); info != "" {
 			add("authority", "Connection", info)
-		} else if showAuthority {
+		}
+	} else if m.com.Config().Options != nil && m.com.Config().Options.Debug {
+		if info := m.workspaceAuthorityInfo(contentWidth); info != "" {
 			add("authority", "Workspace Authority", info)
 		}
 	}

@@ -291,6 +291,12 @@ func (c AuthenticationCapture) ValidateAcceptedAuthentication(accepted RemoteRun
 		// Raw comparisons are immutable input projections; the exact resolved
 		// declaration was checked separately against its retained capture above.
 		wanted.NativeIdentity = nil
+		if slices.ContainsFunc(accepted.Credentials, func(b RemoteCredentialBinding) bool {
+			return b.Owner.ProviderID == transported.Config.ID && b.ClientRelay
+		}) {
+			current.Config, _ = stripSecretProviderConfiguration(c.runtime, transported.Config.ID, current.Config)
+			wanted.Config, _ = stripSecretProviderConfiguration(c.runtime, transported.Config.ID, wanted.Config)
+		}
 		currentJSON, err := json.Marshal(current)
 		if err != nil {
 			return pending
@@ -344,6 +350,45 @@ func (c AuthenticationCapture) ValidateAcceptedAuthentication(accepted RemoteRun
 				continue
 			}
 			if !provider.Disable && (provider.APIKey != "" || provider.OAuthToken != nil) {
+				return pending
+			}
+			continue
+		}
+		if binding.ClientRelay {
+			stateDir := relayStateDirForSnapshot(c.runtime)
+			_, secretConfig := stripSecretProviderConfiguration(c.runtime, owner.ProviderID, provider)
+			switch binding.AuthKind {
+			case AuthKindOAuthAccount:
+				if c.accounts.ActiveID(owner.AccountNamespace) != binding.AccountID {
+					return pending
+				}
+				found := false
+				for _, entry := range c.accounts.Entries(owner.AccountNamespace) {
+					if entry.ID == binding.AccountID && accounts.CredentialID(entry) == binding.CredentialID {
+						found = true
+						break
+					}
+				}
+				if !found {
+					return pending
+				}
+			case AuthKindOAuthToken:
+				if !owner.HasOAuth || owner.AccountNamespace != "" || provider.OAuthToken == nil || OAuthTokenCredentialID(provider.OAuthToken) != binding.CredentialID {
+					return pending
+				}
+			case AuthKindAPIKey, AuthKindConfig, AuthKindNone:
+				if source != nil {
+					collected, ok := source.runtime.config.Providers.Get(owner.ProviderID)
+					if !ok || collected.APIKey != provider.APIKey || collected.APIKeyTemplate != provider.APIKeyTemplate {
+						return pending
+					}
+				} else {
+					actualID := relayAPIKeyCredentialIDForDir(stateDir, owner, provider.APIKey, secretConfig)
+					if binding.CredentialID != "" && actualID != binding.CredentialID {
+						return pending
+					}
+				}
+			default:
 				return pending
 			}
 			continue

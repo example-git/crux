@@ -58,11 +58,15 @@ func (c *Client) NegotiateRemoteRuntime(ctx context.Context) (*proto.RemoteRunti
 }
 
 func CollectRemoteRuntime(ctx context.Context, c *Client, debug bool, revision uint64, prepare func(*config.ConfigStore) error, remotePaths ...string) (*config.RemoteRuntimeProposal, error) {
-	store, err := config.LoadRemoteClient(debug)
+	remoteScope := ""
+	if c != nil && len(remotePaths) > 0 {
+		remoteScope = config.RemoteCodebaseIndexScope(c.AuthenticationJournalIdentity(), remotePaths[0])
+	}
+	store, err := config.LoadRemoteClientForScope(debug, remoteScope)
 	if err != nil {
 		return nil, fmt.Errorf("load selected client runtime: %w", err)
 	}
-	if c != nil && len(remotePaths) > 0 {
+	if remoteScope != "" {
 		store.BindRemoteCodebaseIndexScope(c.AuthenticationJournalIdentity(), remotePaths[0])
 	}
 	if prepare != nil {
@@ -586,6 +590,34 @@ func remoteAuthorityMismatch(ack *config.RemoteAuthority, principal string, prop
 		return ""
 	}
 	return "mismatched fields: " + strings.Join(fields, ", ")
+}
+
+func validateSecondaryJoinAcknowledgement(created proto.Workspace, submitted *config.RemoteRuntimeProposal, joiningPrincipal string) error {
+	if submitted == nil {
+		return errors.New("secondary workspace join requires a submitted client runtime")
+	}
+	for _, def := range submitted.Providers {
+		providerID := def.Config.ID
+		if created.Config == nil || created.Config.Providers == nil {
+			return fmt.Errorf("remote workspace acknowledgement is missing submitted provider %q (expected owner principal %q)", providerID, joiningPrincipal)
+		}
+		if _, ok := created.Config.Providers.Get(providerID); !ok {
+			return fmt.Errorf("remote workspace acknowledgement is missing submitted provider %q (expected owner principal %q)", providerID, joiningPrincipal)
+		}
+		var actualOwner string
+		var hasOwner bool
+		if created.Authority != nil && created.Authority.ProviderOwners != nil {
+			actualOwner, hasOwner = created.Authority.ProviderOwners[providerID]
+		}
+		if !hasOwner || actualOwner != joiningPrincipal {
+			reportedActual := actualOwner
+			if !hasOwner || reportedActual == "" {
+				reportedActual = "<unattributed>"
+			}
+			return fmt.Errorf("remote workspace acknowledgement attributed submitted provider %q to principal %q instead of joining principal %q", providerID, reportedActual, joiningPrincipal)
+		}
+	}
+	return nil
 }
 
 var errRemoteAuthorityMismatch = errors.New("remote runtime acknowledgement does not match the submitted authority")

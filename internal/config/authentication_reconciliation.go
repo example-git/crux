@@ -12,6 +12,7 @@ import (
 	"slices"
 
 	"github.com/example-git/crux/internal/oauth/accounts"
+	"github.com/example-git/crux/internal/providerplugin"
 	"github.com/example-git/crux/internal/providerregistry"
 )
 
@@ -177,6 +178,11 @@ func (s *ConfigStore) PrepareAuthenticationReconciliation(ctx context.Context, c
 	}
 	if images := current.runtime.config.Images; images != nil {
 		for _, image := range images.Providers {
+			if image.Owner != (providerplugin.ImageOwner{}) && current.runtime.config.providerScan != nil {
+				if _, ok := current.runtime.validatedCapturedImageBundle(image.Owner); !ok {
+					continue
+				}
+			}
 			for _, credential := range image.Credentials {
 				selected[credential.ProviderID] = true
 				actual, ok := current.runtime.ProviderOwner(credential.ProviderID)

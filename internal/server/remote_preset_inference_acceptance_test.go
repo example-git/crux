@@ -153,7 +153,9 @@ func TestRemotePresetPublicInferenceUsesClientSelectionThroughMTLS(t *testing.T)
 			foundCredential = true
 			require.True(t, credential.Owner.HasPreset)
 			require.Equal(t, digest, credential.Owner.PresetDigest)
-			require.Equal(t, "synthetic-client-preset-key", credential.APIKey)
+			require.True(t, credential.ClientRelay)
+			require.Empty(t, credential.APIKey)
+			require.NotEmpty(t, credential.CredentialID)
 			require.Nil(t, credential.Account, "a preset does not declare a saved-account namespace")
 		}
 	}

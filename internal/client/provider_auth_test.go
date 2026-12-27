@@ -194,6 +194,8 @@ func TestProviderAuthCreateRetainsCollectedSourceAndExactNumbers(t *testing.T) {
 	require.NoError(t, err)
 	require.Same(t, collected, created.Runtime.CollectionConfig())
 	require.Equal(t, json.Number("9007199254740993"), created.Runtime.Models[config.SelectedModelTypeLarge].ProviderOptions["literal.number"])
-	require.Equal(t, "synthetic-collected-key", created.Runtime.Credentials[0].APIKey)
+	require.True(t, created.Runtime.Credentials[0].ClientRelay)
+	require.Empty(t, created.Runtime.Credentials[0].APIKey)
+	require.NotEmpty(t, created.Runtime.Credentials[0].CredentialID)
 	require.NotSame(t, &proposal, created.Runtime)
 }

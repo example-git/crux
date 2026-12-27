@@ -228,14 +228,18 @@ func TestClientCopilotLogoutImportThroughTLS(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, entry.ID, observation.ActiveID(f.owner.AccountNamespace))
 			require.Equal(t, []accounts.Entry{*entry}, observation.Entries(f.owner.AccountNamespace))
-			var accepted *accounts.Entry
+			var foundBinding bool
 			for _, binding := range f.w.authority.accepted.Credentials {
 				if binding.Owner == f.owner {
+					foundBinding = true
 					require.False(t, binding.Unavailable)
-					accepted = binding.Account
+					require.True(t, binding.ClientRelay)
+					require.Nil(t, binding.Account)
+					require.Equal(t, entry.ID, binding.AccountID)
+					require.Equal(t, accounts.CredentialID(*entry), binding.CredentialID)
 				}
 			}
-			require.Equal(t, entry, accepted, "the exact saved account must reach the acknowledged private proposal")
+			require.True(t, foundBinding, "the exact saved account fingerprint must reach the acknowledged private proposal")
 			require.False(t, f.w.authority.removed[f.owner])
 			require.Equal(t, models, receiver.Cfg.RuntimeSnapshot().AgentModelState())
 			_, err = coordinator.Model().Model.Generate(t.Context(), call)

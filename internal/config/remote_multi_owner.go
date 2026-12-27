@@ -67,6 +67,69 @@ func computeProviderOwners(primaryPrincipal string, primaryProviders []RemotePro
 	return owners
 }
 
+// NamespaceRemoteProposalForSecondary returns a copy of proposal whose
+// provider IDs are qualified with the first 8 hex characters of principal
+// (e.g. "anthropic" -> "anthropic@bbbbbbbb") so multiple authenticated users
+// with the same local provider IDs can share a multiuser workspace without
+// colliding. Each provider definition retains its original local ID in
+// LocalProviderID so the owning client executes calls against its local store.
+func NamespaceRemoteProposalForSecondary(proposal RemoteRuntimeProposal, principal string) (RemoteRuntimeProposal, error) {
+	if len(principal) < 8 {
+		return RemoteRuntimeProposal{}, errors.New("secondary principal must be at least 8 hex characters")
+	}
+	suffix := "@" + principal[:8]
+	data, err := json.Marshal(proposal)
+	if err != nil {
+		return RemoteRuntimeProposal{}, errors.New("proposal cannot be copied for namespacing")
+	}
+	var aliased RemoteRuntimeProposal
+	if err := json.Unmarshal(data, &aliased); err != nil {
+		return RemoteRuntimeProposal{}, errors.New("proposal cannot be decoded for namespacing")
+	}
+	remap := make(map[string]string, len(aliased.Providers))
+	for i := range aliased.Providers {
+		def := &aliased.Providers[i]
+		origID := def.EffectiveLocalProviderID()
+		newID := origID + suffix
+		remap[def.Config.ID] = newID
+		def.LocalProviderID = origID
+		def.Config.ID = newID
+	}
+	if len(aliased.Models) > 0 {
+		models := make(map[SelectedModelType]SelectedModel, len(aliased.Models))
+		for kind, sel := range aliased.Models {
+			if next, ok := remap[sel.Provider]; ok {
+				sel.Provider = next
+			}
+			models[kind] = sel
+		}
+		aliased.Models = models
+	}
+	for i := range aliased.Credentials {
+		if next, ok := remap[aliased.Credentials[i].Owner.ProviderID]; ok {
+			aliased.Credentials[i].Owner.ProviderID = next
+		}
+	}
+	if len(aliased.ProviderContextInstructions) > 0 {
+		instructions := make(map[string]string, len(aliased.ProviderContextInstructions))
+		for id, text := range aliased.ProviderContextInstructions {
+			if next, ok := remap[id]; ok {
+				id = next
+			}
+			instructions[id] = text
+		}
+		aliased.ProviderContextInstructions = instructions
+	}
+	aliased.Digest = ""
+	digest, err := RemoteRuntimeDigest(aliased)
+	if err != nil {
+		return RemoteRuntimeProposal{}, err
+	}
+	aliased.Digest = digest
+	return aliased, nil
+}
+
+// sortedOwnerPrincipals returns the principal keys of owners in sorted order.
 func sortedOwnerPrincipals(owners map[string]*clientRuntimeOwner) []string {
 	keys := make([]string, 0, len(owners))
 	for principal := range owners {
@@ -244,7 +307,7 @@ func (s *ConfigStore) AdmitSecondaryClientAuthority(ctx context.Context, princip
 		runtimeCandidate.Commit()
 	}
 	committed = true
-	authority := candidate.clientRuntime.authority
+	authority := candidate.clientRuntime.snapshotAuthority()
 	return &authority, nil
 }
 
@@ -409,7 +472,7 @@ func (s *ConfigStore) PatchOwnedModelSelections(ctx context.Context, principal s
 		runtimeCandidate.Commit()
 	}
 	committed = true
-	resultAuthority := candidate.clientRuntime.authority
+	resultAuthority := candidate.clientRuntime.snapshotAuthority()
 	return &resultAuthority, nil
 }
 

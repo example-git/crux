@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 	"unicode"
 
@@ -61,50 +62,71 @@ func workspaceEndpointLabel(com *common.Common, degraded bool) string {
 	}
 }
 
-func (m *UI) workspaceEndpointAndAuthorityInfo(width int) string {
+func sanitizeSidebarField(s string) string {
+	clean := strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, ansi.Strip(s))
+	return strings.TrimSpace(clean)
+}
+
+func compactEndpointAddress(address string) string {
+	clean := sanitizeSidebarField(address)
+	if strings.HasPrefix(clean, "unix://") {
+		path := strings.TrimPrefix(clean, "unix://")
+		if base := filepath.Base(path); base != "" && base != "." && base != "/" {
+			return base
+		}
+		return path
+	}
+	for _, prefix := range []string{"tcp://", "https://", "http://", "npipe://"} {
+		clean = strings.TrimPrefix(clean, prefix)
+	}
+	return clean
+}
+
+func (m *UI) workspaceConnectionInfo(width int) string {
 	if width <= 0 || m.com == nil || m.com.Workspace == nil {
 		return ""
 	}
 	info := workspace.EndpointOf(m.com.Workspace)
-	authority := cachedWorkspaceAuthority(m.com)
-	if info.Mode == workspace.EndpointInProcess && authority == nil {
+	if info.Mode == workspace.EndpointInProcess {
 		return ""
 	}
-	var sections []string
-	if info.Mode != workspace.EndpointInProcess {
-		type field struct{ key, value string }
-		mode := string(info.Mode)
-		fields := []field{{key: "Mode:", value: mode}}
-		if info.ConnectionName != "" {
-			fields = append(fields, field{key: "Connection:", value: info.ConnectionName})
+	name := sanitizeSidebarField(info.ConnectionName)
+	addr := compactEndpointAddress(info.Address)
+	if name == "" {
+		switch {
+		case info.Mode == workspace.EndpointLocalDaemon:
+			name = "local-daemon"
+		case addr != "":
+			name = addr
+		default:
+			name = string(info.Mode)
 		}
-		if info.Address != "" {
-			fields = append(fields, field{key: "Server:", value: info.Address})
-		}
-		link := "connected"
-		if m.connectionDegraded {
-			link = "reconnecting"
-		}
-		fields = append(fields, field{key: "Link:", value: link})
-		valueStyle := m.com.Styles.Sidebar.SessionTitle.Bold(false)
-		keyStyle := valueStyle.Bold(true)
-		lines := make([]string, len(fields))
-		for i, f := range fields {
-			val := strings.Map(func(r rune) rune {
-				if unicode.IsControl(r) {
-					return -1
-				}
-				return r
-			}, ansi.Strip(f.value))
-			line := keyStyle.Render(f.key) + " " + valueStyle.Render(val)
-			lines[i] = valueStyle.Width(width).Render(ansi.Hardwrap(line, width, true))
-		}
-		sections = append(sections, strings.Join(lines, "\n"))
 	}
-	if authBody := m.workspaceAuthorityInfo(width); authBody != "" {
-		sections = append(sections, authBody)
+	t := m.com.Styles
+	icon := t.Resource.OnlineIcon.String()
+	if m.connectionDegraded {
+		icon = t.Resource.BusyIcon.String()
 	}
-	return strings.Join(sections, "\n")
+	titleStyle := t.Sidebar.SessionTitle.Bold(true)
+	detailStyle := t.Sidebar.SessionTitle.Bold(false)
+	textWidth := max(1, width-2)
+	lines := []string{
+		icon + " " + titleStyle.Render(ansi.Truncate(name, textWidth, "…")),
+	}
+	if addr != "" && addr != name {
+		lines = append(lines, "  "+detailStyle.Render(ansi.Truncate(addr, textWidth, "…")))
+	}
+	if m.connectionDegraded {
+		lines = append(lines, "  "+t.Resource.StatusText.Render(ansi.Truncate("Reconnecting…", textWidth, "…")))
+	} else {
+		lines = append(lines, "  "+detailStyle.Render(ansi.Truncate(fmt.Sprintf("Users: %d", max(1, info.ConnectedClients)), textWidth, "…")))
+	}
+	return strings.Join(lines, "\n")
 }
 
 func (m *UI) workspaceAuthorityInfo(width int) string {

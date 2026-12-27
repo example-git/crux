@@ -150,16 +150,24 @@ func ValidateWorkspaceChannelFrame(frame WorkspaceChannelFrame) error {
 }
 
 func validateWorkspaceChannelJSON(data []byte) error {
+	return validateJSONWithLimits(data, 64, 1_000_000, 1024)
+}
+
+func validatePeerLLMJSON(data []byte) error {
+	return validateJSONWithLimits(data, 512, 20_000_000, 4096)
+}
+
+func validateJSONWithLimits(data []byte, maxDepth, maxTokens, maxKeyLen int) error {
 	if !utf8.Valid(data) {
 		return errors.New("workspace channel frame must be valid UTF-8")
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.UseNumber()
-	remaining := 1_000_000
+	remaining := maxTokens
 	var walk func(int) error
 	walk = func(depth int) error {
 		remaining--
-		if depth > 64 || remaining < 0 {
+		if depth > maxDepth || remaining < 0 {
 			return errors.New("workspace channel frame exceeds structural limits")
 		}
 		token, err := decoder.Token()
@@ -176,7 +184,7 @@ func validateWorkspaceChannelJSON(data []byte) error {
 			for decoder.More() {
 				token, err := decoder.Token()
 				key, ok := token.(string)
-				if err != nil || !ok || len(key) > 1024 || keys[key] {
+				if err != nil || !ok || len(key) > maxKeyLen || keys[key] {
 					return errors.New("duplicate or invalid workspace channel JSON field")
 				}
 				keys[key] = true

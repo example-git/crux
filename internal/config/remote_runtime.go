@@ -112,19 +112,35 @@ type RemoteRuntimeProposal struct {
 type RemoteProviderDefinition struct {
 	Unloaded        *ProviderLoadIssue              `json:"unloaded,omitempty"`
 	Config          ProviderConfig                  `json:"config"`
+	LocalProviderID string                          `json:"local_provider_id,omitempty"`
 	BundleDigest    string                          `json:"bundle_digest,omitempty"`
 	ClientIdentity  *ResolvedProviderClientIdentity `json:"client_identity,omitempty"`
 	GeminiProjectID *string                         `json:"gemini_project_id,omitempty"`
 	NativeIdentity  *NativeIdentity                 `json:"native_identity,omitempty"`
 }
 
+// EffectiveLocalProviderID returns the provider ID on the owning client's
+// local ConfigStore. It differs from Config.ID only when a secondary owner's
+// provider has been aliased to avoid collisions in a multiuser workspace.
+func (d RemoteProviderDefinition) EffectiveLocalProviderID() string {
+	if d.LocalProviderID != "" {
+		return d.LocalProviderID
+	}
+	return d.Config.ID
+}
+
 type RemoteCredentialBinding struct {
-	Owner       providerregistry.RegistrationOwner `json:"owner"`
-	Generation  uint64                             `json:"generation"`
-	APIKey      string                             `json:"api_key,omitempty"`
-	Unavailable bool                               `json:"unavailable,omitempty"`
-	Account     *accounts.Entry                    `json:"account,omitempty"`
-	OAuthToken  *oauth.Token                       `json:"oauth_token,omitempty"`
+	Owner        providerregistry.RegistrationOwner `json:"owner"`
+	Generation   uint64                             `json:"generation"`
+	APIKey       string                             `json:"api_key,omitempty"`
+	Unavailable  bool                               `json:"unavailable,omitempty"`
+	Account      *accounts.Entry                    `json:"account,omitempty"`
+	OAuthToken   *oauth.Token                       `json:"oauth_token,omitempty"`
+	ClientRelay  bool                               `json:"client_relay,omitempty"`
+	AuthKind     string                             `json:"auth_kind,omitempty"`
+	AccountID    string                             `json:"account_id,omitempty"`
+	CredentialID string                             `json:"credential_id,omitempty"`
+	ExpiresAt    int64                              `json:"expires_at,omitempty"`
 }
 
 // RemoteAuthority is the redacted acknowledgement, bound by the receiver to the
@@ -140,6 +156,11 @@ type RemoteAuthority struct {
 	// gate backend.checkWorkspaceReuse consults before permitting a distinct
 	// principal to attempt secondary-owner admission on this workspace.
 	AllowSecondaryOwners bool `json:"allow_secondary_owners,omitempty"`
+	// ProviderOwners maps each accepted provider ID (including namespaced
+	// secondary aliases) to its owning authenticated mTLS principal. Populated
+	// only when multi-owner bookkeeping is active so single-owner authority
+	// acknowledgements remain unchanged.
+	ProviderOwners map[string]string `json:"provider_owners,omitempty"`
 }
 
 type RemoteAccountIdentity struct {
@@ -191,14 +212,30 @@ func RemoteRuntimeDigest(proposal RemoteRuntimeProposal) (string, error) {
 	return hex.EncodeToString(sum[:]), nil
 }
 
+func (state *clientRuntimeState) snapshotAuthority() RemoteAuthority {
+	authority := state.authority
+	authority.Accounts = slices.Clone(authority.Accounts)
+	if len(state.secondaryOwners) > 0 || len(state.providerOwner) > 0 {
+		owners := make(map[string]string, len(state.proposal.Providers))
+		for _, def := range state.proposal.Providers {
+			if owner, ok := state.providerOwner[def.Config.ID]; ok && owner != "" {
+				owners[def.Config.ID] = owner
+			} else {
+				owners[def.Config.ID] = authority.Principal
+			}
+		}
+		authority.ProviderOwners = owners
+	}
+	return authority
+}
+
 func (s *ConfigStore) RemoteAuthority() *RemoteAuthority {
 	s.configMu.RLock()
 	defer s.configMu.RUnlock()
 	if s.clientRuntime == nil {
 		return nil
 	}
-	authority := s.clientRuntime.authority
-	authority.Accounts = slices.Clone(authority.Accounts)
+	authority := s.clientRuntime.snapshotAuthority()
 	return &authority
 }
 
@@ -208,8 +245,7 @@ func (s RuntimeSnapshot) RemoteAuthority() *RemoteAuthority {
 	if s.clientRuntime == nil {
 		return nil
 	}
-	authority := s.clientRuntime.authority
-	authority.Accounts = slices.Clone(authority.Accounts)
+	authority := s.clientRuntime.snapshotAuthority()
 	return &authority
 }
 
@@ -309,7 +345,7 @@ func (s *ConfigStore) ReplaceRemoteRuntime(ctx context.Context, proposal RemoteR
 	next.Images = candidate.config.Images
 	next.Memories = candidate.config.Memories
 	next.Tools.CodebaseSearch = cloneCodebaseSettings(candidate.config.Tools.CodebaseSearch)
-	proposal.Controls.apply(next.Options)
+	proposal.Controls.applyToConfig(next)
 	next.bindProviderScan(*candidate.config.providerScan)
 	next.captureExplicitModels()
 	next.SetupAgents()
@@ -464,15 +500,20 @@ func compileClientRuntime(workingDir, dataDir string, debug bool, proposal Remot
 	// for owner-side setup. Its full binding is validated below; the marker
 	// never permits construction or substitutes a receiver credential.
 	declaredUnavailable := map[string]bool{}
+	declaredRelayed := map[string]bool{}
 	unloaded := map[string]bool{}
 	for _, binding := range proposal.Credentials {
 		if binding.Unavailable {
 			declaredUnavailable[binding.Owner.ProviderID] = true
 		}
+		if binding.ClientRelay {
+			declaredRelayed[binding.Owner.ProviderID] = true
+		}
 	}
 	for _, definition := range proposal.Providers {
 		provider := definition.Config
 		id := provider.ID
+		lookupID := definition.EffectiveLocalProviderID()
 		if id == "" {
 			return nil, errors.New("client provider ID is required")
 		}
@@ -515,7 +556,7 @@ func compileClientRuntime(workingDir, dataDir string, debug bool, proposal Remot
 		switch provider.Owner.Type {
 		case ProviderOwnerPlugin, ProviderOwnerPreset:
 			bundle, ok := bundles[definition.BundleDigest]
-			if !ok || bundle.ProviderID() != id {
+			if !ok || bundle.ProviderID() != lookupID {
 				return nil, errors.New("client provider requires its exact bundle digest")
 			}
 			usedBundles[bundle.Digest()] = true
@@ -528,15 +569,23 @@ func compileClientRuntime(workingDir, dataDir string, debug bool, proposal Remot
 				if full == nil || provider.Plugin.ID != bundle.ID() || provider.Plugin.Version != bundle.Version() {
 					return nil, errors.New("client plugin identity mismatch")
 				}
-				if isFullPluginReservedProviderID(id) {
+				if isFullPluginReservedProviderID(lookupID) {
 					return nil, errors.New("client plugin claims a reserved core identity")
 				}
-				if _, _, migrated := providerplugin.MigratedProviderPreset(id); migrated {
+				if _, _, migrated := providerplugin.MigratedProviderPreset(lookupID); migrated {
 					return nil, errors.New("client plugin claims a reserved preset identity")
 				}
 				registration, err := providerregistry.FromManifest(full.Manifest, full.StaticText)
 				if err != nil {
 					return nil, errors.New("client provider operations are incompatible with this host")
+				}
+				if lookupID != id {
+					registration.ProviderID = id
+					if registration.Manifest != nil {
+						clonedManifest := *registration.Manifest
+						clonedManifest.Provider.ID = id
+						registration.Manifest = &clonedManifest
+					}
 				}
 				if !reflect.DeepEqual(provider.Owner, providerOwnerReferenceForRegistration(registration)) {
 					return nil, errors.New("client plugin construction mismatch")
@@ -546,7 +595,7 @@ func compileClientRuntime(workingDir, dataDir string, debug bool, proposal Remot
 						return nil, errors.New("client provider endpoint violates its declared destination policy")
 					}
 				}
-				if _, err := providerregistry.BindRegistrationConfiguration(registration, provider.Configuration); err != nil && !declaredUnavailable[id] {
+				if _, err := providerregistry.BindRegistrationConfiguration(registration, provider.Configuration); err != nil && !declaredUnavailable[id] && !declaredRelayed[id] {
 					return nil, errors.New("client provider configuration bindings are invalid")
 				}
 				registrations = append(registrations, registration)
@@ -557,10 +606,10 @@ func compileClientRuntime(workingDir, dataDir string, debug bool, proposal Remot
 				if bundle.Preset() == nil || provider.Preset.ID != bundle.ID() || provider.Preset.Version != bundle.Version() || provider.Preset.Digest != bundle.Digest() {
 					return nil, errors.New("client preset identity mismatch")
 				}
-				if _, core := coreProviderConstruction(id); core {
+				if _, core := coreProviderConstruction(lookupID); core {
 					return nil, errors.New("client preset claims a reserved core identity")
 				}
-				if migratedProviderPresetMismatch(id, bundle.ID(), bundle.Version(), bundle.Digest()) {
+				if migratedProviderPresetMismatch(lookupID, bundle.ID(), bundle.Version(), bundle.Digest()) {
 					return nil, errors.New("client preset requires its canonical digest")
 				}
 				scan.presetReferences[id] = *provider.Preset
@@ -574,7 +623,10 @@ func compileClientRuntime(workingDir, dataDir string, debug bool, proposal Remot
 			}
 			found := false
 			for _, registration := range providerregistry.Integrated() {
-				if registration.ProviderID == id && reflect.DeepEqual(provider.Owner, providerOwnerReferenceForRegistration(registration)) {
+				if registration.ProviderID == lookupID && reflect.DeepEqual(provider.Owner, providerOwnerReferenceForRegistration(registration)) {
+					if lookupID != id {
+						registration.ProviderID = id
+					}
 					registrations = append(registrations, registration)
 					executableRegistration = &registrations[len(registrations)-1]
 					found = true
@@ -641,7 +693,7 @@ func compileClientRuntime(workingDir, dataDir string, debug bool, proposal Remot
 	if err != nil {
 		return nil, err
 	}
-	cfg := &Config{Providers: providers, Models: maps.Clone(proposal.Models), Images: cloneImageConfiguration(proposal.Images), Memories: cloneMemories(proposal.Memories), Options: options}
+	cfg := &Config{Providers: providers, Models: maps.Clone(proposal.Models), Images: cloneImageConfiguration(proposal.Images), Memories: cloneMemories(proposal.Memories), Options: options, Permissions: proposal.Controls.permissions()}
 	if baseEnvironment == nil {
 		baseEnvironment = env.NewFromMap(map[string]string{})
 	}
@@ -668,7 +720,7 @@ func compileClientRuntime(workingDir, dataDir string, debug bool, proposal Remot
 		if _, ok := providerOwnerForProvider(cfg, registry, id, provider); !ok {
 			return nil, errors.New("client provider owner cannot be activated")
 		}
-		if err := cfg.ValidateProviderConfiguration(id, provider.Configuration); err != nil && !declaredUnavailable[id] {
+		if err := cfg.ValidateProviderConfiguration(id, provider.Configuration); err != nil && !declaredUnavailable[id] && !declaredRelayed[id] {
 			return nil, errors.New("client provider configuration violates its schema")
 		}
 	}
@@ -676,6 +728,7 @@ func compileClientRuntime(workingDir, dataDir string, debug bool, proposal Remot
 	forwarded := map[string]ForwardedAccount{}
 	credentialProviders := map[string]bool{}
 	unavailable := map[string]bool{}
+	relayed := map[string]bool{}
 	for _, binding := range proposal.Credentials {
 		id := binding.Owner.ProviderID
 		provider, ok := providers.Get(id)
@@ -691,6 +744,39 @@ func compileClientRuntime(workingDir, dataDir string, debug bool, proposal Remot
 			return nil, errors.New("unavailable client credential cannot contain a secret")
 		}
 		unavailable[id] = binding.Unavailable
+		if binding.ClientRelay {
+			if binding.APIKey != "" || binding.Account != nil || binding.OAuthToken != nil {
+				return nil, errors.New("client-relayed credential binding cannot carry secret material")
+			}
+			relayed[id] = true
+			identity := RemoteAccountIdentity{ProviderID: id, Generation: binding.Generation, AccountID: binding.AccountID}
+			if !binding.Unavailable {
+				switch binding.AuthKind {
+				case AuthKindAPIKey, AuthKindConfig:
+					if binding.CredentialID == "" {
+						return nil, errors.New("client-relayed credential binding requires a credential fingerprint")
+					}
+				case AuthKindOAuthAccount:
+					registration, ok := cfg.ProviderRegistration(id)
+					if !ok || registration.OAuth == nil || expected.AccountNamespace == "" || binding.AccountID == "" || binding.CredentialID == "" {
+						return nil, errors.New("invalid client-relayed OAuth account binding")
+					}
+					provider.OAuthToken = &oauth.Token{ExpiresAt: binding.ExpiresAt}
+				case AuthKindOAuthToken:
+					registration, ok := cfg.ProviderRegistration(id)
+					if !ok || registration.OAuth == nil || !expected.HasOAuth || expected.AccountNamespace != "" || binding.CredentialID == "" {
+						return nil, errors.New("invalid client-relayed namespace-free OAuth token binding")
+					}
+					provider.OAuthToken = &oauth.Token{ExpiresAt: binding.ExpiresAt}
+				case AuthKindNone:
+				default:
+					return nil, errors.New("invalid client-relayed credential auth kind")
+				}
+			}
+			providers.Set(id, provider)
+			authority.Accounts = append(authority.Accounts, identity)
+			continue
+		}
 		if !binding.Unavailable && providerMissingConfigurationCredentials(RuntimeSnapshot{config: cfg, registry: registry}, provider) {
 			return nil, errors.New("client provider requires its declared configuration credentials")
 		}
@@ -795,7 +881,7 @@ func compileClientRuntime(workingDir, dataDir string, debug bool, proposal Remot
 		if !slices.ContainsFunc(provider.Models, func(model catalog.Model) bool { return model.ID == selected.Model }) {
 			return nil, fmt.Errorf("selected %s client model is unavailable", kind)
 		}
-		if unavailable[selected.Provider] || provider.Disable {
+		if unavailable[selected.Provider] || provider.Disable || relayed[selected.Provider] {
 			continue
 		}
 		registration, registered := cfg.ProviderRegistration(selected.Provider)
@@ -816,6 +902,20 @@ func compileClientRuntime(workingDir, dataDir string, debug bool, proposal Remot
 	}
 	cfg.SetupAgents()
 	return &ConfigStore{config: cfg, publicationSequence: 1, workingDir: workingDir, baseEnvironment: cloneEnvironment(baseEnvironment), effectiveEnvironment: env.NewFromMap(maps.Clone(proposal.CredentialEnvironment)), resolver: IdentityResolver(), providerRegistry: registry, knownProviders: cloneProviderCatalog(scan.Providers), ephemeralAccounts: forwarded, clientRuntime: &clientRuntimeState{authority: authority, proposal: proposal, bundles: bundles, local: local}}, nil
+}
+
+// ClientProviderRelayed reports whether providerID uses zero-credential
+// client-side LLM relay and returns its accepted non-secret binding.
+func (s RuntimeSnapshot) ClientProviderRelayed(providerID string) (RemoteCredentialBinding, bool) {
+	if !s.IsClientOwned() {
+		return RemoteCredentialBinding{}, false
+	}
+	for _, binding := range s.clientRuntime.proposal.Credentials {
+		if binding.Owner.ProviderID == providerID && binding.ClientRelay {
+			return binding, true
+		}
+	}
+	return RemoteCredentialBinding{}, false
 }
 
 // ClientProviderUnavailable returns an explicit accepted client availability

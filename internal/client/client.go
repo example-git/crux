@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/example-git/crux/internal/agent"
 	"github.com/example-git/crux/internal/config"
 	cruxconnection "github.com/example-git/crux/internal/connection"
 	cruxlog "github.com/example-git/crux/internal/log"
@@ -48,6 +49,12 @@ type Client struct {
 	channels               map[string]*workspaceChannel
 	peerOpenMu             sync.Mutex
 	peer                   *peerChannel
+	llmExecutorMu          sync.Mutex
+	llmExecutor            *agent.ClientLLMExecutor
+	workspacePresenceMu    sync.RWMutex
+	workspacePresence      map[string]int
+	presenceListeners      map[int]func(string, int)
+	nextPresenceListenerID int
 	retired                bool
 }
 
@@ -106,6 +113,63 @@ func (c *Client) localRuntimeTransport() bool {
 		return server.IsLoopbackHost(&url.URL{Scheme: "tcp", Host: c.addr})
 	default:
 		return false
+	}
+}
+
+// SetWorkspaceConnectedClients records the server-reported connected client
+// count for workspaceID and notifies any registered listeners outside the lock.
+func (c *Client) SetWorkspaceConnectedClients(workspaceID string, count int) {
+	if c == nil || workspaceID == "" || count < 0 {
+		return
+	}
+	c.workspacePresenceMu.Lock()
+	if c.workspacePresence == nil {
+		c.workspacePresence = map[string]int{}
+	}
+	c.workspacePresence[workspaceID] = count
+	listeners := make([]func(string, int), 0, len(c.presenceListeners))
+	for _, fn := range c.presenceListeners {
+		listeners = append(listeners, fn)
+	}
+	c.workspacePresenceMu.Unlock()
+	for _, fn := range listeners {
+		fn(workspaceID, count)
+	}
+}
+
+// WorkspaceConnectedClients returns the most recently reported connected client
+// count for workspaceID.
+func (c *Client) WorkspaceConnectedClients(workspaceID string) (int, bool) {
+	if c == nil || workspaceID == "" {
+		return 0, false
+	}
+	c.workspacePresenceMu.RLock()
+	count, ok := c.workspacePresence[workspaceID]
+	c.workspacePresenceMu.RUnlock()
+	return count, ok
+}
+
+// OnWorkspacePresence registers fn to be called whenever a workspace's
+// connected client count changes. The returned function unregisters fn.
+func (c *Client) OnWorkspacePresence(fn func(workspaceID string, connectedClients int)) func() {
+	if c == nil || fn == nil {
+		return func() {}
+	}
+	c.workspacePresenceMu.Lock()
+	if c.presenceListeners == nil {
+		c.presenceListeners = map[int]func(string, int){}
+	}
+	id := c.nextPresenceListenerID
+	c.nextPresenceListenerID++
+	c.presenceListeners[id] = fn
+	c.workspacePresenceMu.Unlock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			c.workspacePresenceMu.Lock()
+			delete(c.presenceListeners, id)
+			c.workspacePresenceMu.Unlock()
+		})
 	}
 }
 

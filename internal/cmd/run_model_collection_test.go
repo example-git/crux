@@ -26,7 +26,11 @@ func TestRunModelFlagsApplyBeforeInitialClientCollection(t *testing.T) {
 	initial, err := collectRemoteProviderState(t.Context(), false, 1)
 	require.NoError(t, err)
 	require.Len(t, initial.Credentials, 1)
-	require.Equal(t, "synthetic-unselected-active", initial.Credentials[0].Account.AccessToken)
+	require.True(t, initial.Credentials[0].ClientRelay)
+	require.Equal(t, config.AuthKindOAuthAccount, initial.Credentials[0].AuthKind)
+	require.Equal(t, "other", initial.Credentials[0].AccountID)
+	require.NotEmpty(t, initial.Credentials[0].CredentialID)
+	require.Nil(t, initial.Credentials[0].Account)
 
 	// The fixture deliberately leaves providers.codex.api_key on disk out of
 	// sync with the accounts store's active entry for codex, so the initial

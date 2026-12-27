@@ -63,6 +63,7 @@ type App struct {
 	TaskStore        *managedtask.Store
 
 	AgentCoordinator    agent.Coordinator
+	clientLLMRelay      agent.ClientLLMRelay
 	agentInitMu         sync.RWMutex
 	agentClosing        bool
 	retiredCoordinators []agent.Coordinator
@@ -242,6 +243,7 @@ func New(ctx context.Context, conn *sql.DB, store *config.ConfigStore, skillsMgr
 
 		config: store,
 
+		clientLLMRelay:             agent.ClientLLMRelayFromContext(ctx),
 		events:                     pubsub.NewBroker[tuiloop.Msg](),
 		serviceEventsWG:            &sync.WaitGroup{},
 		tuiWG:                      &sync.WaitGroup{},
@@ -960,6 +962,14 @@ func setupSubscriberMustDeliver[T any](
 	})
 }
 
+// SetClientLLMRelay installs the peer-channel LLM relay used when this
+// workspace runs client-owned relayed providers. Must be called before InitCoderAgent.
+func (app *App) SetClientLLMRelay(relay agent.ClientLLMRelay) {
+	app.agentInitMu.Lock()
+	app.clientLLMRelay = relay
+	app.agentInitMu.Unlock()
+}
+
 func (app *App) InitCoderAgent(ctx context.Context) error {
 	_, err := app.initCoderAgent(ctx, true)
 	return err
@@ -1005,6 +1015,7 @@ func (app *App) newCoderAgentLocked(ctx context.Context, interactive bool) (agen
 	}
 	coordinator, err := newCoordinator(ctx, agent.CoordinatorOptions{
 		PathTranslations: app.PathTranslations,
+		ClientLLMRelay:   app.clientLLMRelay,
 		Config:           app.config,
 		Sessions:         app.Sessions,
 		Messages:         app.Messages,

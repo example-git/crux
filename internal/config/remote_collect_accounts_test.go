@@ -30,7 +30,11 @@ func TestLoadRemoteClientBindsActiveAccountAndDetectsLaterSwitch(t *testing.T) {
 	proposal, err := store.CollectRemoteRuntime(t.Context(), 1)
 	require.NoError(t, err)
 	require.Len(t, proposal.Credentials, 1)
-	require.Equal(t, &active, proposal.Credentials[0].Account)
+	require.True(t, proposal.Credentials[0].ClientRelay)
+	require.Equal(t, AuthKindOAuthAccount, proposal.Credentials[0].AuthKind)
+	require.Equal(t, active.ID, proposal.Credentials[0].AccountID)
+	require.Equal(t, accounts.CredentialID(active), proposal.Credentials[0].CredentialID)
+	require.Nil(t, proposal.Credentials[0].Account)
 
 	replacement := accounts.Entry{ID: "replacement", AccessToken: "synthetic-replacement-access", RefreshToken: "synthetic-replacement-refresh"}
 	require.NoError(t, accounts.Save(t.Context(), accounts.ProviderCodex, replacement))
@@ -75,7 +79,11 @@ func TestRemoteClientSwitchingProviderBindsItsActiveAccountBeforeCollection(t *t
 	require.NoError(t, err, "switching to a provider at runtime must publish it, not refuse collection")
 	require.Equal(t, "codex", proposal.Models[SelectedModelTypeLarge].Provider)
 	require.Len(t, proposal.Credentials, 1)
-	require.Equal(t, &codexActive, proposal.Credentials[0].Account)
+	require.True(t, proposal.Credentials[0].ClientRelay)
+	require.Equal(t, AuthKindOAuthAccount, proposal.Credentials[0].AuthKind)
+	require.Equal(t, codexActive.ID, proposal.Credentials[0].AccountID)
+	require.Equal(t, accounts.CredentialID(codexActive), proposal.Credentials[0].CredentialID)
+	require.Nil(t, proposal.Credentials[0].Account)
 	bound, ok := store.Config().Providers.Get("codex")
 	require.True(t, ok)
 	require.Equal(t, codexActive.AccessToken, bound.OAuthToken.AccessToken)
@@ -128,7 +136,11 @@ func TestCollectRemoteRuntimeReadsCurrentCapturedAccountPath(t *testing.T) {
 			require.NoError(t, err)
 			require.Len(t, proposal.Credentials, 1)
 			require.Equal(t, f.owner, proposal.Credentials[0].Owner)
-			require.Equal(t, &f.first, proposal.Credentials[0].Account)
+			require.True(t, proposal.Credentials[0].ClientRelay)
+			require.Equal(t, AuthKindOAuthAccount, proposal.Credentials[0].AuthKind)
+			require.Equal(t, f.first.ID, proposal.Credentials[0].AccountID)
+			require.Equal(t, accounts.CredentialID(f.first), proposal.Credentials[0].CredentialID)
+			require.Nil(t, proposal.Credentials[0].Account)
 			require.NoDirExists(t, foreign)
 			// A supported peer write to the captured store must still be seen.
 			// Captured construction entries alone cannot establish freshness.

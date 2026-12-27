@@ -109,6 +109,7 @@ const (
 	PeerTypeRunCancelled                  PeerMessageType = "run.cancelled"
 	PeerTypeWorkspaceList                 PeerMessageType = "menu.workspace.list"
 	PeerTypeWorkspaceListChanged          PeerMessageType = "menu.workspace.list_changed"
+	PeerTypeWorkspacePresence             PeerMessageType = "workspace.presence"
 	PeerTypeBrowserList                   PeerMessageType = "menu.browser.list"
 	PeerTypeWorkspaceCreate               PeerMessageType = "menu.workspace.create"
 	PeerTypeWorkspaceCreateProgress       PeerMessageType = "menu.workspace.create_progress"
@@ -231,6 +232,7 @@ func (s PeerWorkspaceSummary) Validate() error {
 }
 
 const PeerFeatureMessageDelta = "message_delta"
+const PeerFeatureWorkspacePresence = "workspace_presence"
 
 type PeerHello struct {
 	ClientID             string                 `json:"client_id"`
@@ -464,6 +466,10 @@ type PeerWorkspaceListRequest struct{}
 // PeerTypeWorkspaceList to fetch the current list.
 type PeerWorkspaceListChanged struct{}
 
+type PeerWorkspacePresence struct {
+	ConnectedClients int `json:"connected_clients"`
+}
+
 // PeerBrowserListRequest requests a directory listing rooted under the
 // server's configured workspace roots. An empty Path lists the first
 // configured root, matching the existing HTTP browse behavior.
@@ -564,9 +570,15 @@ var peerMessageRegistry = map[PeerMessageType]PeerMessageSpec{
 	PeerTypeRunCancelled:                  peerRunEventSpec(PeerTypeRunCancelled),
 	PeerTypeWorkspaceList:                 peerSpec(PeerDirectionClientToServer, PeerScopeConnection, PeerMessageCommand, true, PeerDeliveryState, 1<<10, func() any { return new(PeerWorkspaceListRequest) }, validateWorkspaceListRequest),
 	PeerTypeWorkspaceListChanged:          peerSpec(PeerDirectionServerToClient, PeerScopeConnection, PeerMessageEvent, false, PeerDeliveryState, 1<<10, func() any { return new(PeerWorkspaceListChanged) }, validateWorkspaceListChanged),
+	PeerTypeWorkspacePresence:             peerSpec(PeerDirectionServerToClient, PeerScopeWorkspace, PeerMessageEvent, false, PeerDeliveryState, 1<<10, func() any { return new(PeerWorkspacePresence) }, validateWorkspacePresence),
 	PeerTypeBrowserList:                   peerSpec(PeerDirectionClientToServer, PeerScopeConnection, PeerMessageCommand, true, PeerDeliveryState, 4<<10, func() any { return new(PeerBrowserListRequest) }, validateBrowserListRequest),
 	PeerTypeWorkspaceCreate:               peerSpec(PeerDirectionClientToServer, PeerScopeConnection, PeerMessageCommand, true, PeerDeliveryState, 8<<10, func() any { return new(PeerWorkspaceCreateRequest) }, validateWorkspaceCreateRequest),
 	PeerTypeWorkspaceCreateProgress:       peerSpec(PeerDirectionServerToClient, PeerScopeConnection, PeerMessageEvent, false, PeerDeliveryTelemetry, 4<<10, func() any { return new(PeerWorkspaceCreateProgress) }, validateWorkspaceCreateProgress),
+	PeerTypeLLMCallStart:                  peerSpec(PeerDirectionServerToClient, PeerScopeWorkspace, PeerMessageEvent, false, PeerDeliveryLLM, MaxPeerChannelPayloadBytes, func() any { return new(PeerLLMCallStart) }, validateLLMCallStart),
+	PeerTypeLLMCallCancel:                 peerSpec(PeerDirectionServerToClient, PeerScopeWorkspace, PeerMessageEvent, false, PeerDeliveryCritical, 4096, func() any { return new(PeerLLMCallCancel) }, validateLLMCallCancel),
+	PeerTypeLLMCallPart:                   peerSpec(PeerDirectionClientToServer, PeerScopeWorkspace, PeerMessageEvent, false, PeerDeliveryLLM, MaxPeerChannelPayloadBytes, func() any { return new(PeerLLMCallPart) }, validateLLMCallPart),
+	PeerTypeLLMCallResult:                 peerSpec(PeerDirectionClientToServer, PeerScopeWorkspace, PeerMessageEvent, false, PeerDeliveryLLM, MaxPeerChannelPayloadBytes, func() any { return new(PeerLLMCallResult) }, validateLLMCallResult),
+	PeerTypeLLMCallError:                  peerSpec(PeerDirectionClientToServer, PeerScopeWorkspace, PeerMessageEvent, false, PeerDeliveryLLM, 1<<20, func() any { return new(PeerLLMCallError) }, validateLLMCallError),
 }
 
 func peerSpec(direction PeerMessageDirection, scope PeerMessageScope, kind PeerMessageKind, acknowledged bool, delivery PeerDeliveryClass, maxPayloadSize int, constructor func() any, validator func(any) error) PeerMessageSpec {
@@ -622,6 +634,15 @@ func EncodePeerMessage(epoch string, sequence uint64, messageID, replyTo, worksp
 	return data, nil
 }
 
+func isPeerLLMMessageType(messageType PeerMessageType) bool {
+	switch messageType {
+	case PeerTypeLLMCallStart, PeerTypeLLMCallCancel, PeerTypeLLMCallPart, PeerTypeLLMCallResult, PeerTypeLLMCallError:
+		return true
+	default:
+		return false
+	}
+}
+
 func DecodePeerPayload(messageType PeerMessageType, data []byte) (any, error) {
 	spec, ok := peerMessageRegistry[messageType]
 	if !ok {
@@ -630,8 +651,14 @@ func DecodePeerPayload(messageType PeerMessageType, data []byte) (any, error) {
 	if len(data) == 0 || len(data) > spec.MaxPayloadSize {
 		return nil, errors.New("peer message payload exceeds byte limit")
 	}
-	if err := validateWorkspaceChannelJSON(data); err != nil {
-		return nil, fmt.Errorf("invalid peer message payload: %w", err)
+	if isPeerLLMMessageType(messageType) {
+		if err := validatePeerLLMJSON(data); err != nil {
+			return nil, fmt.Errorf("invalid peer message payload: %w", err)
+		}
+	} else {
+		if err := validateWorkspaceChannelJSON(data); err != nil {
+			return nil, fmt.Errorf("invalid peer message payload: %w", err)
+		}
 	}
 	payload := spec.newPayload()
 	decoder := json.NewDecoder(bytes.NewReader(data))
@@ -653,8 +680,8 @@ func DecodePeerMessage(data []byte, direction PeerMessageDirection) (PeerDecoded
 	if len(data) == 0 || len(data) > MaxPeerChannelEnvelopeBytes {
 		return result, errors.New("peer channel envelope exceeds byte limit")
 	}
-	if err := validateWorkspaceChannelJSON(data); err != nil {
-		return result, fmt.Errorf("invalid peer channel envelope: %w", err)
+	if !utf8.Valid(data) {
+		return result, errors.New("invalid peer channel envelope: workspace channel frame must be valid UTF-8")
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
@@ -663,6 +690,11 @@ func DecodePeerMessage(data []byte, direction PeerMessageDirection) (PeerDecoded
 	}
 	if decoder.Decode(new(any)) != io.EOF {
 		return result, errors.New("peer channel envelope must contain exactly one JSON value")
+	}
+	if !isPeerLLMMessageType(result.Envelope.Type) {
+		if err := validateWorkspaceChannelJSON(data); err != nil {
+			return result, fmt.Errorf("invalid peer channel envelope: %w", err)
+		}
 	}
 	spec, ok := peerMessageRegistry[result.Envelope.Type]
 	if !ok {
@@ -949,6 +981,9 @@ func validateProviderCredentialReplace(payload any) error {
 	if providerauth.PublicOwner(value.Credential.Owner) != value.Provider.Owner {
 		return errors.New("provider credential does not match its reference")
 	}
+	if value.Credential.ClientRelay && (value.Credential.APIKey != "" || value.Credential.Account != nil || value.Credential.OAuthToken != nil) {
+		return errors.New("client-relayed provider credential cannot carry secret material")
+	}
 	return nil
 }
 
@@ -1162,6 +1197,14 @@ func validateWorkspaceListChanged(payload any) error {
 	_, ok := peerPayload[PeerWorkspaceListChanged](payload)
 	if !ok {
 		return errors.New("invalid workspace list change notification")
+	}
+	return nil
+}
+
+func validateWorkspacePresence(payload any) error {
+	value, ok := peerPayload[PeerWorkspacePresence](payload)
+	if !ok || value.ConnectedClients < 0 {
+		return errors.New("invalid workspace presence notification")
 	}
 	return nil
 }

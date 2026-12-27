@@ -4,14 +4,20 @@ import (
 	"context"
 	"errors"
 	"fmt"
+
+	"github.com/example-git/crux/internal/oauth"
+	"github.com/example-git/crux/internal/oauth/accounts"
+	"github.com/example-git/crux/internal/providerregistry"
 )
 
 // runtimeCollectionSource binds the original, possibly unresolved local config
 // to one successfully collected proposal. It stays on the owning client; JSON
 // transport cannot create this proof or carry its captured host environment.
 type runtimeCollectionSource struct {
-	runtime RuntimeSnapshot
-	digest  string
+	runtime            RuntimeSnapshot
+	digest             string
+	relayedAccounts    map[providerregistry.RegistrationOwner]accounts.Entry
+	relayedOAuthTokens map[providerregistry.RegistrationOwner]*oauth.Token
 }
 
 func (runtimeCollectionSource) MarshalJSON() ([]byte, error) {
@@ -63,4 +69,25 @@ func (p *RemoteRuntimeProposal) RetainCollectionSource(source RemoteRuntimePropo
 	}
 	p.collectionSource = source.collectionSource
 	return nil
+}
+
+// CapturedRelayedOAuthCredential returns the client-local OAuth entry or token
+// that was stripped when collecting p, matched strictly by owner, account ID,
+// and credential fingerprint. It never reads disk or environment state and
+// returns nil when p has no local collection provenance.
+func (p RemoteRuntimeProposal) CapturedRelayedOAuthCredential(owner providerregistry.RegistrationOwner, accountID, credentialID string) (*accounts.Entry, *oauth.Token) {
+	if p.collectionSource == nil || p.collectionSource.digest == "" || p.collectionSource.digest != p.Digest {
+		return nil, nil
+	}
+	if entry, ok := p.collectionSource.relayedAccounts[owner]; ok && entry.ID == accountID && accounts.CredentialID(entry) == credentialID {
+		entryCopy := entry
+		if len(entry.Raw) > 0 {
+			entryCopy.Raw = append([]byte(nil), entry.Raw...)
+		}
+		return &entryCopy, nil
+	}
+	if tok, ok := p.collectionSource.relayedOAuthTokens[owner]; ok && accountID == "" && OAuthTokenCredentialID(tok) == credentialID {
+		return nil, cloneOAuthToken(tok)
+	}
+	return nil, nil
 }

@@ -86,7 +86,7 @@ func (s *ConfigStore) RequestClientRefresh(ctx context.Context, admitted Runtime
 	if authority == nil || !ok {
 		return RuntimeSnapshot{}, errors.New("client refresh requires an admitted OAuth credential runtime")
 	}
-	providerDigest, err := admitted.clientRuntime.proposal.ProviderDefinitionDigest(owner.ProviderID)
+	providerDigest, err := admitted.clientRuntime.proposal.ProviderDefinitionRefreshDigest(owner.ProviderID)
 	if err != nil {
 		return RuntimeSnapshot{}, err
 	}
@@ -114,7 +114,7 @@ func (s *ConfigStore) RequestClientRefresh(ctx context.Context, admitted Runtime
 					continue
 				}
 				candidateAccount, candidateCredential, ok := prior.snapshot.clientRefreshCredential(owner)
-				candidateDefinition, err := prior.snapshot.clientRuntime.proposal.ProviderDefinitionDigest(owner.ProviderID)
+				candidateDefinition, err := prior.snapshot.clientRuntime.proposal.ProviderDefinitionRefreshDigest(owner.ProviderID)
 				if ok && err == nil && candidateAccount == accountID && candidateCredential == credentialID && candidateDefinition == providerDigest {
 					requestAuthority = current
 					break
@@ -243,7 +243,7 @@ func (s *ConfigStore) CompleteClientRefresh(principal string, response ClientRef
 			if detail := clientRefreshRotationMismatchDetail(authority, principal, ok, accountID, credentialID, response, call.request); detail != "" {
 				return fmt.Errorf("client refresh completion does not match an accepted account rotation (%s)", detail)
 			}
-			digest, err := snapshot.clientRuntime.proposal.ProviderDefinitionDigest(call.request.Owner.ProviderID)
+			digest, err := snapshot.clientRuntime.proposal.ProviderDefinitionRefreshDigest(call.request.Owner.ProviderID)
 			if err != nil || digest != call.providerDigest {
 				return errors.New("provider definition changed during client refresh; the new runtime remains accepted")
 			}

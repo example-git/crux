@@ -36,12 +36,16 @@ type Options struct {
 func init() {
 	fantasy.RegisterProviderType(metadataType, func(data []byte) (fantasy.ProviderOptionsData, error) {
 		var value Metadata
-		err := json.Unmarshal(data, &value)
+		dec := json.NewDecoder(bytes.NewReader(data))
+		dec.UseNumber()
+		err := dec.Decode(&value)
 		return &value, err
 	})
 	fantasy.RegisterProviderType(optionsType, func(data []byte) (fantasy.ProviderOptionsData, error) {
 		var value Options
-		err := json.Unmarshal(data, &value)
+		dec := json.NewDecoder(bytes.NewReader(data))
+		dec.UseNumber()
+		err := dec.Decode(&value)
 		return &value, err
 	})
 }
@@ -56,7 +60,9 @@ func (m Metadata) MarshalJSON() ([]byte, error) {
 func (m *Metadata) UnmarshalJSON(data []byte) error {
 	type plain Metadata
 	var value plain
-	if err := fantasy.UnmarshalProviderType(data, &value); err != nil {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	if err := dec.Decode(&value); err != nil {
 		return err
 	}
 	*m = Metadata(value)
@@ -73,7 +79,9 @@ func (o Options) MarshalJSON() ([]byte, error) {
 func (o *Options) UnmarshalJSON(data []byte) error {
 	type plain Options
 	var value plain
-	if err := fantasy.UnmarshalProviderType(data, &value); err != nil {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	if err := dec.Decode(&value); err != nil {
 		return err
 	}
 	*o = Options(value)

@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/charmbracelet/x/powernap/pkg/lsp/protocol"
@@ -103,7 +104,32 @@ func (c *Client) CreateWorkspace(ctx context.Context, ws proto.Workspace) (*prot
 	}
 	defer rsp.Body.Close()
 	if err := checkStatus(rsp); err != nil {
-		return nil, fmt.Errorf("failed to create workspace: %w", err)
+		// If joining a shared multiuser workspace as a secondary owner fails
+		// because both users have the same provider ID (e.g. "anthropic" or
+		// "openai"), transparently alias our provider IDs with our principal
+		// prefix while retaining LocalProviderID for local LLM execution.
+		if mode == "client" && capabilities != nil && ws.Runtime != nil && rsp.StatusCode == http.StatusConflict && strings.Contains(err.Error(), "collides") {
+			if aliased, aliasErr := config.NamespaceRemoteProposalForSecondary(*ws.Runtime, capabilities.Principal); aliasErr == nil {
+				ws.Runtime = &aliased
+				retryBody := jsonBody(proto.CreateWorkspaceRequest{Workspace: ws, AuthorityMode: mode, Runtime: ws.Runtime})
+				if retryBody.Len() > capabilities.MaxRequestBytes {
+					return nil, errors.New("client runtime exceeds remote request byte limit")
+				}
+				retryRsp, retryErr := c.post(ctx, "/workspaces", nil, retryBody, headers)
+				if retryErr != nil {
+					return nil, fmt.Errorf("failed to create workspace: %w", retryErr)
+				}
+				defer retryRsp.Body.Close()
+				if err := checkStatus(retryRsp); err != nil {
+					return nil, fmt.Errorf("failed to create workspace: %w", err)
+				}
+				rsp = retryRsp
+			} else {
+				return nil, fmt.Errorf("failed to create workspace: %w", err)
+			}
+		} else {
+			return nil, fmt.Errorf("failed to create workspace: %w", err)
+		}
 	}
 	var created proto.Workspace
 	if err := json.NewDecoder(rsp.Body).Decode(&created); err != nil {
@@ -113,8 +139,15 @@ func (c *Client) CreateWorkspace(ctx context.Context, ws proto.Workspace) (*prot
 		return nil, fmt.Errorf("failed to bind workspace provider owners: %w", err)
 	}
 	if capabilities != nil {
-		if mismatch := remoteAuthorityMismatch(created.Authority, capabilities.Principal, ws.Runtime); mismatch != "" {
-			return nil, fmt.Errorf("remote workspace acknowledgement does not match submitted client authority: %s", mismatch)
+		isSecondaryJoin := created.Authority != nil && created.Authority.Mode == "client" && created.Authority.AllowSecondaryOwners && created.Authority.Principal != "" && created.Authority.Principal != capabilities.Principal
+		if isSecondaryJoin {
+			if err := validateSecondaryJoinAcknowledgement(created, ws.Runtime, capabilities.Principal); err != nil {
+				return nil, err
+			}
+		} else {
+			if mismatch := remoteAuthorityMismatch(created.Authority, capabilities.Principal, ws.Runtime); mismatch != "" {
+				return nil, fmt.Errorf("remote workspace acknowledgement does not match submitted client authority: %s", mismatch)
+			}
 		}
 	}
 	if mode == "client" {
@@ -506,6 +539,9 @@ func (c *Client) SendMessageWithPermissionMode(ctx context.Context, id string, s
 }
 
 func (c *Client) SendAgentMessage(ctx context.Context, id string, request proto.AgentMessage) error {
+	if c.LocalRuntimeStore() != nil {
+		_, _ = c.ensurePeerChannel(ctx)
+	}
 	request.SubmissionID = agent.SubmissionIDFromContext(ctx)
 	request.DeliveryMode = string(agent.DeliveryModeFromContext(ctx))
 	request.RequireActiveRun = request.RequireActiveRun || agent.RequireActiveRunFromContext(ctx)
@@ -578,6 +614,9 @@ func (c *Client) GetAgentSessionInfo(ctx context.Context, id string, sessionID s
 
 // AgentSummarizeSession requests a session summarization.
 func (c *Client) AgentSummarizeSession(ctx context.Context, id string, sessionID string) error {
+	if c.LocalRuntimeStore() != nil {
+		_, _ = c.ensurePeerChannel(ctx)
+	}
 	rsp, err := c.post(ctx, fmt.Sprintf("/workspaces/%s/agent/sessions/%s/summarize", id, sessionID), nil, nil, nil)
 	if err != nil {
 		return fmt.Errorf("failed to summarize session: %w", err)
@@ -592,6 +631,9 @@ func (c *Client) AgentSummarizeSession(ctx context.Context, id string, sessionID
 // SessionRewind rewinds a session to a given message, optionally
 // summarizing first and restoring file snapshots.
 func (c *Client) SessionRewind(ctx context.Context, id, sessionID, messageID string, summarize, restoreFiles bool) error {
+	if c.LocalRuntimeStore() != nil {
+		_, _ = c.ensurePeerChannel(ctx)
+	}
 	body := jsonBody(map[string]any{"message_id": messageID, "summarize": summarize, "restore_files": restoreFiles})
 	rsp, err := c.post(ctx, fmt.Sprintf("/workspaces/%s/sessions/%s/rewind", id, sessionID), nil, body, http.Header{"Content-Type": []string{"application/json"}})
 	if err != nil {
@@ -623,6 +665,9 @@ func (c *Client) SessionRollback(ctx context.Context, id, sessionID, messageID s
 
 // AgentSuggestPrompt requests a predicted next user message for a session.
 func (c *Client) AgentSuggestPrompt(ctx context.Context, id, sessionID string) (string, error) {
+	if c.LocalRuntimeStore() != nil {
+		_, _ = c.ensurePeerChannel(ctx)
+	}
 	rsp, err := c.post(ctx, fmt.Sprintf("/workspaces/%s/agent/sessions/%s/suggest", id, sessionID), nil, nil, nil)
 	if err != nil {
 		return "", fmt.Errorf("failed to suggest prompt: %w", err)
@@ -688,6 +733,9 @@ func (c *Client) AgentDetachForegroundJobs(ctx context.Context, id string) (int,
 
 // InitiateAgentProcessing triggers agent initialization on the server.
 func (c *Client) InitiateAgentProcessing(ctx context.Context, id string, interactive bool) error {
+	if c.LocalRuntimeStore() != nil {
+		_, _ = c.ensurePeerChannel(ctx)
+	}
 	body := jsonBody(proto.AgentInitRequest{Interactive: interactive})
 	rsp, err := c.post(ctx, fmt.Sprintf("/workspaces/%s/agent/init", id), nil, body, http.Header{"Content-Type": []string{"application/json"}})
 	if err != nil {

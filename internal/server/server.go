@@ -256,6 +256,7 @@ func (s *Server) installHandler() {
 	p.SetHTTP1(true)
 	p.SetUnencryptedHTTP2(true)
 	c := &controllerV1{backend: s.backend, server: s}
+	s.backend.SetClientLLMRelayFactory(c.clientLLMRelayForWorkspace)
 	mux := http.NewServeMux()
 	route := func(pattern string, handler http.HandlerFunc) { mux.HandleFunc(pattern, s.authorizeRoute(handler)) }
 	route("GET /v1/health", c.handleGetHealth)

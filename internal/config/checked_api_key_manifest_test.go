@@ -105,7 +105,9 @@ func TestCheckedAPIKeyManifestCheckSave(t *testing.T) {
 	require.Equal(t, literal, actual)
 	proposal, err := f.store.CollectRemoteRuntimeForAuthentication(t.Context(), result.After, 1, nil)
 	require.NoError(t, err)
-	require.Equal(t, literal, proposal.Credentials[0].APIKey)
+	require.True(t, proposal.Credentials[0].ClientRelay)
+	require.Empty(t, proposal.Credentials[0].APIKey)
+	require.NotEmpty(t, proposal.Credentials[0].CredentialID)
 	require.Equal(t, before.runtime.config.Models, result.After.runtime.config.Models)
 	require.True(t, before.accounts.SameObservation(result.After.accounts))
 }

@@ -238,7 +238,11 @@ func TestProviderUsageThroughTLS(t *testing.T) {
 			require.EqualValues(t, 1, calls.Load())
 			reject.Store(true)
 			_, err = fetch(t.Context())
-			require.ErrorContains(t, err, "status code 502")
+			if mode == "server-owned" {
+				require.ErrorContains(t, err, "status code 502")
+			} else {
+				require.ErrorContains(t, err, "HTTP 401")
+			}
 			require.EqualValues(t, 2, calls.Load(), "quota must not retry authentication or refresh")
 			reject.Store(false)
 			wireMu.Lock()

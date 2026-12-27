@@ -91,6 +91,14 @@ type ConnectionEvent struct {
 	Stuck bool
 }
 
+// PresenceEvent is delivered to the TUI as a tuiloop.Msg when the live
+// count of clients attached to the workspace changes.
+type PresenceEvent struct {
+	Source           Workspace `json:"-"`
+	WorkspaceID      string
+	ConnectedClients int
+}
+
 // LSPClientInfo holds information about an LSP client's state. This is
 // the frontend-facing type; implementations translate from the
 // underlying app or proto representation.

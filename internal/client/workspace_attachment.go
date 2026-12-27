@@ -35,6 +35,14 @@ func (c *Client) retainWorkspaceAttachment(id string, authority *config.RemoteAu
 	if !exists || current.Mode != a.Mode || current.Revision <= a.Revision {
 		c.attachments[id] = a
 	}
+	if a.Mode == "client" {
+		c.channelsMu.Lock()
+		peer := c.peer
+		c.channelsMu.Unlock()
+		if peer != nil {
+			peer.mergeWorkspaceSummaries([]proto.PeerWorkspaceSummary{{WorkspaceID: id, Revision: a.Revision, Digest: a.Digest}})
+		}
+	}
 }
 
 func (c *Client) WorkspaceRequest(ctx context.Context, id, method, suffix string, query url.Values, body io.Reader, authority config.RemoteAuthority) (*http.Response, error) {

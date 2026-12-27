@@ -18,6 +18,29 @@ import (
 	"github.com/tidwall/sjson"
 )
 
+// FindLocalOAuthAccountForRefresh locates an account entry by owner, account ID,
+// and credential fingerprint inside runtime's captured account store rather than
+// the process's ambient environment.
+func (s *ConfigStore) FindLocalOAuthAccountForRefresh(ctx context.Context, runtime RuntimeSnapshot, owner providerregistry.RegistrationOwner, accountID, credentialID string) (*accounts.Entry, error) {
+	if owner.AccountNamespace == "" || accountID == "" || credentialID == "" {
+		return nil, nil
+	}
+	state, err := captureRuntimeAccounts(ctx, runtime, []string{owner.AccountNamespace})
+	if err != nil {
+		return nil, err
+	}
+	for _, entry := range state.Entries(owner.AccountNamespace) {
+		if entry.ID == accountID && accounts.CredentialID(entry) == credentialID {
+			entryCopy := entry
+			if len(entry.Raw) > 0 {
+				entryCopy.Raw = append([]byte(nil), entry.Raw...)
+			}
+			return &entryCopy, nil
+		}
+	}
+	return nil, nil
+}
+
 // RefreshSelectedOAuthAccount durably rotates the owning client's exact account
 // and then conditionally updates its provider config. Publication to a remote
 // workspace is a separate, acknowledged transaction by the caller.

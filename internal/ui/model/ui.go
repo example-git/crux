@@ -2008,6 +2008,12 @@ func (m *UI) Update(msg tuiloop.Msg) (updatedModel tuiloop.Model, updateCommand 
 		cmds = append(cmds, clearInfoMsgCmd(ttl))
 	case workspace.ConnectionEvent:
 		cmds = append(cmds, m.handleConnectionEvent(msg)...)
+	case workspace.PresenceEvent:
+		if msg.Source != nil && msg.Source == m.com.Workspace && msg.WorkspaceID != "" && msg.WorkspaceID == m.com.Workspace.AuthenticationWorkspaceID() {
+			if !m.isCompact && m.layout.sidebar.Dx() >= 3 && m.layout.sidebar.Dy() >= 3 {
+				m.updateSidebarScrollState()
+			}
+		}
 	case util.ClearStatusMsg:
 		m.status.ClearInfoMsg()
 	case completions.CompletionItemsLoadedMsg:
@@ -2188,6 +2194,9 @@ func (m *UI) handleConnectionEvent(msg workspace.ConnectionEvent) []tuiloop.Cmd 
 	switch msg.State {
 	case workspace.ConnectionDegraded:
 		m.connectionDegraded = true
+		if !m.isCompact && m.layout.sidebar.Dx() >= 3 && m.layout.sidebar.Dy() >= 3 {
+			m.updateSidebarScrollState()
+		}
 		slog.Warn("Server connection degraded", "error", msg.Err, "stuck", msg.Stuck)
 		if msg.Stuck {
 			info.Type = util.InfoTypeError
@@ -2196,6 +2205,9 @@ func (m *UI) handleConnectionEvent(msg workspace.ConnectionEvent) []tuiloop.Cmd 
 		}
 	case workspace.ConnectionRecovered:
 		m.connectionDegraded = false
+		if !m.isCompact && m.layout.sidebar.Dx() >= 3 && m.layout.sidebar.Dy() >= 3 {
+			m.updateSidebarScrollState()
+		}
 		info = util.InfoMsg{
 			Type: util.InfoTypeSuccess,
 			Msg:  "Reattached to the existing workspace.",

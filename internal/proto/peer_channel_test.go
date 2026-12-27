@@ -31,8 +31,10 @@ func TestPeerMessageRegistryComplete(t *testing.T) {
 		PeerTypeEventFile, PeerTypeEventAgent, PeerTypeEventConfigChanged,
 		PeerTypeEventSkills, PeerTypeEventTask, PeerTypeRunCompleted,
 		PeerTypeRunFailed, PeerTypeRunCancelled,
-		PeerTypeWorkspaceList, PeerTypeWorkspaceListChanged, PeerTypeBrowserList,
+		PeerTypeWorkspaceList, PeerTypeWorkspaceListChanged, PeerTypeWorkspacePresence, PeerTypeBrowserList,
 		PeerTypeWorkspaceCreate, PeerTypeWorkspaceCreateProgress,
+		PeerTypeLLMCallStart, PeerTypeLLMCallCancel, PeerTypeLLMCallPart,
+		PeerTypeLLMCallResult, PeerTypeLLMCallError,
 	}
 	require.ElementsMatch(t, expected, RegisteredPeerMessageTypes())
 	for _, messageType := range expected {

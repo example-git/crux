@@ -61,6 +61,29 @@ func (s RuntimeSnapshot) ClientOAuthToken(owner providerregistry.RegistrationOwn
 }
 
 func (s RuntimeSnapshot) clientRefreshCredential(owner providerregistry.RegistrationOwner) (accountID, credentialID string, ok bool) {
+	if s.IsClientOwned() {
+		for _, binding := range s.clientRuntime.proposal.Credentials {
+			if binding.Owner == owner && binding.ClientRelay {
+				if binding.Unavailable {
+					return "", "", false
+				}
+				switch binding.AuthKind {
+				case AuthKindOAuthAccount:
+					if binding.AccountID == "" || binding.CredentialID == "" {
+						return "", "", false
+					}
+					return binding.AccountID, binding.CredentialID, true
+				case AuthKindOAuthToken:
+					if binding.CredentialID == "" {
+						return "", "", false
+					}
+					return "", binding.CredentialID, true
+				default:
+					return "", "", false
+				}
+			}
+		}
+	}
 	if owner.AccountNamespace == "" {
 		token, present := s.ClientOAuthToken(owner)
 		if !present {

@@ -152,6 +152,7 @@ type coordinator struct {
 	pathTranslations              *pathtranslate.Store
 	pathTranslationMu             sync.Mutex
 	pathTranslationPolicies       map[pathTranslationChain]string
+	clientLLMRelay                ClientLLMRelay
 	trafficContext                context.Context
 	cfg                           *config.ConfigStore
 	sessions                      session.Service
@@ -249,6 +250,7 @@ type CoordinatorOptions struct {
 	BackgroundShells *shell.BackgroundShellManager
 	BackgroundAgents *BackgroundAgentManager
 	BackgroundImages *imagegen.JobManager
+	ClientLLMRelay   ClientLLMRelay
 }
 
 func NewCoordinator(ctx context.Context, opts CoordinatorOptions) (Coordinator, error) {
@@ -287,6 +289,7 @@ func NewCoordinator(ctx context.Context, opts CoordinatorOptions) (Coordinator, 
 
 	c := &coordinator{
 		pathTranslations:              opts.PathTranslations,
+		clientLLMRelay:                opts.ClientLLMRelay,
 		trafficContext:                ctx,
 		cfg:                           opts.Config,
 		sessions:                      opts.Sessions,
@@ -1711,10 +1714,6 @@ func (c *coordinator) buildAdmittedModel(ctx context.Context, selected config.Se
 	if !ok {
 		return Model{}, errModelProviderNotConfigured
 	}
-	provider, err := c.buildProviderWithOptions(snapshot, providerCfg, selected, isSubAgent, options)
-	if err != nil {
-		return Model{}, err
-	}
 	var catalogModel *catalog.Model
 	for _, model := range providerCfg.Models {
 		if model.ID == selected.Model {
@@ -1725,32 +1724,82 @@ func (c *coordinator) buildAdmittedModel(ctx context.Context, selected config.Se
 	if catalogModel == nil {
 		return Model{}, fmt.Errorf("model %q for provider %q is not available", selected.Model, selected.Provider)
 	}
-	languageModel, err := provider.LanguageModel(ctx, selected.Model)
-	if err != nil {
-		return Model{}, err
-	}
 	registration, registered := snapshot.ProviderBehaviorRegistration(selected.Provider, providerCfg)
 	compaction, compactionRetry, err := manifestCompaction(registration, registered)
 	if err != nil {
 		return Model{}, fmt.Errorf("provider %s compaction: %w", selected.Provider, err)
 	}
+	relayBinding, relayed := snapshot.ClientProviderRelayed(selected.Provider)
+	var languageModel fantasy.LanguageModel
 	var compactor RemoteCompactor
-	if compaction != nil && compaction.Mode == "remote-operation" {
-		var ok bool
-		compactor, ok = languageModel.(RemoteCompactor)
-		if !ok {
-			return Model{}, fmt.Errorf("provider %s remote compaction executor is unavailable", selected.Provider)
+	if relayed {
+		supportsRemoteCompaction := compaction != nil && compaction.Mode == "remote-operation"
+		var unavailableErr error
+		switch {
+		case snapshot.AuthenticationRevocation(selected.Provider) != nil:
+			unavailableErr = snapshot.AuthenticationRevocation(selected.Provider)
+		case snapshot.AuthenticationConstructionDenial(selected.Provider) != nil:
+			unavailableErr = snapshot.AuthenticationConstructionDenial(selected.Provider)
+		case snapshot.ClientProviderUnavailable(selected.Provider) != nil:
+			unavailableErr = snapshot.ClientProviderUnavailable(selected.Provider)
+		case snapshot.ProviderCredentialSetupPending(selected.Provider) != nil:
+			unavailableErr = snapshot.ProviderCredentialSetupPending(selected.Provider)
 		}
-		compactor = mapRemoteCompactorErrors(compactor, registration)
-	}
-	if registered {
-		languageModel = mapLanguageModelErrors(languageModel, registration)
-		if registration.Construction == providerregistry.ConstructionOpenAIResponses {
-			continuationProvider, ok := provider.(nativeResponsesContinuationProvider)
-			if !ok || continuationProvider.continuationOwner() == "" {
-				return Model{}, fmt.Errorf("provider %s native Responses continuation owner is unavailable", selected.Provider)
+		if unavailableErr != nil {
+			unavailable := unavailableClientModel{provider: selected.Provider, model: selected.Model, err: unavailableErr}
+			languageModel = unavailable
+			if supportsRemoteCompaction {
+				compactor = mapRemoteCompactorErrors(unavailable, registration)
 			}
-			languageModel = openairesponsestransport.NewLifecycleModelWithErrorMappingsAndStore(languageModel, registration.Operation.Retry, registration.Operation.Continuation, registration.Errors, c.responsesContinuations, continuationProvider.continuationOwner(), registration.Operation.ToolCodec)
+		} else {
+			if c.clientLLMRelay == nil {
+				return Model{}, errors.New("client LLM relay transport is unavailable")
+			}
+			owner, _ := snapshot.ProviderOwnerFor(selected.Provider, providerCfg)
+			ownerPrincipal := snapshot.ProviderOwnerPrincipal(selected.Provider)
+			localProviderID := selected.Provider
+			if definition, _, defErr := snapshot.RetainedClientProviderDefinition(selected.Provider); defErr == nil {
+				localProviderID = definition.EffectiveLocalProviderID()
+			}
+			languageModel = newPeerRelayLanguageModel(c.clientLLMRelay, c.cfg, snapshot, owner, ownerPrincipal, selected.Provider, localProviderID, selected.Model, isSubAgent, supportsRemoteCompaction, options)
+			if supportsRemoteCompaction {
+				var ok bool
+				compactor, ok = languageModel.(RemoteCompactor)
+				if !ok {
+					return Model{}, fmt.Errorf("provider %s remote compaction executor is unavailable", selected.Provider)
+				}
+				compactor = mapRemoteCompactorErrors(compactor, registration)
+			}
+		}
+		if registered {
+			languageModel = mapLanguageModelErrors(languageModel, registration)
+		}
+	} else {
+		provider, err := c.buildProviderWithOptions(snapshot, providerCfg, selected, isSubAgent, options)
+		if err != nil {
+			return Model{}, err
+		}
+		languageModel, err = provider.LanguageModel(ctx, selected.Model)
+		if err != nil {
+			return Model{}, err
+		}
+		if compaction != nil && compaction.Mode == "remote-operation" {
+			var ok bool
+			compactor, ok = languageModel.(RemoteCompactor)
+			if !ok {
+				return Model{}, fmt.Errorf("provider %s remote compaction executor is unavailable", selected.Provider)
+			}
+			compactor = mapRemoteCompactorErrors(compactor, registration)
+		}
+		if registered {
+			languageModel = mapLanguageModelErrors(languageModel, registration)
+			if registration.Construction == providerregistry.ConstructionOpenAIResponses {
+				continuationProvider, ok := provider.(nativeResponsesContinuationProvider)
+				if !ok || continuationProvider.continuationOwner() == "" {
+					return Model{}, fmt.Errorf("provider %s native Responses continuation owner is unavailable", selected.Provider)
+				}
+				languageModel = openairesponsestransport.NewLifecycleModelWithErrorMappingsAndStore(languageModel, registration.Operation.Retry, registration.Operation.Continuation, registration.Errors, c.responsesContinuations, continuationProvider.continuationOwner(), registration.Operation.ToolCodec)
+			}
 		}
 	}
 	model := Model{
@@ -1782,7 +1831,7 @@ func (c *coordinator) buildAdmittedModel(ctx context.Context, selected config.Se
 	}
 	model.ProviderOptions = c.oauthReasoningOptionsForRegistration(selected.Provider, selected.Model, registration, registered, providerOptions)
 	model = c.bindPathTranslation(model)
-	if registered && registration.Construction == providerregistry.ConstructionOpenAIResponses {
+	if (!relayed && registered && registration.Construction == providerregistry.ConstructionOpenAIResponses) || (relayed && (relayBinding.AuthKind == config.AuthKindOAuthAccount || relayBinding.AuthKind == config.AuthKindOAuthToken)) {
 		model = c.bindModelAuthentication(snapshot, model, providerCfg)
 	}
 	return model, nil

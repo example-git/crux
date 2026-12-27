@@ -2,7 +2,6 @@ package config
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,7 +12,6 @@ import (
 	"github.com/example-git/crux/internal/oauth"
 	"github.com/example-git/crux/internal/oauth/accounts"
 	"github.com/example-git/crux/internal/providerplugin/manifest"
-	"github.com/example-git/crux/internal/redact"
 	"github.com/stretchr/testify/require"
 )
 
@@ -53,11 +51,18 @@ func TestNamespaceFreeOAuthInstalledCollectionAndDetachedAdmission(t *testing.T)
 	binding := proposal.Credentials[0]
 	require.True(t, binding.Owner.HasOAuth)
 	require.Empty(t, binding.Owner.AccountNamespace)
+	require.True(t, binding.ClientRelay)
+	require.Equal(t, AuthKindOAuthToken, binding.AuthKind)
+	require.Equal(t, OAuthTokenCredentialID(token), binding.CredentialID)
+	require.Equal(t, token.ExpiresAt, binding.ExpiresAt)
 	require.Nil(t, binding.Account)
 	require.Empty(t, binding.APIKey)
-	require.Equal(t, token, binding.OAuthToken)
-	require.NotContains(t, fmt.Sprintf("%+v", binding), token.AccessToken)
-	require.NotContains(t, fmt.Sprintf("%#v", binding), token.Client.ClientSecret)
+	require.Nil(t, binding.OAuthToken)
+	wire, err := json.Marshal(proposal)
+	require.NoError(t, err)
+	for _, secret := range []string{token.AccessToken, token.RefreshToken, token.Client.ClientSecret} {
+		require.NotContains(t, string(wire), secret)
+	}
 	capture, err := local.CaptureAuthentication(t.Context())
 	require.NoError(t, err)
 	require.NoError(t, capture.ValidateAcceptedAuthentication(proposal, proposal.CollectionConfig()))
@@ -71,17 +76,14 @@ func TestNamespaceFreeOAuthInstalledCollectionAndDetachedAdmission(t *testing.T)
 	require.NoError(t, err)
 	receiver.RegisterRemoteRuntimeSecrets()
 	accepted := receiver.RuntimeSnapshot()
-	got, ok := accepted.ClientOAuthToken(binding.Owner)
-	require.True(t, ok)
-	require.Equal(t, token, got)
-	got.Client.ClientSecret = "caller-mutation"
-	proposal.Credentials[0].OAuthToken.Client.ClientSecret = "proposal-mutation"
-	got, ok = accepted.ClientOAuthToken(binding.Owner)
-	require.True(t, ok)
-	require.Equal(t, token.Client.ClientSecret, got.Client.ClientSecret)
+	_, ok := accepted.ClientOAuthToken(binding.Owner)
+	require.False(t, ok, "relayed namespace-free OAuth token must never be stored on the server")
 	provider, _ := receiver.Config().Providers.Get(binding.Owner.ProviderID)
-	require.Equal(t, token, provider.OAuthToken)
-	require.Equal(t, token.AccessToken, provider.APIKey)
+	require.NotNil(t, provider.OAuthToken)
+	require.Empty(t, provider.OAuthToken.AccessToken)
+	require.Empty(t, provider.OAuthToken.RefreshToken)
+	require.Equal(t, token.ExpiresAt, provider.OAuthToken.ExpiresAt)
+	require.Empty(t, provider.APIKey)
 	_, account := accepted.EphemeralAccount(binding.Owner)
 	require.False(t, account)
 	require.Empty(t, receiver.RemoteAuthority().Accounts[0].AccountID)
@@ -89,7 +91,6 @@ func TestNamespaceFreeOAuthInstalledCollectionAndDetachedAdmission(t *testing.T)
 	require.NoError(t, err)
 	for _, secret := range []string{token.AccessToken, token.RefreshToken, token.Client.ClientSecret} {
 		require.NotContains(t, string(public), secret)
-		require.Equal(t, redact.Replacement, redact.String(secret))
 	}
 	require.NoDirExists(t, filepath.Join(serverRoot, "forbidden"))
 }
@@ -104,16 +105,29 @@ func TestNamespaceFreeOAuthBindingValidationAndCompleteTokenIdentity(t *testing.
 		return result
 	}
 	for _, edit := range []func(*oauth.Token){func(v *oauth.Token) { v.AccessToken += "x" }, func(v *oauth.Token) { v.RefreshToken += "x" }, func(v *oauth.Token) { v.ExpiresIn++ }, func(v *oauth.Token) { v.ExpiresAt++ }, func(v *oauth.Token) { v.Client.ClientID += "x" }, func(v *oauth.Token) { v.Client.ClientSecret += "x" }, func(v *oauth.Token) { v.Client.AuthURL += "x" }, func(v *oauth.Token) { v.Client.TokenURL += "x" }, func(v *oauth.Token) { v.Client.AuthStyle++ }} {
-		changed := copyProposal()
-		edit(changed.Credentials[0].OAuthToken)
-		require.NotEqual(t, OAuthTokenCredentialID(token), OAuthTokenCredentialID(changed.Credentials[0].OAuthToken))
-		changed = sealRemoteRuntime(t, changed)
-		require.NotEqual(t, proposal.Digest, changed.Digest)
+		changed := *token
+		if token.Client != nil {
+			clientCopy := *token.Client
+			changed.Client = &clientCopy
+		}
+		edit(&changed)
+		require.NotEqual(t, OAuthTokenCredentialID(token), OAuthTokenCredentialID(&changed))
 	}
 	for _, kind := range []string{"account-and-token", "key-and-token", "unavailable-and-token", "empty-token", "oversized-token", "wrong-owner"} {
 		t.Run(kind, func(t *testing.T) {
 			invalid := copyProposal()
 			binding := &invalid.Credentials[0]
+			// Exercise legacy non-relayed token validation rules directly.
+			binding.ClientRelay = false
+			binding.AuthKind = ""
+			binding.CredentialID = ""
+			binding.ExpiresAt = 0
+			tokenCopy := *token
+			if token.Client != nil {
+				clientCopy := *token.Client
+				tokenCopy.Client = &clientCopy
+			}
+			binding.OAuthToken = &tokenCopy
 			switch kind {
 			case "account-and-token":
 				binding.Account = &accounts.Entry{ID: "invented", AccessToken: token.AccessToken}

@@ -11,10 +11,11 @@ const (
 
 // EndpointInfo describes where a workspace is executing.
 type EndpointInfo struct {
-	Mode           EndpointMode
-	ConnectionName string
-	Address        string
-	WorkspaceID    string
+	Mode             EndpointMode
+	ConnectionName   string
+	Address          string
+	WorkspaceID      string
+	ConnectedClients int
 }
 
 // EndpointViewProvider is an optional interface implemented by Workspace

@@ -121,7 +121,8 @@ func (s *ConfigStore) PatchRemoteRuntime(ctx context.Context, principal string, 
 		if index >= 0 && proposal.Credentials[index].Owner != owner {
 			return nil, errors.New("provider credential invalidation owner changed")
 		}
-		replaceRemoteCredential(&proposal, RemoteCredentialBinding{Owner: owner, Generation: resultRevision, Unavailable: true})
+		relayed := index >= 0 && proposal.Credentials[index].ClientRelay
+		replaceRemoteCredential(&proposal, RemoteCredentialBinding{Owner: owner, Generation: resultRevision, Unavailable: true, ClientRelay: relayed})
 		credentials[providerID] = true
 		changed = true
 	}

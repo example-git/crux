@@ -312,9 +312,13 @@ func TestClientOAuthRefreshAcrossWorkspacesThroughTLS(t *testing.T) {
 				require.Equal(t, uint64(2), receiver.Cfg.RemoteAuthority().Revision)
 				require.Equal(t, p.created.Authority.Principal, receiver.Cfg.RemoteAuthority().Principal)
 				owner := p.created.Runtime.Credentials[0].Owner
-				accepted, ok := receiver.Cfg.EphemeralAccount(owner)
-				require.True(t, ok)
-				require.Equal(t, accounts.CredentialID(*stored), accounts.CredentialID(*accepted))
+				_, ok := receiver.Cfg.EphemeralAccount(owner)
+				require.False(t, ok, "relayed OAuth account must not be stored in server ephemeral accounts")
+				binding, relayed := receiver.Cfg.RuntimeSnapshot().ClientProviderRelayed(owner.ProviderID)
+				require.True(t, relayed)
+				require.Equal(t, config.AuthKindOAuthAccount, binding.AuthKind)
+				require.Equal(t, stored.ID, binding.AccountID)
+				require.Equal(t, accounts.CredentialID(*stored), binding.CredentialID)
 				local, _ := stores[i].Config().Providers.Get(owner.ProviderID)
 				require.Equal(t, stored.Token(), local.OAuthToken)
 			}

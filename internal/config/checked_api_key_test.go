@@ -128,7 +128,9 @@ func TestCheckedAPIKeyCheckSaveLiteralAndEndpoint(t *testing.T) {
 			require.Equal(t, endpoint, gjson.GetBytes(rawBase, "providers.checked.base_url").String())
 			proposal, err := f.store.CollectRemoteRuntimeForAuthentication(t.Context(), result.After, 1, nil)
 			require.NoError(t, err)
-			require.Equal(t, literal, proposal.Credentials[0].APIKey)
+			require.True(t, proposal.Credentials[0].ClientRelay)
+			require.Empty(t, proposal.Credentials[0].APIKey)
+			require.NotEmpty(t, proposal.Credentials[0].CredentialID)
 			require.Nil(t, proposal.Credentials[0].Account)
 			require.Equal(t, host.URL, proposal.Providers[0].Config.BaseURL)
 			// A subsequent production probe uses both retained literals, not either source.

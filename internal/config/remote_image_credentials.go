@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"slices"
 	"sort"
@@ -37,12 +38,62 @@ type imageRuntimeCapture struct {
 	values      map[string][]cookieutil.BrowserCookie
 	running     map[string]chan struct{}
 	identities  map[string]RemoteImageClientIdentity
+	failures    map[providerplugin.ImageOwner]string
 }
 
 func newImageRuntimeCapture(cfg *Config, environment []string) *imageRuntimeCapture {
 	environment = slices.Clone(environment)
 	slices.Sort(environment)
-	return &imageRuntimeCapture{config: cfg, environment: environment, values: map[string][]cookieutil.BrowserCookie{}, running: map[string]chan struct{}{}, identities: map[string]RemoteImageClientIdentity{}}
+	return &imageRuntimeCapture{
+		config:      cfg,
+		environment: environment,
+		values:      map[string][]cookieutil.BrowserCookie{},
+		running:     map[string]chan struct{}{},
+		identities:  map[string]RemoteImageClientIdentity{},
+		failures:    map[providerplugin.ImageOwner]string{},
+	}
+}
+
+func (c *imageRuntimeCapture) recordFailure(owner providerplugin.ImageOwner, reason string) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.failures == nil {
+		c.failures = map[providerplugin.ImageOwner]string{}
+	}
+	c.failures[owner] = reason
+}
+
+func (c *imageRuntimeCapture) hasFailure(owner providerplugin.ImageOwner) bool {
+	if c == nil {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	_, ok := c.failures[owner]
+	return ok
+}
+
+func (c *imageRuntimeCapture) hasCookies(key string) bool {
+	if c == nil {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	_, ok := c.values[key]
+	return ok
+}
+
+func (c *imageRuntimeCapture) hasIdentity(key string) bool {
+	if c == nil {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	_, ok := c.identities[key]
+	return ok
 }
 
 func (c *imageRuntimeCapture) matches(cfg *Config, environment []string) bool {
@@ -102,25 +153,22 @@ func declaredImageBrowsers(images *ImageConfiguration, bundle func(providerplugi
 }
 
 func (s RuntimeSnapshot) selectedImageBrowsers() (map[string]declaredImageBrowser, error) {
+	return s.selectedImageBrowsersFor(s.remoteEligibleImages(false))
+}
+
+func (s RuntimeSnapshot) selectedImageBrowsersFor(images *ImageConfiguration) (map[string]declaredImageBrowser, error) {
 	if s.Config() == nil {
 		return nil, errors.New("image configuration capture is unavailable")
 	}
-	return declaredImageBrowsers(s.Config().Images, func(owner providerplugin.ImageOwner) (*manifest.ImageManifest, error) {
-		if s.Config().providerScan == nil {
-			return nil, errors.New("client image bundle scan is unavailable")
-		}
-		transport, ok := s.Config().providerScan.bundles[owner.Digest]
+	if images == nil {
+		return map[string]declaredImageBrowser{}, nil
+	}
+	return declaredImageBrowsers(images, func(owner providerplugin.ImageOwner) (*manifest.ImageManifest, error) {
+		imageManifest, ok := s.validatedCapturedImageBundle(owner)
 		if !ok {
 			return nil, errors.New("client image bundle is not captured")
 		}
-		bundle, err := providerplugin.ValidateDetachedBundle(transport)
-		if err != nil {
-			return nil, err
-		}
-		if bundle.Image() == nil || bundle.ID() != owner.PluginID || bundle.Version() != owner.Version || bundle.ProviderID() != owner.Backend {
-			return nil, errors.New("client image owner does not match its captured bundle")
-		}
-		return bundle.Image(), nil
+		return imageManifest, nil
 	})
 }
 
@@ -131,7 +179,7 @@ func (s RuntimeSnapshot) prepareImageBrowserCredentials(ctx context.Context) err
 	if err := s.prepareImageClientIdentities(ctx); err != nil {
 		return err
 	}
-	declarations, err := s.selectedImageBrowsers()
+	declarations, err := s.selectedImageBrowsersFor(s.remoteEligibleImages(false))
 	if err != nil {
 		return err
 	}
@@ -155,6 +203,10 @@ func (s RuntimeSnapshot) prepareImageBrowserCredentials(ctx context.Context) err
 			capture := s.imageInputs
 			capture.mu.Lock()
 			if _, ok := capture.values[key]; ok {
+				capture.mu.Unlock()
+				break
+			}
+			if _, failed := capture.failures[declaration.owner]; failed {
 				capture.mu.Unlock()
 				break
 			}
@@ -186,7 +238,11 @@ func (s RuntimeSnapshot) prepareImageBrowserCredentials(ctx context.Context) err
 			close(done)
 			capture.mu.Unlock()
 			if err != nil {
-				return err
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				capture.recordFailure(declaration.owner, err.Error())
+				slog.Warn("Skipping unavailable client image browser credential for remote runtime", "backend", declaration.owner.Backend, "plugin_id", declaration.owner.PluginID, "error", err)
 			}
 			break
 		}
@@ -195,7 +251,11 @@ func (s RuntimeSnapshot) prepareImageBrowserCredentials(ctx context.Context) err
 }
 
 func (s RuntimeSnapshot) collectedImageBrowserCredentials() ([]RemoteImageBrowserCredential, error) {
-	declarations, err := s.selectedImageBrowsers()
+	return s.collectedImageBrowserCredentialsFor(s.remoteEligibleImages(true))
+}
+
+func (s RuntimeSnapshot) collectedImageBrowserCredentialsFor(images *ImageConfiguration) ([]RemoteImageBrowserCredential, error) {
+	declarations, err := s.selectedImageBrowsersFor(images)
 	if err != nil {
 		return nil, err
 	}

@@ -268,7 +268,10 @@ func testProviderAuthenticationThroughTLS(t *testing.T, mode string) {
 		require.ErrorContains(t, err, "not acknowledged")
 		require.Equal(t, putsBefore, publications.Load(), "read must not republish saved changes")
 		accepted, _ := receiver.Cfg.Config().Providers.Get("initial")
-		require.Equal(t, "synthetic-client-key", accepted.APIKey)
+		require.Empty(t, accepted.APIKey, "server must not retain client API key")
+		relayedBinding, relayed := receiver.Cfg.RuntimeSnapshot().ClientProviderRelayed("initial")
+		require.True(t, relayed)
+		require.NotEmpty(t, relayedBinding.CredentialID)
 	}
 	if mode == "server" {
 		// Exercise the public server-owned Workspace mutation path through

@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/example-git/crux/internal/agent"
 	"github.com/example-git/crux/internal/app"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/csync"
@@ -130,8 +131,9 @@ type Backend struct {
 	// makes the shutdown-vs-create decision atomic: a create can never
 	// be handed a workspace on a process that is already leaving.
 	closing           bool
-	persistent        bool
-	clientRuntimeOnly bool
+	persistent            bool
+	clientRuntimeOnly     bool
+	clientLLMRelayFactory func(workspaceID string) agent.ClientLLMRelay
 	// retired holds the IDs of clients that announced their exit via
 	// RetireClient. Creates from a retired client are refused, which is what
 	// lets a client release a workspace whose ID it never learned.
@@ -339,6 +341,14 @@ func New(ctx context.Context, cfg *config.ConfigStore, shutdownFn ShutdownFunc) 
 	}
 	backend.initConfig = backend.initWorkspaceConfig
 	return backend
+}
+
+// SetClientLLMRelayFactory installs a constructor returning the peer-channel
+// LLM relay for each newly created workspace.
+func (b *Backend) SetClientLLMRelayFactory(factory func(workspaceID string) agent.ClientLLMRelay) {
+	b.mu.Lock()
+	b.clientLLMRelayFactory = factory
+	b.mu.Unlock()
 }
 
 func (b *Backend) RequireClientRuntime() {
@@ -772,6 +782,12 @@ initializeWorkspace:
 		return nil, proto.Workspace{}, fmt.Errorf("initialize network tracing: %w", err)
 	}
 	wsCtx, wsCancel := context.WithCancel(traceCtx)
+	b.mu.Lock()
+	relayFactory := b.clientLLMRelayFactory
+	b.mu.Unlock()
+	if relayFactory != nil {
+		wsCtx = agent.WithClientLLMRelay(wsCtx, relayFactory(id))
+	}
 	stopProvisional := context.AfterFunc(creationCtx, wsCancel)
 	if creationCtx.Err() != nil {
 		wsCancel()

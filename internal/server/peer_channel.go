@@ -71,6 +71,7 @@ type serverPeerChannel struct {
 	critical                chan peerChannelOutbound
 	state                   chan peerChannelOutbound
 	workspace               chan peerChannelOutbound
+	llm                     chan peerChannelOutbound
 	telemetry               chan peerChannelOutbound
 	attachmentsMu           sync.Mutex
 	attachments             map[string]*serverPeerAttachment
@@ -78,9 +79,10 @@ type serverPeerChannel struct {
 	lastSent                atomic.Uint64
 	lastHeartbeat           atomic.Int64
 	lastHeartbeatSequence   atomic.Uint64
-	authenticatedManagement bool
-	supportsMessageDelta    atomic.Bool
-	deltaMu                 sync.Mutex
+	authenticatedManagement   bool
+	supportsMessageDelta      atomic.Bool
+	supportsWorkspacePresence atomic.Bool
+	deltaMu                   sync.Mutex
 	deltas                  *peerMessageDeltaEncoder
 }
 
@@ -104,7 +106,7 @@ func (c *controllerV1) handleGetPeerChannel(w http.ResponseWriter, r *http.Reque
 	peer := &serverPeerChannel{
 		controller: c, connection: connection, clientID: clientID, principal: requestPrincipal(r),
 		ctx: ctx, cancel: cancel, critical: make(chan peerChannelOutbound, 64), state: make(chan peerChannelOutbound, 128),
-		workspace: make(chan peerChannelOutbound, 512), telemetry: make(chan peerChannelOutbound, 64), attachments: map[string]*serverPeerAttachment{},
+		workspace: make(chan peerChannelOutbound, 512), llm: make(chan peerChannelOutbound, 1024), telemetry: make(chan peerChannelOutbound, 64), attachments: map[string]*serverPeerAttachment{},
 		authenticatedManagement: c.server.authenticatedManagementRequest(r),
 		deltas:                  newPeerMessageDeltaEncoder(),
 	}
@@ -152,6 +154,8 @@ func (peer *serverPeerChannel) dispatch(reads <-chan peerChannelInbound, writerD
 				}
 				peer.epoch = message.Envelope.Epoch
 				peer.supportsMessageDelta.Store(slices.Contains(hello.Features, proto.PeerFeatureMessageDelta))
+				peer.supportsWorkspacePresence.Store(slices.Contains(hello.Features, proto.PeerFeatureWorkspacePresence))
+				peer.controller.registerPrincipalLLMPeer(peer.principal, peer)
 				summaries, requirements := peer.reconcileHelloWorkspaces(hello.Workspaces)
 				ready = true
 				if err := peer.enqueue(peerChannelOutbound{replyTo: message.Envelope.MessageID, messageType: proto.PeerTypeAcknowledgement, payload: proto.PeerAcknowledgement{Status: proto.WorkspaceChannelStatusOK}}); err != nil {
@@ -176,6 +180,18 @@ func (peer *serverPeerChannel) dispatch(reads <-chan peerChannelInbound, writerD
 				}
 				peer.lastHeartbeatSequence.Store(heartbeat.LastReceivedSequence)
 				peer.lastHeartbeat.Store(time.Now().UnixNano())
+				continue
+			}
+			if message.Envelope.Type == proto.PeerTypeLLMCallPart {
+				peer.controller.llmHubInstance().handlePart(peer, *message.Payload.(*proto.PeerLLMCallPart))
+				continue
+			}
+			if message.Envelope.Type == proto.PeerTypeLLMCallResult {
+				peer.controller.llmHubInstance().handleResult(peer, *message.Payload.(*proto.PeerLLMCallResult))
+				continue
+			}
+			if message.Envelope.Type == proto.PeerTypeLLMCallError {
+				peer.controller.llmHubInstance().handleError(peer, *message.Payload.(*proto.PeerLLMCallError))
 				continue
 			}
 			if message.Spec.Kind != proto.PeerMessageCommand {
@@ -344,6 +360,8 @@ func (peer *serverPeerChannel) attach(workspaceID string, accepted *proto.Worksp
 	}
 	peer.attachments[workspaceID] = attachment
 	peer.attachmentsMu.Unlock()
+	peer.controller.registerLLMPeer(workspaceID, peer.principal, peer)
+	peer.controller.registerWorkspacePresencePeer(workspaceID, peer)
 	go peer.forwardEvents(ctx, workspaceID, events)
 	if workspace.Cfg != nil && workspace.Cfg.RemoteAuthority() != nil {
 		for _, request := range workspace.Cfg.PendingClientRefreshes() {
@@ -353,10 +371,12 @@ func (peer *serverPeerChannel) attach(workspaceID string, accepted *proto.Worksp
 			}
 		}
 	}
+	presenceData, _ := json.Marshal(proto.PeerWorkspacePresence{ConnectedClients: workspace.ConnectedClients()})
+	peer.controller.notifyWorkspacePresence(workspaceID)
 	if workspace.Cfg == nil {
-		return proto.PeerAcknowledgement{Status: proto.WorkspaceChannelStatusOK}
+		return proto.PeerAcknowledgement{Status: proto.WorkspaceChannelStatusOK, Data: presenceData}
 	}
-	return proto.PeerAcknowledgement{Status: proto.WorkspaceChannelStatusOK, Authority: workspace.Cfg.RemoteAuthority()}
+	return proto.PeerAcknowledgement{Status: proto.WorkspaceChannelStatusOK, Authority: workspace.Cfg.RemoteAuthority(), Data: presenceData}
 }
 
 func (peer *serverPeerChannel) detach(workspaceID string) proto.PeerAcknowledgement {
@@ -369,7 +389,10 @@ func (peer *serverPeerChannel) detach(workspaceID string) proto.PeerAcknowledgem
 	}
 	attachment.once.Do(func() {
 		attachment.cancel()
+		peer.controller.unregisterLLMPeer(workspaceID, peer.principal, peer)
+		peer.controller.unregisterWorkspacePresencePeer(workspaceID, peer)
 		peer.controller.backend.DetachClient(workspaceID, peer.clientID)
+		peer.controller.notifyWorkspacePresence(workspaceID)
 	})
 	return proto.PeerAcknowledgement{Status: proto.WorkspaceChannelStatusOK}
 }
@@ -633,7 +656,7 @@ func (peer *serverPeerChannel) completeRefresh(workspaceID string, request proto
 	}
 	completion := config.ClientRefreshCompletion{RequestID: request.RequestID, Revision: request.Revision, Digest: request.Digest, CredentialID: request.CredentialID, Failed: request.Failed, Reason: request.Reason}
 	if err := attachment.workspace.Cfg.CompleteClientRefresh(peer.principal, completion); err != nil {
-		return peerAcknowledgementError(err)
+		return peerRuntimeTransactionAcknowledgementError(err)
 	}
 	return proto.PeerAcknowledgement{Status: proto.WorkspaceChannelStatusOK}
 }
@@ -658,6 +681,14 @@ func (peer *serverPeerChannel) forwardEvents(ctx context.Context, workspaceID st
 func (peer *serverPeerChannel) forwardEvent(workspaceID string, event any) error {
 	if refresh, ok := event.(pubsub.Event[config.ClientRefreshRequest]); ok {
 		request := refresh.Payload
+		if request.Principal != "" && peer.principal != request.Principal {
+			return nil
+		}
+		if ws, err := peer.controller.backend.GetWorkspace(workspaceID); err == nil && ws.Cfg != nil {
+			if owner := ws.Cfg.RuntimeSnapshot().ProviderOwnerPrincipal(request.Owner.ProviderID); owner != "" && peer.principal != owner {
+				return nil
+			}
+		}
 		payload := proto.PeerProviderRefreshRequest{
 			Provider:  proto.ProviderRef{Owner: providerauth.PublicOwner(request.Owner), DefinitionDigest: request.DefinitionDigest, BundleDigest: request.BundleDigest},
 			RequestID: request.ID, Revision: request.Revision, Digest: request.Digest, Deadline: request.Deadline,
@@ -699,6 +730,8 @@ func (peer *serverPeerChannel) enqueue(message peerChannelOutbound) error {
 		queue = peer.critical
 	case proto.PeerDeliveryState:
 		queue = peer.state
+	case proto.PeerDeliveryLLM:
+		queue = peer.llm
 	case proto.PeerDeliveryTelemetry:
 		select {
 		case peer.telemetry <- message:
@@ -773,7 +806,7 @@ func (peer *serverPeerChannel) writeLoop() error {
 		}
 		sequence++
 		data, err := proto.EncodePeerMessage(peer.epoch, sequence, uuid.NewString(), message.replyTo, message.workspaceID, message.messageType, message.payload)
-		if err == nil {
+		if err == nil && message.messageType != proto.PeerTypeLLMCallStart {
 			data, err = redact.JSON(data)
 		}
 		if err == nil {
@@ -790,7 +823,7 @@ func (peer *serverPeerChannel) writeLoop() error {
 }
 
 func (peer *serverPeerChannel) nextOutbound(pings, heartbeats <-chan time.Time) (peerChannelOutbound, bool) {
-	for _, queue := range []<-chan peerChannelOutbound{peer.critical, peer.state, peer.workspace} {
+	for _, queue := range []<-chan peerChannelOutbound{peer.critical, peer.state, peer.workspace, peer.llm} {
 		select {
 		case message := <-queue:
 			return message, true
@@ -805,6 +838,8 @@ func (peer *serverPeerChannel) nextOutbound(pings, heartbeats <-chan time.Time) 
 	case message := <-peer.state:
 		return message, true
 	case message := <-peer.workspace:
+		return message, true
+	case message := <-peer.llm:
 		return message, true
 	case message := <-peer.telemetry:
 		return message, true
@@ -839,6 +874,8 @@ func (peer *serverPeerChannel) workspaceSummaries() []proto.PeerWorkspaceSummary
 func (peer *serverPeerChannel) close() {
 	peer.cancel(errors.New("peer channel closed"))
 	_ = peer.connection.Close()
+	peer.controller.failLLMPeer(peer, errors.New("peer channel closed"))
+	peer.controller.unregisterPrincipalLLMPeer(peer.principal, peer)
 	peer.attachmentsMu.Lock()
 	attachments := peer.attachments
 	peer.attachments = map[string]*serverPeerAttachment{}
@@ -847,7 +884,10 @@ func (peer *serverPeerChannel) close() {
 		workspaceID := id
 		attachment.once.Do(func() {
 			attachment.cancel()
+			peer.controller.unregisterLLMPeer(workspaceID, peer.principal, peer)
+			peer.controller.unregisterWorkspacePresencePeer(workspaceID, peer)
 			peer.controller.backend.DetachClient(workspaceID, peer.clientID)
+			peer.controller.notifyWorkspacePresence(workspaceID)
 		})
 	}
 }

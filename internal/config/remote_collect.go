@@ -9,6 +9,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/example-git/crux/internal/oauth"
 	"github.com/example-git/crux/internal/oauth/accounts"
 	"github.com/example-git/crux/internal/oauth/useragent"
 	"github.com/example-git/crux/internal/providerplugin"
@@ -113,8 +114,8 @@ func bindSelectedRemoteAccounts(ctx context.Context, snapshot RuntimeSnapshot, c
 	for _, model := range cfg.Models {
 		selected[model.Provider] = true
 	}
-	if cfg.Images != nil {
-		for _, image := range cfg.Images.Providers {
+	if images := snapshot.remoteEligibleImages(false); images != nil {
+		for _, image := range images.Providers {
 			for _, owner := range image.Credentials {
 				selected[owner.ProviderID] = true
 			}
@@ -219,18 +220,19 @@ func collectRemoteRuntime(ctx context.Context, snapshot RuntimeSnapshot, revisio
 		return RemoteRuntimeProposal{}, errors.New("collect runtime on its owning client")
 	}
 	cfg := snapshot.Config()
-	proposal := RemoteRuntimeProposal{Version: RemoteRuntimeVersion, Revision: revision, Models: maps.Clone(cfg.Models), Images: cloneImageConfiguration(cfg.Images), Memories: cloneMemories(cfg.Memories), Controls: remoteControlsFromOptions(cfg.Options)}
+	eligibleImages := snapshot.remoteEligibleImages(true)
+	proposal := RemoteRuntimeProposal{Version: RemoteRuntimeVersion, Revision: revision, Models: maps.Clone(cfg.Models), Images: eligibleImages, Memories: cloneMemories(cfg.Memories), Controls: remoteControlsFromConfig(cfg)}
 	proposal.CodebaseIndex = snapshot.collectCodebaseIndex(ctx)
 	var err error
 	proposal.ProviderContextInstructions, err = collectProviderContextInstructions(ctx, snapshot, proposal.Models)
 	if err != nil {
 		return proposal, err
 	}
-	proposal.ImageBrowserCredentials, err = snapshot.collectedImageBrowserCredentials()
+	proposal.ImageBrowserCredentials, err = snapshot.collectedImageBrowserCredentialsFor(eligibleImages)
 	if err != nil {
 		return proposal, err
 	}
-	proposal.ImageClientIdentities = snapshot.collectedImageClientIdentities()
+	proposal.ImageClientIdentities = snapshot.collectedImageClientIdentitiesFor(eligibleImages)
 	selected := make(map[string]bool)
 	for _, model := range proposal.Models {
 		selected[model.Provider] = true
@@ -239,6 +241,9 @@ func collectRemoteRuntime(ctx context.Context, snapshot RuntimeSnapshot, revisio
 		selected[issue.ProviderID] = true
 	}
 	wantedBundles := make(map[string]bool)
+	imageBoundProviders := make(map[string]bool)
+	var relayedAccounts map[providerregistry.RegistrationOwner]accounts.Entry
+	var relayedOAuthTokens map[providerregistry.RegistrationOwner]*oauth.Token
 	if proposal.Images != nil {
 		for _, owner := range proposal.Images.Preferred {
 			wantedBundles[owner.Digest] = true
@@ -247,6 +252,7 @@ func collectRemoteRuntime(ctx context.Context, snapshot RuntimeSnapshot, revisio
 			wantedBundles[image.Owner.Digest] = true
 			for _, owner := range image.Credentials {
 				selected[owner.ProviderID] = true
+				imageBoundProviders[owner.ProviderID] = true
 			}
 		}
 	}
@@ -349,6 +355,52 @@ func collectRemoteRuntime(ctx context.Context, snapshot RuntimeSnapshot, revisio
 			}
 			definition.GeminiProjectID = &project
 		}
+		// For LLM-only providers (not bound to imagegen plugin execution),
+		// strip all credential material from the wire proposal and replace it
+		// with a non-secret, client-salted HMAC fingerprint + auth metadata.
+		// Upstream LLM calls execute on the owning client over the peer relay.
+		if !imageBoundProviders[id] {
+			cleanedCfg, secretConfig := stripSecretProviderConfiguration(snapshot, id, definition.Config)
+			definition.Config = cleanedCfg
+			credential.ClientRelay = true
+			if !credential.Unavailable {
+				switch {
+				case credential.Account != nil:
+					credential.AuthKind = AuthKindOAuthAccount
+					credential.AccountID = credential.Account.ID
+					credential.CredentialID = accounts.CredentialID(*credential.Account)
+					credential.ExpiresAt = credential.Account.Token().ExpiresAt
+					if relayedAccounts == nil {
+						relayedAccounts = make(map[providerregistry.RegistrationOwner]accounts.Entry)
+					}
+					entryCopy := *credential.Account
+					if len(credential.Account.Raw) > 0 {
+						entryCopy.Raw = append([]byte(nil), credential.Account.Raw...)
+					}
+					relayedAccounts[owner] = entryCopy
+				case credential.OAuthToken != nil:
+					credential.AuthKind = AuthKindOAuthToken
+					credential.CredentialID = OAuthTokenCredentialID(credential.OAuthToken)
+					credential.ExpiresAt = credential.OAuthToken.ExpiresAt
+					if relayedOAuthTokens == nil {
+						relayedOAuthTokens = make(map[providerregistry.RegistrationOwner]*oauth.Token)
+					}
+					relayedOAuthTokens[owner] = cloneOAuthToken(credential.OAuthToken)
+				case credential.APIKey != "":
+					credential.AuthKind = AuthKindAPIKey
+					credential.CredentialID = relayAPIKeyCredentialIDForDir(relayStateDirForSnapshot(snapshot), owner, credential.APIKey, secretConfig)
+				case len(secretConfig) > 0:
+					credential.AuthKind = AuthKindConfig
+					credential.CredentialID = relayAPIKeyCredentialIDForDir(relayStateDirForSnapshot(snapshot), owner, "", secretConfig)
+				default:
+					credential.AuthKind = AuthKindNone
+					credential.CredentialID = relayAPIKeyCredentialIDForDir(relayStateDirForSnapshot(snapshot), owner, "", nil)
+				}
+			}
+			credential.APIKey = ""
+			credential.Account = nil
+			credential.OAuthToken = nil
+		}
 		proposal.Providers = append(proposal.Providers, definition)
 		proposal.Credentials = append(proposal.Credentials, credential)
 	}
@@ -397,6 +449,11 @@ func collectRemoteRuntime(ctx context.Context, snapshot RuntimeSnapshot, revisio
 	if err != nil {
 		return result, err
 	}
-	result.collectionSource = &runtimeCollectionSource{runtime: snapshot, digest: result.Digest}
+	result.collectionSource = &runtimeCollectionSource{
+		runtime:            snapshot,
+		digest:             result.Digest,
+		relayedAccounts:    relayedAccounts,
+		relayedOAuthTokens: relayedOAuthTokens,
+	}
 	return result, nil
 }

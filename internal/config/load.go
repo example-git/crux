@@ -88,8 +88,21 @@ func SnapshotEnvironment() env.Env {
 // LoadRemoteClient loads the owning client's global configuration. The launch
 // project and the remote workspace path are not client model configuration.
 func LoadRemoteClient(debug bool) (*ConfigStore, error) {
+	return LoadRemoteClientForScope(debug, "")
+}
+
+// LoadRemoteClientForScope loads the owning client's global configuration and,
+// when remoteScope is non-empty, binds its workspace-scoped data directory to
+// an isolated directory under remote-workspaces/<remoteScope> so per-remote
+// settings never collide with local projects or other remote workspaces.
+func LoadRemoteClientForScope(debug bool, remoteScope string) (*ConfigStore, error) {
 	base := snapshotEnvironment()
-	return loadWithEnvironment(globalWorkspaceDirFromEnvironment(base), "", debug, base, true, configLoadOptions{globalOnly: true, bindRemoteAccounts: true})
+	globalRoot := globalWorkspaceDirFromEnvironment(base)
+	dataDir := ""
+	if remoteScope != "" {
+		dataDir = filepath.Join(globalRoot, "remote-workspaces", remoteScope)
+	}
+	return loadWithEnvironment(globalRoot, dataDir, debug, base, true, configLoadOptions{globalOnly: true, bindRemoteAccounts: true})
 }
 
 type configLoadOptions struct {

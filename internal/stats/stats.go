@@ -162,8 +162,14 @@ func CollectAll(ctx context.Context, workspacesRoot, currentDataDir string) (*St
 		}
 	}
 
+	remoteStats := loadRemoteRelayStats(workspacesRoot)
 	if len(dbPaths) == 0 {
-		return &Stats{GeneratedAt: time.Now().UTC()}, nil
+		if remoteStats == nil {
+			return &Stats{GeneratedAt: time.Now().UTC()}, nil
+		}
+		merged := Merge([]*Stats{remoteStats})
+		merged.ProjectCount = 1
+		return merged, nil
 	}
 
 	var (
@@ -196,6 +202,9 @@ func CollectAll(ctx context.Context, workspacesRoot, currentDataDir string) (*St
 	}
 	wg.Wait()
 
+	if remoteStats != nil {
+		results = append(results, remoteStats)
+	}
 	merged := Merge(results)
 	merged.ProjectCount = len(results)
 	return merged, nil

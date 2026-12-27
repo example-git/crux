@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -54,6 +55,7 @@ type peerChannel struct {
 	critical              chan peerChannelWrite
 	state                 chan peerChannelWrite
 	workspace             chan peerChannelWrite
+	llm                   chan peerChannelWrite
 	telemetry             chan peerChannelWrite
 	mu                    sync.Mutex
 	err                   error
@@ -68,6 +70,9 @@ type peerChannel struct {
 	listChangedSubs       map[chan struct{}]struct{}
 	progressListeners     map[string]func(string)
 	messageDeltas         *peerMessageDeltaAssembler
+	llmMu                 sync.Mutex
+	activeLLMCalls        map[string]context.CancelFunc
+	canceledLLMCalls      map[string]time.Time
 }
 
 type workspaceChannel struct {
@@ -157,6 +162,12 @@ func (c *Client) getWorkspaceChannel(ctx context.Context, id string, authority .
 	c.channelsMu.Unlock()
 
 	ack, err := peer.command(ctx, id, proto.PeerTypeWorkspaceAttach, proto.PeerWorkspaceAttach{Attachment: accepted})
+	if err == nil && len(ack.Data) > 0 {
+		var presence proto.PeerWorkspacePresence
+		if json.Unmarshal(ack.Data, &presence) == nil && presence.ConnectedClients >= 0 {
+			c.SetWorkspaceConnectedClients(id, presence.ConnectedClients)
+		}
+	}
 	if err == nil && accepted != nil && ack.Authority != nil && (ack.Authority.Mode != accepted.Mode || ack.Authority.Revision != accepted.Revision || ack.Authority.Digest != accepted.Digest) {
 		err = errors.New("peer channel acknowledged a different workspace authority")
 		peer.close(err)
@@ -233,7 +244,7 @@ func (c *Client) openPeerChannel(ctx context.Context) (*peerChannel, error) {
 	channelCtx, cancel := context.WithCancelCause(context.Background())
 	peer := &peerChannel{
 		client: c, conn: connection, ctx: channelCtx, cancel: cancel, done: make(chan struct{}), ready: make(chan struct{}), epoch: strings.ReplaceAll(uuid.NewString(), "-", ""),
-		critical: make(chan peerChannelWrite, 64), state: make(chan peerChannelWrite, 128), workspace: make(chan peerChannelWrite, 512), telemetry: make(chan peerChannelWrite, 64),
+		critical: make(chan peerChannelWrite, 64), state: make(chan peerChannelWrite, 128), workspace: make(chan peerChannelWrite, 512), llm: make(chan peerChannelWrite, 1024), telemetry: make(chan peerChannelWrite, 64),
 		pending: map[string]peerChannelPending{}, serverWorkspaces: map[string]proto.PeerWorkspaceSummary{}, stateRequirements: map[string]proto.PeerStateRequirement{},
 		listChangedSubs: map[chan struct{}]struct{}{}, progressListeners: map[string]func(string){},
 		messageDeltas: newPeerMessageDeltaAssembler(),
@@ -252,7 +263,7 @@ func (c *Client) openPeerChannel(ctx context.Context) (*peerChannel, error) {
 	if _, err := peer.command(ctx, "", proto.PeerTypeHello, proto.PeerHello{
 		ClientID:   c.clientID,
 		Workspaces: c.workspaceSummaries(),
-		Features:   []string{proto.PeerFeatureMessageDelta},
+		Features:   []string{proto.PeerFeatureMessageDelta, proto.PeerFeatureLLMRelay, proto.PeerFeatureWorkspacePresence},
 	}); err != nil {
 		peer.close(err)
 		return nil, err
@@ -329,6 +340,7 @@ func (c *Client) closeWorkspaceChannels(err error) {
 	if peer != nil {
 		peer.close(err)
 	}
+	c.closeLLMExecutor()
 }
 
 func (c *Client) sendWorkspaceChannelCommand(ctx context.Context, id string, frame proto.WorkspaceChannelFrame) (proto.WorkspaceChannelAcknowledgement, error) {
@@ -434,6 +446,8 @@ func (peer *peerChannel) enqueue(message peerChannelWrite) error {
 		queue = peer.critical
 	case proto.PeerDeliveryState:
 		queue = peer.state
+	case proto.PeerDeliveryLLM:
+		queue = peer.llm
 	case proto.PeerDeliveryTelemetry:
 		select {
 		case peer.telemetry <- message:
@@ -578,7 +592,7 @@ func (peer *peerChannel) runWriter() {
 }
 
 func (peer *peerChannel) nextOutbound(pings, heartbeats <-chan time.Time) (peerChannelWrite, bool) {
-	for _, queue := range []<-chan peerChannelWrite{peer.critical, peer.state, peer.workspace} {
+	for _, queue := range []<-chan peerChannelWrite{peer.critical, peer.state, peer.workspace, peer.llm} {
 		select {
 		case message := <-queue:
 			return message, true
@@ -593,6 +607,8 @@ func (peer *peerChannel) nextOutbound(pings, heartbeats <-chan time.Time) (peerC
 	case message := <-peer.state:
 		return message, true
 	case message := <-peer.workspace:
+		return message, true
+	case message := <-peer.llm:
 		return message, true
 	case message := <-peer.telemetry:
 		return message, true
@@ -690,6 +706,13 @@ func (peer *peerChannel) runReader() {
 			if listener != nil {
 				listener(progress.Line)
 			}
+		case proto.PeerTypeWorkspacePresence:
+			presence := message.Payload.(*proto.PeerWorkspacePresence)
+			peer.client.SetWorkspaceConnectedClients(message.Envelope.WorkspaceID, presence.ConnectedClients)
+		case proto.PeerTypeLLMCallStart:
+			peer.handleLLMCallStart(message.Envelope.WorkspaceID, *message.Payload.(*proto.PeerLLMCallStart))
+		case proto.PeerTypeLLMCallCancel:
+			peer.handleLLMCallCancel(*message.Payload.(*proto.PeerLLMCallCancel))
 		default:
 			event, err := peer.decodePeerEvent(message)
 			if err != nil {

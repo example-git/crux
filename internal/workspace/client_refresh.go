@@ -160,6 +160,18 @@ func (w *ClientWorkspace) resolvePeerRefreshRequest(received proto.PeerProviderR
 		ID: received.RequestID, Principal: a.principal, Revision: received.Revision, Digest: received.Digest,
 		Owner: matched.Owner, DefinitionDigest: received.Provider.DefinitionDigest, BundleDigest: received.Provider.BundleDigest, Deadline: received.Deadline,
 	}
+	if matched.ClientRelay {
+		switch matched.AuthKind {
+		case config.AuthKindOAuthAccount:
+			request.AccountID = matched.AccountID
+			request.CredentialID = matched.CredentialID
+		case config.AuthKindOAuthToken:
+			request.CredentialID = matched.CredentialID
+		default:
+			return config.ClientRefreshRequest{}, false
+		}
+		return request, true
+	}
 	if matched.Account != nil {
 		request.AccountID = matched.Account.ID
 		request.CredentialID = accounts.CredentialID(*matched.Account)
@@ -188,6 +200,34 @@ func (w *ClientWorkspace) fulfillClientRefresh(ctx context.Context, request conf
 	var expectedToken *oauth.Token
 	for _, binding := range a.accepted.Credentials {
 		if binding.Owner != request.Owner || binding.Unavailable {
+			continue
+		}
+		if binding.ClientRelay {
+			localRuntime, err := a.runtimeForRefresh(request.Owner)
+			if err != nil {
+				return config.ClientRefreshCompletion{}, err
+			}
+			if binding.AuthKind == config.AuthKindOAuthAccount && binding.AccountID == request.AccountID && binding.CredentialID == request.CredentialID {
+				expected, _ = a.accepted.CapturedRelayedOAuthCredential(request.Owner, request.AccountID, request.CredentialID)
+				if expected == nil {
+					var lookupErr error
+					expected, lookupErr = a.store.FindLocalOAuthAccountForRefresh(ctx, localRuntime, request.Owner, request.AccountID, request.CredentialID)
+					if lookupErr != nil {
+						return config.ClientRefreshCompletion{}, lookupErr
+					}
+				}
+				break
+			}
+			if request.Owner.AccountNamespace == "" && request.AccountID == "" && binding.AuthKind == config.AuthKindOAuthToken && binding.CredentialID == request.CredentialID {
+				_, expectedToken = a.accepted.CapturedRelayedOAuthCredential(request.Owner, "", request.CredentialID)
+				if expectedToken == nil {
+					localProvider, ok := localRuntime.Config().Providers.Get(request.Owner.ProviderID)
+					if ok && localProvider.OAuthToken != nil && config.OAuthTokenCredentialID(localProvider.OAuthToken) == request.CredentialID {
+						expectedToken = localProvider.OAuthToken
+					}
+				}
+				break
+			}
 			continue
 		}
 		if binding.Account != nil && binding.Account.ID == request.AccountID && accounts.CredentialID(*binding.Account) == request.CredentialID {
@@ -230,15 +270,15 @@ func (w *ClientWorkspace) fulfillClientRefresh(ctx context.Context, request conf
 // comparison and the local account transaction.
 func (a *clientAuthority) runtimeForRefresh(expectedOwner providerregistry.RegistrationOwner) (config.RuntimeSnapshot, error) {
 	localRuntime := a.store.RuntimeSnapshot()
-	definition, owner, err := localRuntime.ClientProviderDefinition(expectedOwner.ProviderID)
+	definition, owner, err := localRuntime.ClientProviderRefreshDefinition(expectedOwner.ProviderID)
 	if err != nil {
 		return config.RuntimeSnapshot{}, err
 	}
-	currentDigest, err := definition.Digest()
+	currentDigest, err := definition.RefreshIdentityDigest()
 	if err != nil {
 		return config.RuntimeSnapshot{}, err
 	}
-	acceptedDigest, err := a.accepted.ProviderDefinitionDigest(expectedOwner.ProviderID)
+	acceptedDigest, err := a.accepted.ProviderDefinitionRefreshDigest(expectedOwner.ProviderID)
 	if err != nil || owner != expectedOwner || currentDigest != acceptedDigest {
 		return config.RuntimeSnapshot{}, errors.New("provider definition changed on the owning client; publish its selection before refreshing")
 	}

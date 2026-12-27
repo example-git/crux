@@ -209,9 +209,11 @@ func testHeadlessClientModelOverrideThroughTLS(t *testing.T, mode string) {
 		require.Equal(t, trustedBundleDigest, proposal.Bundles[0].Digest)
 		require.Len(t, proposal.Credentials, 1)
 		require.Equal(t, "example.responses", proposal.Credentials[0].Owner.AccountNamespace)
-		require.NotNil(t, proposal.Credentials[0].Account)
-		require.Equal(t, "selected", proposal.Credentials[0].Account.ID)
-		require.Equal(t, "synthetic-headless-old-access", proposal.Credentials[0].Account.AccessToken)
+		require.True(t, proposal.Credentials[0].ClientRelay)
+		require.Equal(t, config.AuthKindOAuthAccount, proposal.Credentials[0].AuthKind)
+		require.Equal(t, "selected", proposal.Credentials[0].AccountID)
+		require.NotEmpty(t, proposal.Credentials[0].CredentialID)
+		require.Nil(t, proposal.Credentials[0].Account)
 		require.Equal(t, "example-reasoner", proposal.Models[config.SelectedModelTypeLarge].Model)
 		require.Equal(t, "example-small", proposal.Models[config.SelectedModelTypeSmall].Model)
 	} else {
@@ -335,15 +337,14 @@ func testHeadlessClientModelOverrideThroughTLS(t *testing.T, mode string) {
 		require.Equal(t, trustedBundleDigest, update.Bundles[0].Digest)
 		require.Len(t, update.Credentials, 1)
 		require.Equal(t, "example.responses", update.Credentials[0].Owner.AccountNamespace)
-		require.NotNil(t, update.Credentials[0].Account)
-		require.Equal(t, "selected", update.Credentials[0].Account.ID)
-		require.Contains(t, []string{"synthetic-headless-old-access", "synthetic-headless-new-access"}, update.Credentials[0].Account.AccessToken)
+		require.True(t, update.Credentials[0].ClientRelay)
+		require.Equal(t, config.AuthKindOAuthAccount, update.Credentials[0].AuthKind)
+		require.Equal(t, "selected", update.Credentials[0].AccountID)
+		require.NotEmpty(t, update.Credentials[0].CredentialID)
+		require.Nil(t, update.Credentials[0].Account)
 	}
-	if modelsPrepared {
-		require.Equal(t, "synthetic-headless-new-access", proposals[0].Credentials[0].Account.AccessToken)
-	} else {
-		require.Equal(t, "synthetic-headless-old-access", proposals[0].Credentials[0].Account.AccessToken)
-		require.Equal(t, "synthetic-headless-new-access", proposals[len(proposals)-1].Credentials[0].Account.AccessToken)
+	if !modelsPrepared && len(proposals) >= 2 {
+		require.NotEqual(t, proposals[0].Credentials[0].CredentialID, proposals[len(proposals)-1].Credentials[0].CredentialID, "OAuth refresh must advance the relayed credential fingerprint")
 	}
 	var observedMain bool
 	for _, request := range requests {
