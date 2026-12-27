@@ -4,6 +4,8 @@ package db
 
 import (
 	"database/sql"
+	"database/sql/driver"
+	"path/filepath"
 
 	"github.com/example-git/crux/internal/sqlitedriver"
 )
@@ -25,9 +27,13 @@ func openDB(dbPath string, onClose func() error) (*sql.DB, error) {
 	for name, value := range pragmas {
 		pragmaList = append(pragmaList, sqlitedriver.Pragma{Name: name, Value: value})
 	}
+	dir := filepath.Dir(dbPath)
 	return sqlitedriver.Open(dbPath, sqlitedriver.Options{
 		TxLockImmediate: true,
 		Pragmas:         pragmaList,
 		OnClose:         onClose,
+		WrapConnector: func(c driver.Connector) driver.Connector {
+			return spaceGuardConnector{Connector: c, dir: dir}
+		},
 	})
 }

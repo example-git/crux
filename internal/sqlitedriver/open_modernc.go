@@ -32,5 +32,5 @@ func Open(path string, opts Options) (*sql.DB, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to open database: %w", err)
 	}
-	return sql.OpenDB(wrapConnector(connector, opts.OnClose)), nil
+	return sql.OpenDB(wrapConnector(connector, opts)), nil
 }

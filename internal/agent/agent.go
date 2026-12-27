@@ -1133,7 +1133,7 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 		call.TurnInstructions,
 	)
 	agent := fantasy.NewAgent(
-		newBlockedResponseModel(largeModel.Model),
+		wrapAgentModel(largeModel.Model),
 		fantasy.WithInstructions(systemInstructions, largeModel.InstructionPolicy),
 		fantasy.WithTools(agentTools...),
 		fantasy.WithUserAgent(userAgent),
@@ -1238,7 +1238,7 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 				call.TurnInstructions,
 			)
 			agent = fantasy.NewAgent(
-				newBlockedResponseModel(largeModel.Model),
+				wrapAgentModel(largeModel.Model),
 				fantasy.WithInstructions(systemInstructions, largeModel.InstructionPolicy),
 				fantasy.WithTools(agentTools...),
 				fantasy.WithUserAgent(userAgent),
@@ -1451,12 +1451,12 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 						call.ProviderOptions = settings.ProviderOptions
 						call.OnAuthRefresh = settings.OnAuthRefresh
 						settings.OnAuthRefresh = modelAuthRefresh(largeModel, refreshAdmittedModel(&largeModel, func() Model { return runtime.LargeModel }, call.OnAuthRefresh))
-						settings.ModelProvider = func() fantasy.LanguageModel { return newBlockedResponseModel(largeModel.Model) }
+						settings.ModelProvider = func() fantasy.LanguageModel { return wrapAgentModel(largeModel.Model) }
 						prepared.Settings = &settings
 					}
 				}
 				callContext = context.WithValue(callContext, sessionRuntimeKey{}, runtime.Snapshot)
-				prepared.Model = newBlockedResponseModel(largeModel.Model)
+				prepared.Model = wrapAgentModel(largeModel.Model)
 				prepared.Messages = cloneFantasyMessages(options.Messages)
 				if largeModel.AnthropicEfficiency == nil {
 					for i := range prepared.Messages {
@@ -1602,7 +1602,7 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 				slog.Info("ModelProvider called",
 					"provider", largeModel.ModelCfg.Provider,
 					"model", largeModel.ModelCfg.Model)
-				return newBlockedResponseModel(largeModel.Model)
+				return wrapAgentModel(largeModel.Model)
 			},
 			OnToolCall: func(tc fantasy.ToolCallContent) error {
 				input := tc.Input
@@ -2705,7 +2705,15 @@ type preparePromptOptions struct {
 	Attachments         []message.Attachment
 }
 
+func wrapAgentModel(m fantasy.LanguageModel) fantasy.LanguageModel {
+	if m == nil {
+		return nil
+	}
+	return newBlockedResponseModel(newThinkingReplayModel(newToolCallFinishModel(m)))
+}
+
 func (a *sessionAgent) preparePrompt(msgs []message.Message, options preparePromptOptions) ([]fantasy.Message, []fantasy.FilePart) {
+	msgs = uniqueToolCallIDs(msgs)
 	var history []fantasy.Message
 	if options.IncludeTodoReminder && !a.isSubAgent {
 		history = append(history, fantasy.NewUserMessage(todoReminderText))
@@ -2843,7 +2851,7 @@ func (a *sessionAgent) preparePrompt(msgs []message.Message, options prepareProm
 		})
 	}
 
-	return history, files
+	return dropEmptyToolMedia(uniqueMessageToolCallIDs(history)), files
 }
 
 // filterFileParts removes fantasy.FilePart entries from a slice of message

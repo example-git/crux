@@ -94,23 +94,83 @@ const (
 	maxInlinePreviewFileBytes = 10 << 20
 	maxCachedSourceDim        = 1600
 	maxKittyDiacriticCoord    = 297
+	maxCachedSourceImages     = 24
+	maxCachedPreviewImages    = 32
+	maxKittyTransmitted       = 64
+	maxFailedImages           = 64
 )
 
 var (
-	sourceImages     = map[string]image.Image{}
-	cachedImages     = map[imageKey]cachedImage{}
-	kittyTransmitted = map[imageKey]bool{}
-	failedImages     = map[string]struct{}{}
-	cachedMutex      sync.RWMutex
+	sourceImages          = map[string]image.Image{}
+	sourceImageOrder      []string
+	cachedImages          = map[imageKey]cachedImage{}
+	cachedImageOrder      []imageKey
+	kittyTransmitted      = map[imageKey]bool{}
+	kittyTransmittedOrder []imageKey
+	failedImages          = map[string]struct{}{}
+	failedImageOrder      []string
+	cachedMutex           sync.RWMutex
 )
+
+func putSourceImageLocked(id string, img image.Image) {
+	if _, exists := sourceImages[id]; !exists {
+		if len(sourceImages) >= maxCachedSourceImages && len(sourceImageOrder) > 0 {
+			evict := sourceImageOrder[0]
+			sourceImageOrder = sourceImageOrder[1:]
+			delete(sourceImages, evict)
+		}
+		sourceImageOrder = append(sourceImageOrder, id)
+	}
+	sourceImages[id] = img
+}
+
+func putCachedImageLocked(key imageKey, entry cachedImage) {
+	if _, exists := cachedImages[key]; !exists {
+		if len(cachedImages) >= maxCachedPreviewImages && len(cachedImageOrder) > 0 {
+			evict := cachedImageOrder[0]
+			cachedImageOrder = cachedImageOrder[1:]
+			delete(cachedImages, evict)
+		}
+		cachedImageOrder = append(cachedImageOrder, key)
+	}
+	cachedImages[key] = entry
+}
+
+func putKittyTransmittedLocked(key imageKey) {
+	if !kittyTransmitted[key] {
+		if len(kittyTransmitted) >= maxKittyTransmitted && len(kittyTransmittedOrder) > 0 {
+			evict := kittyTransmittedOrder[0]
+			kittyTransmittedOrder = kittyTransmittedOrder[1:]
+			delete(kittyTransmitted, evict)
+		}
+		kittyTransmittedOrder = append(kittyTransmittedOrder, key)
+	}
+	kittyTransmitted[key] = true
+}
+
+func putFailedImageLocked(id string) {
+	if _, exists := failedImages[id]; !exists {
+		if len(failedImages) >= maxFailedImages && len(failedImageOrder) > 0 {
+			evict := failedImageOrder[0]
+			failedImageOrder = failedImageOrder[1:]
+			delete(failedImages, evict)
+		}
+		failedImageOrder = append(failedImageOrder, id)
+	}
+	failedImages[id] = struct{}{}
+}
 
 // ResetCache clears the image cache, freeing all cached decoded images.
 func ResetCache() {
 	cachedMutex.Lock()
 	clear(sourceImages)
+	sourceImageOrder = nil
 	clear(cachedImages)
+	cachedImageOrder = nil
 	clear(kittyTransmitted)
+	kittyTransmittedOrder = nil
 	clear(failedImages)
+	failedImageOrder = nil
 	cachedMutex.Unlock()
 }
 
@@ -156,13 +216,13 @@ func decodeAndCacheSource(id string, raw []byte) (image.Image, bool) {
 	img, _, err := image.Decode(bytes.NewReader(raw))
 	if err != nil {
 		cachedMutex.Lock()
-		failedImages[id] = struct{}{}
+		putFailedImageLocked(id)
 		cachedMutex.Unlock()
 		return nil, false
 	}
 	fittedSrc := imageutil.Fit(img, maxCachedSourceDim, maxCachedSourceDim)
 	cachedMutex.Lock()
-	sourceImages[id] = fittedSrc
+	putSourceImageLocked(id, fittedSrc)
 	cachedMutex.Unlock()
 	return fittedSrc, true
 }
@@ -180,7 +240,7 @@ func cacheSourceImage(id string, img image.Image) image.Image {
 
 	fittedSrc := imageutil.Fit(img, maxCachedSourceDim, maxCachedSourceDim)
 	cachedMutex.Lock()
-	sourceImages[id] = fittedSrc
+	putSourceImageLocked(id, fittedSrc)
 	cachedMutex.Unlock()
 	return fittedSrc
 }
@@ -243,7 +303,7 @@ func RenderInlinePreview(id string, cols, rows int) string {
 		}
 	}
 	cur.inlineRendered = rendered
-	cachedImages[key] = cur
+	putCachedImageLocked(key, cur)
 	cachedMutex.Unlock()
 	return rendered
 }
@@ -389,14 +449,14 @@ func encodeKittyVirtualPlacement(buf *bytes.Buffer, id string, src image.Image, 
 	}
 
 	cachedMutex.Lock()
-	cachedImages[key] = cachedImage{
+	putCachedImageLocked(key, cachedImage{
 		img:       fitted,
 		cols:      cols,
 		rows:      rows,
 		kittyCols: kittyCols,
 		kittyRows: kittyRows,
-	}
-	kittyTransmitted[key] = true
+	})
+	putKittyTransmittedLocked(key)
 	cachedMutex.Unlock()
 	return nil
 }
@@ -524,7 +584,7 @@ func decodeOrCachedBase64Source(id, b64Data string) (image.Image, bool) {
 	raw, err := base64.StdEncoding.DecodeString(b64Data)
 	if err != nil {
 		cachedMutex.Lock()
-		failedImages[id] = struct{}{}
+		putFailedImageLocked(id)
 		cachedMutex.Unlock()
 		return nil, false
 	}
@@ -572,11 +632,11 @@ func fitImage(id string, img image.Image, cs CellSize, cols, rows int) image.Ima
 	img = imageutil.Fit(img, maxWidth, maxHeight)
 
 	cachedMutex.Lock()
-	cachedImages[key] = cachedImage{
+	putCachedImageLocked(key, cachedImage{
 		img:  img,
 		cols: cols,
 		rows: rows,
-	}
+	})
 	cachedMutex.Unlock()
 
 	return img
@@ -614,11 +674,11 @@ func (e Encoding) Transmit(id string, img image.Image, cs CellSize, cols, rows i
 		return func() tea.Msg {
 			src := cacheSourceImage(id, img)
 			cachedMutex.Lock()
-			cachedImages[key] = cachedImage{
+			putCachedImageLocked(key, cachedImage{
 				img:  src,
 				cols: cols,
 				rows: rows,
-			}
+			})
 			cachedMutex.Unlock()
 			return TransmittedMsg{ID: key.ID()}
 		}

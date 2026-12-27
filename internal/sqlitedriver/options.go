@@ -22,6 +22,7 @@ type Options struct {
 	TxLockImmediate bool
 	Pragmas         []Pragma
 	OnClose         func() error
+	WrapConnector   func(driver.Connector) driver.Connector
 }
 
 type closingConnector struct {
@@ -40,11 +41,14 @@ func (c *closingConnector) Close() error {
 	return err
 }
 
-func wrapConnector(connector driver.Connector, onClose func() error) driver.Connector {
-	if onClose == nil {
+func wrapConnector(connector driver.Connector, opts Options) driver.Connector {
+	if opts.WrapConnector != nil {
+		connector = opts.WrapConnector(connector)
+	}
+	if opts.OnClose == nil {
 		return connector
 	}
-	return &closingConnector{Connector: connector, onClose: onClose}
+	return &closingConnector{Connector: connector, onClose: opts.OnClose}
 }
 
 func fileURI(path string) string {

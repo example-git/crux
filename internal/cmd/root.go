@@ -150,6 +150,7 @@ func runWorkspaceTUI(ctx context.Context, ws workspace.Workspace, sessionID stri
 }
 
 func runWorkspaceTUIWithPrompt(ctx context.Context, ws workspace.Workspace, sessionID string, continueLast bool, initialPrompt string, printExit bool) error {
+	applySoftMemoryLimit()
 	com := common.DefaultCommon(ws)
 	model := ui.New(com, sessionID, continueLast, initialPrompt)
 	inputFilter := ui.NewFilter()

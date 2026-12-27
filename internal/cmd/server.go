@@ -61,6 +61,7 @@ func runServer(cmd *cobra.Command, host string, workspaceRoots []string) error {
 		cruxlog.Setup(logFile, debug)
 	}
 	srv := server.NewServer(cfg, hostURL.Scheme, hostURL.Host)
+	applySoftMemoryLimit()
 	if err := srv.SetWorkspaceRoots(workspaceRoots); err != nil {
 		return fmt.Errorf("configure workspace roots: %w", err)
 	}

@@ -241,6 +241,8 @@ type UI struct {
 	sessionFiles              []SessionFile
 	sessionFilesFetchGen      uint64
 	sessionLoadGeneration     uint64
+	memReleaseSeq             uint64
+	freeOSMemory              func()
 	pathTranslationOpening    bool
 	sessionPresenceGeneration *atomic.Uint64
 
@@ -1131,6 +1133,10 @@ func (m *UI) Update(msg tea.Msg) (updatedModel tea.Model, updateCommand tea.Cmd)
 		if cmd := m.ensureTaskStatusRefresh(); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
+	case memReleaseMsg:
+		if cmd := m.releaseMemory(msg); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
 	case loadSessionMsg:
 		if msg.source == nil || msg.source != m.com.Workspace || msg.workspaceID != m.com.Workspace.AuthenticationWorkspaceID() || msg.generation != m.sessionLoadGeneration {
 			break
@@ -1172,6 +1178,7 @@ func (m *UI) Update(msg tea.Msg) (updatedModel tea.Model, updateCommand tea.Cmd)
 		}
 		cmds = append(cmds, m.startLSPs(msg.lspFilePaths()))
 		cmds = append(cmds, m.reportCurrentSession(m.session.ID))
+		cmds = append(cmds, m.scheduleMemRelease())
 		msgs := msg.messages
 		if cmd := m.setSessionMessages(msgs, msg.nested); cmd != nil {
 			cmds = append(cmds, cmd)

@@ -29,6 +29,9 @@ func Translate(ev any) Event {
 	case pubsub.Event[permission.PermissionRequest]:
 		return PermissionRequested{SessionID: e.Payload.SessionID}
 	case pubsub.Event[permission.PermissionNotification]:
+		if !e.Payload.Granted && !e.Payload.Denied {
+			return nil
+		}
 		return PermissionResolved{}
 	case pubsub.Event[question.Request]:
 		return QuestionRequested{SessionID: e.Payload.SessionID}
@@ -47,6 +50,9 @@ func Translate(ev any) Event {
 	case pubsub.Event[proto.PermissionRequest]:
 		return PermissionRequested{SessionID: e.Payload.SessionID}
 	case pubsub.Event[proto.PermissionNotification]:
+		if !e.Payload.Granted && !e.Payload.Denied {
+			return nil
+		}
 		return PermissionResolved{}
 	case pubsub.Event[proto.QuestionRequest]:
 		return QuestionRequested{SessionID: e.Payload.SessionID}

@@ -44,6 +44,7 @@ type streamingMarkdown struct {
 	// fence parity), so the delta scan always starts outside a fence.
 	baseFenceCount    int
 	baseHasListMarker bool
+	fence             openFence
 }
 
 // Reset drops every cached field. After Reset the next Render call
@@ -54,6 +55,7 @@ func (s *streamingMarkdown) Reset() {
 	s.stablePrefixRender = ""
 	s.baseFenceCount = 0
 	s.baseHasListMarker = false
+	s.fence = openFence{}
 }
 
 // Render returns the glamour render of content at the given width,
@@ -100,21 +102,29 @@ func (s *streamingMarkdown) Render(content string, width int, renderer *glamour.
 	// instead of re-scanning the entire prefix.
 	boundary := s.findBoundaryAfter(content)
 	if boundary < 0 {
-		// No safe boundary anywhere yet. Full render; do not
-		// modify the cache (a future flush may find one).
+		// No safe boundary anywhere yet — still try O(1) open-fence streaming
+		// when a long code block is actively streaming at the top of the message.
+		if rendered, ok := s.renderOpenFence(content, renderer); ok {
+			return rendered
+		}
 		return full()
 	}
 
 	if boundary <= len(s.stablePrefix) {
 		// Cached prefix already covers an at-least-as-late
-		// boundary. Render the trailing partial fresh and glue.
+		// boundary. Render the trailing partial fresh (or incrementally if
+		// inside a long open code fence) and glue.
 		trail := content[len(s.stablePrefix):]
+		if rendered, ok := s.renderOpenFence(trail, renderer); ok {
+			return rendered
+		}
 		return glueRenders(s.stablePrefixRender, s.renderTrailing(trail, renderer))
 	}
 
 	// boundary > len(stablePrefix): we have a NEW chunk of safe
-	// content. Render the new chunk, append to stablePrefixRender,
-	// promote the boundary, then render the remaining trail.
+	// content. Clear any open-fence cache from the closed block, render the
+	// new chunk whole, promote the boundary, then render the remaining trail.
+	s.fence = openFence{}
 	newChunk := content[len(s.stablePrefix):boundary]
 	newChunkRender := s.renderTrailing(newChunk, renderer)
 	s.stablePrefixRender = glueRenders(s.stablePrefixRender, newChunkRender)
@@ -128,6 +138,9 @@ func (s *streamingMarkdown) Render(content string, width int, renderer *glamour.
 		// boundary == len(content): no trailing content. Returning
 		// the cached prefix render directly is correct.
 		return s.stablePrefixRender
+	}
+	if rendered, ok := s.renderOpenFence(trail, renderer); ok {
+		return rendered
 	}
 	return glueRenders(s.stablePrefixRender, s.renderTrailing(trail, renderer))
 }

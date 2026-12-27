@@ -29,6 +29,7 @@ type litellmModelMeta struct {
 	InputCostPerToken  *float64 `json:"input_cost_per_token"`
 	OutputCostPerToken *float64 `json:"output_cost_per_token"`
 	Mode               string   `json:"mode"`
+	SupportsVision     *bool    `json:"supports_vision"`
 }
 
 func init() {
@@ -80,6 +81,9 @@ func (e *litellmEnricher) EnrichModels(ctx context.Context, cfg Config, resolver
 		}
 		if models[i].CostPer1MOut == 0 && meta.OutputCostPerToken != nil {
 			models[i].CostPer1MOut = *meta.OutputCostPerToken * 1_000_000
+		}
+		if !models[i].SupportsImages && meta.SupportsVision != nil {
+			models[i].SupportsImages = *meta.SupportsVision
 		}
 	}
 

@@ -17,6 +17,12 @@ func TestOllamaEnricher(t *testing.T) {
 	t.Run("populates context window from /api/show", func(t *testing.T) {
 		t.Parallel()
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			if r.URL.Path == "/api/ps" {
+				require.Equal(t, http.MethodGet, r.Method)
+				json.NewEncoder(w).Encode(ollamaPsResponse{})
+				return
+			}
 			require.Equal(t, "/api/show", r.URL.Path)
 			require.Equal(t, http.MethodPost, r.Method)
 
@@ -104,6 +110,46 @@ func TestOllamaEnricher(t *testing.T) {
 		_, err := e.EnrichModels(context.Background(), cfg, &mockResolver{}, models)
 		require.NoError(t, err)
 		require.Equal(t, 0, calls)
+	})
+
+	t.Run("respects /api/ps running window and filters models without tools", func(t *testing.T) {
+		t.Parallel()
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			if r.URL.Path == "/api/ps" {
+				json.NewEncoder(w).Encode(ollamaPsResponse{
+					Models: []ollamaRunningModel{{Model: "llama3", ContextLength: 4096}},
+				})
+				return
+			}
+			var req map[string]string
+			json.NewDecoder(r.Body).Decode(&req)
+			switch req["model"] {
+			case "llama3:latest":
+				json.NewEncoder(w).Encode(ollamaShowResponse{
+					ModelInfo:    map[string]any{"llama.context_length": float64(131072)},
+					Capabilities: []string{"completion", "tools"},
+				})
+			case "embed:latest":
+				json.NewEncoder(w).Encode(ollamaShowResponse{
+					ModelInfo:    map[string]any{"bert.context_length": float64(512)},
+					Capabilities: []string{"embedding"},
+				})
+			}
+		}))
+		defer srv.Close()
+
+		cfg := Config{ID: "test-ollama", BaseURL: srv.URL + "/v1"}
+		models := []catalog.Model{
+			{ID: "llama3:latest", Name: "llama3:latest"},
+			{ID: "embed:latest", Name: "embed:latest"},
+		}
+		e := &ollamaEnricher{}
+		result, err := e.EnrichModels(context.Background(), cfg, &mockResolver{}, models)
+		require.NoError(t, err)
+		require.Len(t, result, 1)
+		require.Equal(t, "llama3:latest", result[0].ID)
+		require.Equal(t, int64(4096), result[0].ContextWindow)
 	})
 }
 

@@ -81,22 +81,16 @@ func (s *service) Create(ctx context.Context, sessionID, path, content string) (
 // number. If no previous versions exist for the path, it creates the initial
 // version. The provided content is stored as the new version.
 func (s *service) CreateVersion(ctx context.Context, sessionID, path, content string) (File, error) {
-	// Get the latest version for this path
-	files, err := s.q.ListFilesByPath(ctx, path)
-	if err != nil {
+	// Fetch only the scalar maximum version instead of loading every historical
+	// copy's full content blob into memory.
+	var maxVersion sql.NullInt64
+	if err := s.db.QueryRowContext(ctx, "SELECT MAX(version) FROM files WHERE path = ?", path).Scan(&maxVersion); err != nil {
 		return File{}, err
 	}
-
-	if len(files) == 0 {
-		// No previous versions, create initial
+	if !maxVersion.Valid {
 		return s.Create(ctx, sessionID, path, content)
 	}
-
-	// Get the latest version
-	latestFile := files[0] // Files are ordered by version DESC, created_at DESC
-	nextVersion := latestFile.Version + 1
-
-	return s.createWithVersion(ctx, sessionID, path, content, nextVersion)
+	return s.createWithVersion(ctx, sessionID, path, content, maxVersion.Int64+1)
 }
 
 func (s *service) createWithVersion(ctx context.Context, sessionID, path, content string, version int64) (File, error) {

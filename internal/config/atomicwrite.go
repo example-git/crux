@@ -6,6 +6,12 @@ import (
 	"time"
 )
 
+// AtomicWriteFile writes data to a file atomically by writing to a unique
+// temporary file in the same directory and renaming it into place.
+func AtomicWriteFile(path string, data []byte, perm os.FileMode) error {
+	return atomicWriteFile(path, data, perm)
+}
+
 // atomicWriteFile writes data to a file atomically by writing to a unique
 // temporary file in the same directory and renaming it into place. This
 // prevents concurrent readers from observing a partially-written file.

@@ -254,6 +254,9 @@ func pruneArchivedSessions(ctx context.Context, dataDir string, cutoffUnix int64
 		return 0, err
 	}
 	n, _ := res.RowsAffected()
+	if n > 0 {
+		_ = db.Reclaim(ctx, conn)
+	}
 	return int(n), nil
 }
 
