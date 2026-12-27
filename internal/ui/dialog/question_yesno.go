@@ -5,11 +5,11 @@ import (
 	"maps"
 	"strings"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/example-git/crux/foundation/bubbles/key"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
+	"github.com/example-git/crux/foundation/tuiwidgets/key"
 	"github.com/example-git/crux/internal/question"
 	"github.com/example-git/crux/internal/ui/common"
 	"github.com/example-git/crux/internal/ui/styles"
@@ -22,7 +22,7 @@ type YesNo struct {
 	Request    question.Question
 	selectedNo bool
 	focused    bool
-	compositor *lipgloss.Compositor
+	compositor *termstyle.Compositor
 	hoverX     int
 	hoverY     int
 
@@ -37,7 +37,7 @@ type YesNo struct {
 	scrollOffset    int
 	viewportHeight  int
 	contentHeight   int
-	viewportRect    uv.Rectangle
+	viewportRect    termbuf.Rectangle
 	revealSelection bool
 	wheelActive     bool
 }
@@ -58,7 +58,7 @@ func NewYesNo(sty *styles.Styles, req question.Question) *YesNo {
 
 // HandleKey processes a key press. Returns true when the user has
 // made a choice or dismissed the question.
-func (d *YesNo) HandleKey(msg tea.KeyPressMsg) (bool, tea.Cmd) {
+func (d *YesNo) HandleKey(msg tuiloop.KeyPressMsg) (bool, tuiloop.Cmd) {
 	// Note editor takes priority when active.
 	if d.activeNoteKey != "" && d.noteEditor.Focused() {
 		d.wheelActive = false
@@ -155,8 +155,8 @@ func (d *YesNo) Height(width int) int {
 		w = choiceListMaxWidth
 	}
 	iconPrompt := questionIconPrompt(d.Styles, d.focused)
-	h := sectionHeight(d.Request.Text, w-lipgloss.Width(iconPrompt)) // question
-	h++                                                              // blank
+	h := sectionHeight(d.Request.Text, w-termstyle.Width(iconPrompt)) // question
+	h++                                                               // blank
 	if d.Request.Description != "" {
 		r := common.MarkdownRenderer(d.Styles, w)
 		mu := common.LockMarkdownRenderer(r)
@@ -172,14 +172,14 @@ func (d *YesNo) Height(width int) int {
 		h++ // blank
 	}
 	_, buttons := d.buttons(w)
-	h += lipgloss.Height(buttons)
+	h += termstyle.Height(buttons)
 	// Note height if present.
 	if d.activeNoteKey != "" && d.noteEditor.Focused() {
 		h++ // blank separator before note editor
 		h += d.noteEditor.Height()
 	} else if saved := d.notes["_question"]; saved != "" {
 		h++
-		h += lipgloss.Height(ansi.Hardwrap("> "+saved, max(1, w), true))
+		h += termstyle.Height(ansi.Hardwrap("> "+saved, max(1, w), true))
 	}
 	h++ // trailing blank for bottom padding
 	return h
@@ -187,7 +187,7 @@ func (d *YesNo) Height(width int) int {
 
 // Draw renders the yes/no question directly to screen.
 // Returns the cursor position when the note editor is active, or nil.
-func (d *YesNo) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
+func (d *YesNo) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
 	d.lastWidth = area.Dx()
 	d.viewportRect = area
 	d.viewportHeight = max(0, area.Dy())
@@ -198,10 +198,10 @@ func (d *YesNo) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 	var buttonStart int
 	var buttonOpts []common.ButtonOpts
 	var buttons string
-	var cursor *tea.Cursor
+	var cursor *tuiloop.Cursor
 	build := func(width int) []string {
 		iconPrompt := questionIconPrompt(d.Styles, d.focused)
-		header := iconPrompt + d.Styles.Editor.QuestionUnselected.Render(ansi.Wrap(d.Request.Text, max(1, width-lipgloss.Width(iconPrompt)), ""))
+		header := iconPrompt + d.Styles.Editor.QuestionUnselected.Render(ansi.Wrap(d.Request.Text, max(1, width-termstyle.Width(iconPrompt)), ""))
 		lines := strings.Split(ansi.Hardwrap(header, width, true), "\n")
 		lines = append(lines, "")
 		if d.Request.Description != "" {
@@ -256,7 +256,7 @@ func (d *YesNo) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 	if d.revealSelection {
 		reveal = buttonStart
 		if d.selectedNo {
-			reveal += lipgloss.Height(buttons) - 1
+			reveal += termstyle.Height(buttons) - 1
 		}
 		d.revealSelection = false
 	}
@@ -276,7 +276,7 @@ func (d *YesNo) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 		if hovered := common.HitButtonIndex(d.compositor, d.hoverX, d.hoverY); hovered >= 0 {
 			buttonOpts[hovered].Hovered = true
 			separator := " "
-			if lipgloss.Height(buttons) > 1 {
+			if termstyle.Height(buttons) > 1 {
 				separator = "\n"
 			}
 			copy(lines[buttonStart:], strings.Split(common.ButtonGroup(d.Styles, buttonOpts, separator), "\n"))
@@ -292,7 +292,7 @@ func (d *YesNo) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 	}
 	if overflow && area.Dx() > 1 {
 		scrollbar := common.Scrollbar(d.Styles, d.viewportHeight, len(lines), d.viewportHeight, d.scrollOffset)
-		uv.NewStyledString(scrollbar).Draw(scr, image.Rect(area.Max.X-1, area.Min.Y, area.Max.X, area.Max.Y))
+		termbuf.NewStyledString(scrollbar).Draw(scr, image.Rect(area.Max.X-1, area.Min.Y, area.Max.X, area.Max.Y))
 	}
 	if cursor != nil {
 		cursor.Y -= d.scrollOffset
@@ -309,13 +309,13 @@ func (d *YesNo) buttons(width int) ([]common.ButtonOpts, string) {
 		{Text: "No", Selected: d.selectedNo, Padding: 3, UnderlineIndex: 0},
 	}
 	buttons := common.ButtonGroup(d.Styles, opts, " ")
-	if lipgloss.Width(buttons) > width {
+	if termstyle.Width(buttons) > width {
 		for index := range opts {
 			opts[index].Padding = 1
 		}
 		buttons = common.ButtonGroup(d.Styles, opts, " ")
 	}
-	if lipgloss.Width(buttons) > width {
+	if termstyle.Width(buttons) > width {
 		buttons = common.ButtonGroup(d.Styles, opts, "\n")
 	}
 	return opts, buttons
@@ -332,7 +332,7 @@ func (d *YesNo) SetFocused(focused bool) { d.focused = focused }
 func (d *YesNo) SetHover(x, y int) { d.hoverX = x; d.hoverY = y }
 
 // HandlePaste forwards paste events to the note editor textarea.
-func (d *YesNo) HandlePaste(msg tea.PasteMsg) tea.Cmd {
+func (d *YesNo) HandlePaste(msg tuiloop.PasteMsg) tuiloop.Cmd {
 	d.wheelActive = false
 	return d.handlePaste(msg)
 }

@@ -3,7 +3,7 @@ package notification
 import (
 	"log/slog"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 )
 
 // BellBackend sends notifications by triggering the terminal bell. This is the
@@ -17,11 +17,11 @@ func NewBellBackend() *BellBackend {
 	return &BellBackend{}
 }
 
-// Send returns a [tea.Cmd] that triggers the terminal bell character (\x07).
+// Send returns a [tuiloop.Cmd] that triggers the terminal bell character (\x07).
 // The terminal will emit an audible beep or visual flash based on user
 // configuration. No message text is displayed.
-func (b *BellBackend) Send(n Notification) tea.Cmd {
+func (b *BellBackend) Send(n Notification) tuiloop.Cmd {
 	slog.Debug("Sending bell notification", "title", n.Title, "message", n.Message)
 
-	return tea.Raw("\x07")
+	return tuiloop.Raw("\x07")
 }

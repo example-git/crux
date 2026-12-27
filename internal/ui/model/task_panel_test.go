@@ -7,8 +7,8 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/tuiloop"
 	managedtask "github.com/example-git/crux/internal/task"
 	"github.com/example-git/crux/internal/ui/dialog"
 	"github.com/stretchr/testify/require"
@@ -41,36 +41,36 @@ func TestControlDownRestoresTaskPanelView(t *testing.T) {
 				panel := m.taskPanel
 				t.Cleanup(panel.ClosePanel)
 				m.textarea.SetValue("preserved chat draft")
-				press := func(code rune, mod tea.KeyMod, text string) {
-					m.Update(tea.KeyPressMsg{Code: code, Mod: mod, Text: text})
+				press := func(code rune, mod tuiloop.KeyMod, text string) {
+					m.Update(tuiloop.KeyPressMsg{Code: code, Mod: mod, Text: text})
 				}
 				initial := taskPanelFrame(m)
 				switch view {
 				case "list":
-					press(tea.KeyDown, 0, "")
-					press(tea.KeyDown, 0, "")
+					press(tuiloop.KeyDown, 0, "")
+					press(tuiloop.KeyDown, 0, "")
 				case "detail":
-					press(tea.KeyPgUp, 0, "")
-					press(tea.KeyRight, 0, "")
+					press(tuiloop.KeyPgUp, 0, "")
+					press(tuiloop.KeyRight, 0, "")
 				case "continue":
 					press('c', 0, "c")
 					press('p', 0, "preserved continuation draft")
-					press(tea.KeyLeft, 0, "")
+					press(tuiloop.KeyLeft, 0, "")
 				}
 				before := taskPanelFrame(m)
 				require.NotEqual(t, initial, before, "fixture must exercise changed panel state")
 				info := append([]string(nil), panel.PanelInfoLines()...)
-				press(tea.KeyDown, tea.ModCtrl, "")
+				press(tuiloop.KeyDown, tuiloop.ModCtrl, "")
 				require.False(t, m.taskPanelVisible())
 				require.Same(t, panel, m.taskPanel)
 				require.True(t, m.textarea.Focused())
 				require.NotContains(t, ansi.Strip(m.View().Content), "Background Tasks")
 				require.NotEmpty(t, m.ShortHelp(), "hidden panel must restore normal help")
-				handled, _ := m.routeTaskPanelInput(tea.PasteMsg{Content: "hidden"})
+				handled, _ := m.routeTaskPanelInput(tuiloop.PasteMsg{Content: "hidden"})
 				require.False(t, handled, "hidden panel must not intercept editor input")
 				press('!', 0, "!")
 				require.Contains(t, m.textarea.Value(), "!")
-				press(tea.KeyDown, tea.ModCtrl, "")
+				press(tuiloop.KeyDown, tuiloop.ModCtrl, "")
 				require.True(t, m.taskPanelVisible())
 				require.Same(t, panel, m.taskPanel)
 				require.False(t, m.textarea.Focused())
@@ -79,15 +79,15 @@ func TestControlDownRestoresTaskPanelView(t *testing.T) {
 				if view == "continue" {
 					press('!', 0, "!")
 					require.Contains(t, ansi.Strip(taskPanelFrame(m)), "preserved continuation draf!t", "continuation cursor position must survive hiding")
-					press(tea.KeyEscape, 0, "")
+					press(tuiloop.KeyEscape, 0, "")
 					require.True(t, m.taskPanelVisible())
 				}
 				if view != "list" {
-					press(tea.KeyEscape, 0, "")
+					press(tuiloop.KeyEscape, 0, "")
 					require.True(t, m.taskPanelVisible(), "Escape from detail returns to the list")
 					require.Empty(t, panel.PanelInfoLines())
 				}
-				press(tea.KeyEscape, 0, "")
+				press(tuiloop.KeyEscape, 0, "")
 				require.Nil(t, m.taskPanel, "Escape from the list discards the saved view")
 				require.False(t, m.taskPanelHidden)
 				m.openTasksDialog()
@@ -107,21 +107,21 @@ func TestHiddenTaskPanelReceivesPendingOutput(t *testing.T) {
 	m := p.ui
 	panel := m.taskPanel
 	t.Cleanup(panel.ClosePanel)
-	refresh := m.handleTaskPanelMsg(tea.KeyPressMsg{Code: 'r', Text: "r"})
+	refresh := m.handleTaskPanelMsg(tuiloop.KeyPressMsg{Code: 'r', Text: "r"})
 	require.NotNil(t, refresh)
-	m.Update(tea.KeyPressMsg{Code: tea.KeyDown, Mod: tea.ModCtrl})
+	m.Update(tuiloop.KeyPressMsg{Code: tuiloop.KeyDown, Mod: tuiloop.ModCtrl})
 	require.False(t, m.taskPanelVisible())
 	w := m.com.Workspace.(*previewWorkspace)
 	w.taskData.Tasks[0].FinalOutput = "Output completed while the task panel was hidden"
 	// Deliver the real output command's replies through Update, leaving the
 	// subsequent notification/timer commands to the ordinary runtime.
-	var deliver func(tea.Cmd)
-	deliver = func(cmd tea.Cmd) {
+	var deliver func(tuiloop.Cmd)
+	deliver = func(cmd tuiloop.Cmd) {
 		if cmd == nil {
 			return
 		}
 		switch msg := cmd().(type) {
-		case tea.BatchMsg:
+		case tuiloop.BatchMsg:
 			for _, child := range msg {
 				deliver(child)
 			}
@@ -131,7 +131,7 @@ func TestHiddenTaskPanelReceivesPendingOutput(t *testing.T) {
 	}
 	deliver(refresh)
 	require.False(t, m.taskPanelVisible(), "a pending reply must not reopen the panel")
-	m.Update(tea.KeyPressMsg{Code: tea.KeyDown, Mod: tea.ModCtrl})
+	m.Update(tuiloop.KeyPressMsg{Code: tuiloop.KeyDown, Mod: tuiloop.ModCtrl})
 	require.Same(t, panel, m.taskPanel)
 	require.Contains(t, ansi.Strip(taskPanelFrame(m)), w.taskData.Tasks[0].FinalOutput)
 }
@@ -140,7 +140,7 @@ func TestControlDownCancelsPendingTaskPanelOpen(t *testing.T) {
 	m := newBusyUI(&countingWorkspace{ready: true, tasks: []managedtask.View{{ID: "shell-one"}}})
 	lookup := m.openTasksIfPresent()
 	require.True(t, m.taskPanelOpenPending)
-	m.Update(tea.KeyPressMsg{Code: tea.KeyDown, Mod: tea.ModCtrl})
+	m.Update(tuiloop.KeyPressMsg{Code: tuiloop.KeyDown, Mod: tuiloop.ModCtrl})
 	require.False(t, m.taskPanelOpenPending)
 	m.Update(lookup())
 	require.Nil(t, m.taskPanel, "a cancelled lookup must not open the panel")
@@ -148,7 +148,7 @@ func TestControlDownCancelsPendingTaskPanelOpen(t *testing.T) {
 	lookup = m.openTasksIfPresent()
 	m.openTasksDialog()
 	t.Cleanup(m.taskPanel.ClosePanel)
-	m.Update(tea.KeyPressMsg{Code: tea.KeyDown, Mod: tea.ModCtrl})
+	m.Update(tuiloop.KeyPressMsg{Code: tuiloop.KeyDown, Mod: tuiloop.ModCtrl})
 	require.False(t, m.taskPanelVisible())
 	m.Update(lookup())
 	require.False(t, m.taskPanelVisible(), "a superseded lookup must not reopen a hidden panel")
@@ -161,15 +161,15 @@ func TestTaskPanelRestoresDraftAndRejectsClosedReplies(t *testing.T) {
 	old := m.taskPanel
 	require.NotNil(t, cmd)
 	require.False(t, m.dialog.HasDialogs())
-	m.handleTaskPanelMsg(tea.KeyPressMsg{Code: 'x', Text: "x"})
+	m.handleTaskPanelMsg(tuiloop.KeyPressMsg{Code: 'x', Text: "x"})
 	require.Equal(t, "preserved draft", m.textarea.Value())
-	m.handleTaskPanelMsg(tea.KeyPressMsg{Code: tea.KeyEscape})
+	m.handleTaskPanelMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEscape})
 	require.Nil(t, m.taskPanel)
 	require.Equal(t, "preserved draft", m.textarea.Value())
 	require.True(t, m.textarea.Focused())
 	m.openTasksDialog()
 	current := m.taskPanel
-	m.Update(taskPanelReplyMsg{panel: old, msg: tea.KeyPressMsg{Code: tea.KeyEscape}})
+	m.Update(taskPanelReplyMsg{panel: old, msg: tuiloop.KeyPressMsg{Code: tuiloop.KeyEscape}})
 	require.Same(t, current, m.taskPanel)
 }
 
@@ -184,13 +184,13 @@ func TestSidebarEnabledByDefault(t *testing.T) {
 		m.session = p.ui.session
 		m.setState(uiChat, uiFocusEditor)
 		for _, size := range [][2]int{{65, 25}, {120, 40}, {160, 45}, {65, 25}} {
-			m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+			m.Update(tuiloop.WindowSizeMsg{Width: size[0], Height: size[1]})
 			require.Equal(t, compact, m.isCompact)
 			if compact {
 				require.True(t, m.layout.sidebar.Empty())
 			} else {
 				require.Equal(t, 34, m.layout.sidebar.Dx())
-				screen := uv.NewScreenBuffer(size[0], size[1])
+				screen := termbuf.NewScreenBuffer(size[0], size[1])
 				m.Draw(screen, screen.Bounds())
 				require.Equal(t, "╭", screen.CellAt(m.layout.sidebar.Min.X, m.layout.sidebar.Min.Y).Content)
 			}
@@ -208,15 +208,15 @@ func TestSidebarDirectionalKeysPreserveTaskPanelAndDraft(t *testing.T) {
 			m := p.ui
 			m.textarea.SetValue("preserved draft")
 			panel := m.taskPanel
-			for _, code := range []rune{tea.KeyRight, tea.KeyRight, tea.KeyLeft, tea.KeyLeft, tea.KeyRight} {
-				m.handleKeyPressMsg(tea.KeyPressMsg{Code: code, Mod: tea.ModCtrl})
-				require.Equal(t, code == tea.KeyRight, m.isCompact)
+			for _, code := range []rune{tuiloop.KeyRight, tuiloop.KeyRight, tuiloop.KeyLeft, tuiloop.KeyLeft, tuiloop.KeyRight} {
+				m.handleKeyPressMsg(tuiloop.KeyPressMsg{Code: code, Mod: tuiloop.ModCtrl})
+				require.Equal(t, code == tuiloop.KeyRight, m.isCompact)
 				require.Equal(t, "preserved draft", m.textarea.Value())
 				require.Same(t, panel, m.taskPanel)
-				if code == tea.KeyLeft {
+				if code == tuiloop.KeyLeft {
 					require.Equal(t, 1, m.layout.sidebar.Min.Y)
 					require.Equal(t, width-1, m.layout.sidebar.Max.X)
-					screen := uv.NewScreenBuffer(width, 40)
+					screen := termbuf.NewScreenBuffer(width, 40)
 					m.Draw(screen, screen.Bounds())
 					area := m.layout.sidebar
 					require.Equal(t, "╭", screen.CellAt(area.Min.X, area.Min.Y).Content)
@@ -272,9 +272,9 @@ func TestTaskPanelLayoutAndNativeBack(t *testing.T) {
 		require.InDelta(t, max(9, float64(size[1])*0.3), m.layout.editor.Dy(), 1)
 		require.LessOrEqual(t, m.layout.main.Max.Y, m.layout.editor.Min.Y)
 		require.False(t, m.dialog.HasDialogs())
-		m.handleKeyPressMsg(tea.KeyPressMsg{Code: tea.KeyEscape})
+		m.handleKeyPressMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEscape})
 		require.NotNil(t, m.taskPanel)
-		m.handleKeyPressMsg(tea.KeyPressMsg{Code: tea.KeyEscape})
+		m.handleKeyPressMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEscape})
 		require.Nil(t, m.taskPanel)
 	}
 }
@@ -300,8 +300,8 @@ func TestTaskPanelSurfaceAndMetadata(t *testing.T) {
 			_, err = p.Render(PreviewOptions{Example: "tool-bash", Model: "dummy-coder", Scenario: "working", Cols: 160, Rows: 45, Compact: compact, Modal: modal})
 			require.NoError(t, err)
 			m := p.ui
-			screen := uv.NewScreenBuffer(160, 45)
-			m.Draw(screen, uv.Rect(0, 0, 160, 45))
+			screen := termbuf.NewScreenBuffer(160, 45)
+			m.Draw(screen, termbuf.Rect(0, 0, 160, 45))
 			right := 160
 			require.Equal(t, right, m.layout.editor.Max.X)
 			require.Equal(t, 45, m.layout.editor.Max.Y)
@@ -334,9 +334,9 @@ func TestTaskPanelSurfaceAndMetadata(t *testing.T) {
 				require.NotEmpty(t, m.taskPanel.PanelInfoLines())
 				require.NotContains(t, m.pillsView, "To-Do")
 				require.Contains(t, m.pillsView, m.taskPanel.PanelInfoLines()[1])
-				handled, _ := m.routeTaskPanelInput(tea.MouseClickMsg{X: m.layout.pills.Min.X, Y: m.layout.pills.Min.Y})
+				handled, _ := m.routeTaskPanelInput(tuiloop.MouseClickMsg{X: m.layout.pills.Min.X, Y: m.layout.pills.Min.Y})
 				require.True(t, handled)
-				m.handleTaskPanelMsg(tea.KeyPressMsg{Code: tea.KeyEscape})
+				m.handleTaskPanelMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEscape})
 				require.Empty(t, m.taskPanel.PanelInfoLines())
 				require.Contains(t, m.pillsView, "To-Do")
 			}
@@ -347,9 +347,9 @@ func TestTaskPanelSurfaceAndMetadata(t *testing.T) {
 func TestTaskPanelCommandWrapperPreservesAsyncBatch(t *testing.T) {
 	panel := &dialog.Tasks{}
 	calls := 0
-	cmd := wrapTaskPanelCmd(panel, tea.Batch(func() tea.Msg { calls++; return "one" }, func() tea.Msg { calls++; return "two" }))
+	cmd := wrapTaskPanelCmd(panel, tuiloop.Batch(func() tuiloop.Msg { calls++; return "one" }, func() tuiloop.Msg { calls++; return "two" }))
 	require.Zero(t, calls)
-	batch := cmd().(tea.BatchMsg)
+	batch := cmd().(tuiloop.BatchMsg)
 	require.Zero(t, calls)
 	for _, child := range batch {
 		reply := child().(taskPanelReplyMsg)

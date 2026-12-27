@@ -6,11 +6,11 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/example-git/crux/foundation/bubbles/help"
-	"github.com/example-git/crux/foundation/bubbles/key"
-	"github.com/example-git/crux/foundation/bubbles/textinput"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/tuiloop"
+	"github.com/example-git/crux/foundation/tuiwidgets/help"
+	"github.com/example-git/crux/foundation/tuiwidgets/key"
+	"github.com/example-git/crux/foundation/tuiwidgets/textinput"
 	"github.com/example-git/crux/internal/message"
 	"github.com/example-git/crux/internal/ui/chat"
 	"github.com/example-git/crux/internal/ui/common"
@@ -169,9 +169,9 @@ func (r *Rewind) ID() string {
 }
 
 // HandleMsg implements [Dialog].
-func (r *Rewind) HandleMsg(msg tea.Msg) Action {
+func (r *Rewind) HandleMsg(msg tuiloop.Msg) Action {
 	switch msg := msg.(type) {
-	case tea.KeyPressMsg:
+	case tuiloop.KeyPressMsg:
 		switch {
 		case key.Matches(msg, r.keyMap.Close):
 			if r.mode == rewindModeSelectAction {
@@ -217,7 +217,7 @@ func (r *Rewind) HandleMsg(msg tea.Msg) Action {
 			if r.mode != rewindModeSelectMessage {
 				break
 			}
-			var cmd tea.Cmd
+			var cmd tuiloop.Cmd
 			r.input, cmd = r.input.Update(msg)
 			r.list.SetFilter(r.input.Value())
 			r.list.ScrollToTop()
@@ -277,7 +277,7 @@ func (r *Rewind) showMessageList() {
 }
 
 // Cursor returns the cursor position relative to the dialog.
-func (r *Rewind) Cursor() *tea.Cursor {
+func (r *Rewind) Cursor() *tuiloop.Cursor {
 	if r.mode != rewindModeSelectMessage {
 		return nil
 	}
@@ -285,7 +285,7 @@ func (r *Rewind) Cursor() *tea.Cursor {
 }
 
 // Draw implements [Dialog].
-func (r *Rewind) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
+func (r *Rewind) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
 	t := r.com.Styles
 	width := max(0, min(rewindDialogMaxWidth, area.Dx()-t.Dialog.View.GetHorizontalBorderSize()))
 	innerWidth := width - t.Dialog.View.GetHorizontalFrameSize()
@@ -304,7 +304,7 @@ func (r *Rewind) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 	listHeight, listTotalHeight, _ := sizeDialogList(t, r.list, innerWidth, height)
 
 	rc := NewRenderContext(t, width)
-	var cur *tea.Cursor
+	var cur *tuiloop.Cursor
 	switch r.mode {
 	case rewindModeSelectAction:
 		rc.Title = "Rewind How?"

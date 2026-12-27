@@ -1,7 +1,7 @@
 package model
 
 import (
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/ui/common"
 )
 
@@ -11,23 +11,23 @@ func NewFilter() *Filter {
 	return &Filter{}
 }
 
-func (f *Filter) Filter(_ tea.Model, msg tea.Msg) tea.Msg {
-	if wheel, ok := msg.(tea.MouseWheelMsg); ok {
+func (f *Filter) Filter(_ tuiloop.Model, msg tuiloop.Msg) tuiloop.Msg {
+	if wheel, ok := msg.(tuiloop.MouseWheelMsg); ok {
 		dx, dy := wheelDeltas(wheel.Mouse())
 		return common.CoalescedWheelMsg{Mouse: wheel.Mouse(), DeltaX: dx, DeltaY: dy}
 	}
 	return msg
 }
 
-func (f *Filter) Coalesce(previous, next tea.Msg) (tea.Msg, bool) {
-	if motion, ok := next.(tea.MouseMotionMsg); ok {
-		prior, ok := previous.(tea.MouseMotionMsg)
+func (f *Filter) Coalesce(previous, next tuiloop.Msg) (tuiloop.Msg, bool) {
+	if motion, ok := next.(tuiloop.MouseMotionMsg); ok {
+		prior, ok := previous.(tuiloop.MouseMotionMsg)
 		if ok && prior.Button == motion.Button && prior.Mod == motion.Mod {
 			return motion, true
 		}
 		return nil, false
 	}
-	wheel, ok := next.(tea.MouseWheelMsg)
+	wheel, ok := next.(tuiloop.MouseWheelMsg)
 	if !ok {
 		return nil, false
 	}
@@ -41,15 +41,15 @@ func (f *Filter) Coalesce(previous, next tea.Msg) (tea.Msg, bool) {
 	return prior, true
 }
 
-func wheelDeltas(mouse tea.Mouse) (float64, float64) {
+func wheelDeltas(mouse tuiloop.Mouse) (float64, float64) {
 	switch mouse.Button {
-	case tea.MouseWheelUp:
+	case tuiloop.MouseWheelUp:
 		return 0, -1
-	case tea.MouseWheelDown:
+	case tuiloop.MouseWheelDown:
 		return 0, 1
-	case tea.MouseWheelLeft:
+	case tuiloop.MouseWheelLeft:
 		return -1, 0
-	case tea.MouseWheelRight:
+	case tuiloop.MouseWheelRight:
 		return 1, 0
 	default:
 		return 0, 0

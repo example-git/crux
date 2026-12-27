@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/proto"
 	"github.com/example-git/crux/internal/ui/common"
@@ -46,7 +46,7 @@ func (w *codebaseIndexTestWorkspace) UpdateCodebaseIndex(_ context.Context, upda
 	return w.status, nil
 }
 
-func newCodebaseIndexTestDialog(t *testing.T, settings config.ToolCodebaseSearch, status proto.CodebaseIndexStatus) (*CodebaseIndex, tea.Cmd, *codebaseIndexTestWorkspace) {
+func newCodebaseIndexTestDialog(t *testing.T, settings config.ToolCodebaseSearch, status proto.CodebaseIndexStatus) (*CodebaseIndex, tuiloop.Cmd, *codebaseIndexTestWorkspace) {
 	t.Helper()
 	ws := &codebaseIndexTestWorkspace{
 		cfg:    &config.Config{Tools: config.Tools{CodebaseSearch: settings}},
@@ -172,7 +172,7 @@ func TestCodebaseIndexToggleAndPathParsing(t *testing.T) {
 	if dialog.enabled {
 		t.Fatal("default configuration should disable indexing")
 	}
-	dialog.HandleMsg(tea.KeyPressMsg{Code: tea.KeySpace, Text: " "})
+	dialog.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeySpace, Text: " "})
 	if !dialog.enabled {
 		t.Fatal("space did not enable indexing")
 	}

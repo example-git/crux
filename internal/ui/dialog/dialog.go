@@ -3,10 +3,10 @@ package dialog
 import (
 	"time"
 
-	"charm.land/lipgloss/v2"
-	"github.com/example-git/crux/foundation/bubbles/key"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
+	"github.com/example-git/crux/foundation/tuiwidgets/key"
 	"github.com/example-git/crux/internal/ui/common"
 )
 
@@ -37,15 +37,15 @@ type Dialog interface {
 	ID() string
 	// HandleMsg processes a message and returns an action. An [Action] can be
 	// anything and the caller is responsible for handling it appropriately.
-	HandleMsg(msg tea.Msg) Action
+	HandleMsg(msg tuiloop.Msg) Action
 	// Draw draws the dialog onto the provided screen within the specified area
 	// and returns the desired cursor position on the screen.
-	Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor
+	Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor
 }
 
 // LoadingDialog is a dialog that can show a loading state.
 type LoadingDialog interface {
-	StartLoading() tea.Cmd
+	StartLoading() tuiloop.Cmd
 	StopLoading()
 }
 
@@ -213,12 +213,12 @@ func (d *Overlay) BringToFront(dialogID string) {
 }
 
 // Update handles dialog updates.
-func (d *Overlay) Update(msg tea.Msg) tea.Msg {
+func (d *Overlay) Update(msg tuiloop.Msg) tuiloop.Msg {
 	if len(d.dialogs) == 0 {
 		return nil
 	}
 
-	if msg, ok := msg.(tea.KeyPressMsg); ok && key.Matches(msg, CloseKey) && msg.String() == "ctrl+c" {
+	if msg, ok := msg.(tuiloop.KeyPressMsg); ok && key.Matches(msg, CloseKey) && msg.String() == "ctrl+c" {
 		front := d.dialogs[len(d.dialogs)-1]
 		if front != nil && front.ID() == QuitID {
 			return front.HandleMsg(msg)
@@ -227,7 +227,7 @@ func (d *Overlay) Update(msg tea.Msg) tea.Msg {
 	}
 
 	// Absorb keystrokes during the grace period for async dialogs.
-	if _, ok := msg.(tea.KeyPressMsg); ok && d.inGracePeriod() {
+	if _, ok := msg.(tuiloop.KeyPressMsg); ok && d.inGracePeriod() {
 		d.graceLastInputAt = time.Now()
 		return nil
 	}
@@ -243,7 +243,7 @@ func (d *Overlay) Update(msg tea.Msg) tea.Msg {
 
 // StartLoading starts the loading state for the front dialog if it
 // implements [LoadingDialog].
-func (d *Overlay) StartLoading() tea.Cmd {
+func (d *Overlay) StartLoading() tuiloop.Cmd {
 	dialog := d.DialogLast()
 	if ld, ok := dialog.(LoadingDialog); ok {
 		return ld.StartLoading()
@@ -263,8 +263,8 @@ func (d *Overlay) StopLoading() {
 // DrawCenterCursor draws the given string view centered in the screen area and
 // adjusts the cursor position accordingly. Content larger than the area is
 // clamped to fit.
-func DrawCenterCursor(scr uv.Screen, area uv.Rectangle, view string, cur *tea.Cursor) {
-	width, height := lipgloss.Size(view)
+func DrawCenterCursor(scr termbuf.Screen, area termbuf.Rectangle, view string, cur *tuiloop.Cursor) {
+	width, height := termstyle.Size(view)
 	// Clamp to available area so oversized dialogs don't draw outside bounds.
 	width = min(width, area.Dx())
 	height = min(height, area.Dy())
@@ -273,23 +273,23 @@ func DrawCenterCursor(scr uv.Screen, area uv.Rectangle, view string, cur *tea.Cu
 		cur.X += center.Min.X
 		cur.Y += center.Min.Y
 	}
-	uv.NewStyledString(view).Draw(scr, center)
+	termbuf.NewStyledString(view).Draw(scr, center)
 }
 
 // DrawCenter draws the given string view centered in the screen area.
-func DrawCenter(scr uv.Screen, area uv.Rectangle, view string) {
+func DrawCenter(scr termbuf.Screen, area termbuf.Rectangle, view string) {
 	DrawCenterCursor(scr, area, view, nil)
 }
 
 // DrawOnboarding draws the given string view centered in the screen area.
-func DrawOnboarding(scr uv.Screen, area uv.Rectangle, view string) {
+func DrawOnboarding(scr termbuf.Screen, area termbuf.Rectangle, view string) {
 	DrawOnboardingCursor(scr, area, view, nil)
 }
 
 // DrawOnboardingCursor draws the given string view positioned at the bottom
 // left area of the screen. Content larger than the area is clamped to fit.
-func DrawOnboardingCursor(scr uv.Screen, area uv.Rectangle, view string, cur *tea.Cursor) {
-	width, height := lipgloss.Size(view)
+func DrawOnboardingCursor(scr termbuf.Screen, area termbuf.Rectangle, view string, cur *tuiloop.Cursor) {
+	width, height := termstyle.Size(view)
 	// Clamp to available area so oversized dialogs don't draw outside bounds.
 	width = min(width, area.Dx())
 	height = min(height, area.Dy())
@@ -298,12 +298,12 @@ func DrawOnboardingCursor(scr uv.Screen, area uv.Rectangle, view string, cur *te
 		cur.X += bottomLeft.Min.X
 		cur.Y += bottomLeft.Min.Y
 	}
-	uv.NewStyledString(view).Draw(scr, bottomLeft)
+	termbuf.NewStyledString(view).Draw(scr, bottomLeft)
 }
 
 // Draw renders the overlay and its dialogs.
-func (d *Overlay) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
-	var cur *tea.Cursor
+func (d *Overlay) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
+	var cur *tuiloop.Cursor
 	for _, dialog := range d.dialogs {
 		cur = dialog.Draw(scr, area)
 	}

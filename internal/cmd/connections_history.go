@@ -9,9 +9,10 @@ import (
 )
 
 var connectionsRevocationsCmd = &cobra.Command{
-	Use:   "revocations",
-	Short: "Inspect retained revocation receipts and history capacity",
-	Args:  cobra.NoArgs,
+	Use:     "revocations",
+	GroupID: "server",
+	Short:   "Inspect retained revocation receipts and history capacity",
+	Args:    cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		history, err := connection.ListRevocationHistory(cmd.Context())
 		if err != nil {
@@ -36,9 +37,10 @@ var connectionsRevocationsCmd = &cobra.Command{
 }
 
 var connectionsAbandonRevocationCmd = &cobra.Command{
-	Use:   "abandon-revocation <name> <operation-id>",
-	Short: "Abandon an exact historical drain acknowledgement without changing grants",
-	Args:  cobra.ExactArgs(2),
+	Use:     "abandon-revocation <name> <operation-id>",
+	GroupID: "server",
+	Short:   "Abandon an exact historical drain acknowledgement without changing grants",
+	Args:    cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		confirmed, err := cmd.Flags().GetBool("confirm-unacknowledged")
 		if err != nil {
@@ -56,9 +58,10 @@ var connectionsAbandonRevocationCmd = &cobra.Command{
 }
 
 var connectionsAuditPruneCmd = &cobra.Command{
-	Use:   "audit-prune",
-	Short: "Remove completed or abandoned history while preserving active and unresolved state",
-	Args:  cobra.NoArgs,
+	Use:     "audit-prune",
+	GroupID: "server",
+	Short:   "Remove completed or abandoned history while preserving active and unresolved state",
+	Args:    cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		if err := connection.PruneAuthorizationHistory(cmd.Context()); err != nil {
 			return err

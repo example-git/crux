@@ -4,12 +4,12 @@ import (
 	"strings"
 	"time"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/example-git/crux/foundation/bubbles/help"
-	"github.com/example-git/crux/foundation/bubbles/key"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
+	"github.com/example-git/crux/foundation/tuiwidgets/help"
+	"github.com/example-git/crux/foundation/tuiwidgets/key"
 	"github.com/example-git/crux/internal/ui/common"
 	"github.com/example-git/crux/internal/ui/dialog"
 	"github.com/example-git/crux/internal/ui/util"
@@ -86,7 +86,7 @@ func (s *Status) SetHideHelp(hideHelp bool) {
 }
 
 // Draw draws the status bar onto the screen.
-func (s *Status) Draw(scr uv.Screen, area uv.Rectangle) {
+func (s *Status) Draw(scr termbuf.Screen, area termbuf.Rectangle) {
 	if !s.hideHelp && s.helpKm != nil {
 		visible := area.Intersect(scr.Bounds())
 		style := s.com.Styles.Status.Help
@@ -97,7 +97,7 @@ func (s *Status) Draw(scr uv.Screen, area uv.Rectangle) {
 			view = s.renderShortHelp(width)
 		}
 		helpView := style.Render(view)
-		uv.NewStyledString(helpView).Draw(scr, visible)
+		termbuf.NewStyledString(helpView).Draw(scr, visible)
 	}
 
 	visibleArea := area.Intersect(scr.Bounds())
@@ -105,7 +105,7 @@ func (s *Status) Draw(scr uv.Screen, area uv.Rectangle) {
 	if info == "" {
 		return
 	}
-	uv.NewStyledString(info).Draw(scr, visibleArea)
+	termbuf.NewStyledString(info).Draw(scr, visibleArea)
 }
 
 func (s *Status) renderShortHelp(width int) string {
@@ -213,8 +213,8 @@ func (s *Status) renderInfo(width int) string {
 		return ""
 	}
 
-	var indicatorStyle lipgloss.Style
-	var messageStyle lipgloss.Style
+	var indicatorStyle termstyle.Style
+	var messageStyle termstyle.Style
 	switch s.msg.Type {
 	case util.InfoTypeError:
 		indicatorStyle = s.com.Styles.Status.ErrorIndicator
@@ -234,7 +234,7 @@ func (s *Status) renderInfo(width int) string {
 	}
 
 	indicator := indicatorStyle.String()
-	indicatorWidth := lipgloss.Width(indicator)
+	indicatorWidth := termstyle.Width(indicator)
 	if indicatorWidth >= width {
 		return ansi.Truncate(indicator, width, "")
 	}
@@ -249,7 +249,7 @@ func (s *Status) renderInfo(width int) string {
 	message := strings.ReplaceAll(s.msg.Msg, "\n", " ")
 	if s.msg.Type == util.InfoTypeError {
 		const hint = " · /errors for full text"
-		if hintWidth := lipgloss.Width(hint); messageWidth > hintWidth*3 {
+		if hintWidth := termstyle.Width(hint); messageWidth > hintWidth*3 {
 			message = ansi.Truncate(message, messageWidth-hintWidth, "…") + hint
 		}
 	}
@@ -257,7 +257,7 @@ func (s *Status) renderInfo(width int) string {
 	if message == "" {
 		return indicator
 	}
-	if width := lipgloss.Width(message); width < messageWidth {
+	if width := termstyle.Width(message); width < messageWidth {
 		message += strings.Repeat(" ", messageWidth-width)
 	}
 	return indicator + messageStyle.Render(message)
@@ -265,8 +265,8 @@ func (s *Status) renderInfo(width int) string {
 
 // clearInfoMsgCmd returns a command that clears the info message after the
 // given TTL.
-func clearInfoMsgCmd(ttl time.Duration) tea.Cmd {
-	return tea.Tick(ttl, func(time.Time) tea.Msg {
+func clearInfoMsgCmd(ttl time.Duration) tuiloop.Cmd {
+	return tuiloop.Tick(ttl, func(time.Time) tuiloop.Msg {
 		return util.ClearStatusMsg{}
 	})
 }

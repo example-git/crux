@@ -5,12 +5,12 @@ import (
 	"fmt"
 	"strings"
 
-	"charm.land/lipgloss/v2"
-	"github.com/example-git/crux/foundation/bubbles/help"
-	"github.com/example-git/crux/foundation/bubbles/key"
-	"github.com/example-git/crux/foundation/bubbles/viewport"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
+	"github.com/example-git/crux/foundation/tuiwidgets/help"
+	"github.com/example-git/crux/foundation/tuiwidgets/key"
+	"github.com/example-git/crux/foundation/tuiwidgets/viewport"
 	"github.com/example-git/crux/internal/agent/tools"
 	"github.com/example-git/crux/internal/fsext"
 	"github.com/example-git/crux/internal/mcpname"
@@ -64,7 +64,7 @@ type Permissions struct {
 	permission       permission.PermissionRequest
 	selectedOption   int // 0: Allow, 1: Allow for session, 2: Deny
 	hoveredButton    int
-	buttonCompositor *lipgloss.Compositor
+	buttonCompositor *termstyle.Compositor
 
 	viewport      viewport.Model
 	viewportDirty bool // true when viewport content needs to be re-rendered
@@ -234,9 +234,9 @@ func (p *Permissions) ToolCallID() string {
 }
 
 // HandleMsg implements [Dialog].
-func (p *Permissions) HandleMsg(msg tea.Msg) Action {
+func (p *Permissions) HandleMsg(msg tuiloop.Msg) Action {
 	switch msg := msg.(type) {
-	case tea.KeyPressMsg:
+	case tuiloop.KeyPressMsg:
 		switch {
 		case key.Matches(msg, p.keyMap.Close):
 			// Escape denies the permission request.
@@ -281,8 +281,8 @@ func (p *Permissions) HandleMsg(msg tea.Msg) Action {
 				p.viewport, _ = p.viewport.Update(msg)
 			}
 		}
-	case tea.MouseClickMsg:
-		if msg.Button != uv.MouseLeft {
+	case tuiloop.MouseClickMsg:
+		if msg.Button != termbuf.MouseLeft {
 			return nil
 		}
 		index := common.HitButtonIndex(p.buttonCompositor, msg.X, msg.Y)
@@ -291,7 +291,7 @@ func (p *Permissions) HandleMsg(msg tea.Msg) Action {
 		}
 		p.selectedOption = index
 		return p.selectCurrentOption()
-	case tea.MouseMotionMsg:
+	case tuiloop.MouseMotionMsg:
 		p.hoveredButton = common.HitButtonIndex(p.buttonCompositor, msg.X, msg.Y) + 1
 	case common.CoalescedWheelMsg:
 		if p.hasDiffView() {
@@ -300,10 +300,10 @@ func (p *Permissions) HandleMsg(msg tea.Msg) Action {
 			} else if msg.DeltaX > 0 {
 				p.scrollRight()
 			} else {
-				p.viewport, _ = p.viewport.Update(tea.MouseWheelMsg(msg.Mouse))
+				p.viewport, _ = p.viewport.Update(tuiloop.MouseWheelMsg(msg.Mouse))
 			}
 		} else {
-			p.viewport, _ = p.viewport.Update(tea.MouseWheelMsg(msg.Mouse))
+			p.viewport, _ = p.viewport.Update(tuiloop.MouseWheelMsg(msg.Mouse))
 		}
 	default:
 		// Pass unhandled keys to viewport for non-diff content scrolling.
@@ -316,7 +316,7 @@ func (p *Permissions) HandleMsg(msg tea.Msg) Action {
 	return nil
 }
 
-func (p *Permissions) selectCurrentOption() tea.Msg {
+func (p *Permissions) selectCurrentOption() tuiloop.Msg {
 	switch p.selectedOption {
 	case 0:
 		return p.respond(PermissionAllow)
@@ -327,7 +327,7 @@ func (p *Permissions) selectCurrentOption() tea.Msg {
 	}
 }
 
-func (p *Permissions) respond(action PermissionAction) tea.Msg {
+func (p *Permissions) respond(action PermissionAction) tuiloop.Msg {
 	return ActionPermissionResponse{
 		Permission: p.permission,
 		Action:     action,
@@ -365,7 +365,7 @@ func (p *Permissions) scrollRight() {
 // dialogSize returns the outer dialog width and maximum height for the
 // given screen area, and whether the window is too small so the dialog
 // must fill it. Diff views get more room than simple prompts.
-func (p *Permissions) dialogSize(area uv.Rectangle) (width, maxHeight int, forceFullscreen bool) {
+func (p *Permissions) dialogSize(area termbuf.Rectangle) (width, maxHeight int, forceFullscreen bool) {
 	forceFullscreen = area.Dx() <= minWindowWidth || area.Dy() <= minWindowHeight
 	switch {
 	case forceFullscreen || (p.fullscreen && p.hasDiffView()):
@@ -396,7 +396,7 @@ func (p *Permissions) contentViewportHeight(forceFullscreen bool, maxHeight, fix
 	return max(maxHeight-fixedHeight, 3)
 }
 
-func (p *Permissions) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
+func (p *Permissions) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
 	t := p.com.Styles
 	width, maxHeight, forceFullscreen := p.dialogSize(area)
 	dialogStyle := t.Dialog.View.Width(width).Padding(0, 1)
@@ -419,9 +419,9 @@ func (p *Permissions) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 	// Pre-render content to measure its actual height, then fit the
 	// scrollable viewport into whatever height the fixed chrome leaves.
 	renderedContent := p.renderContent(contentWidth)
-	contentHeight := lipgloss.Height(renderedContent)
-	fixedHeight := lipgloss.Height(header) + lipgloss.Height(buttons) +
-		lipgloss.Height(helpView) + dialogStyle.GetVerticalFrameSize() + layoutSpacingLines
+	contentHeight := termstyle.Height(renderedContent)
+	fixedHeight := termstyle.Height(header) + termstyle.Height(buttons) +
+		termstyle.Height(helpView) + dialogStyle.GetVerticalFrameSize() + layoutSpacingLines
 	availableHeight := p.contentViewportHeight(forceFullscreen, maxHeight, fixedHeight, contentHeight)
 
 	// Determine if scrollbar is needed.
@@ -456,9 +456,9 @@ func (p *Permissions) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 	}
 	parts = append(parts, "", buttons, "", helpView)
 
-	innerContent := lipgloss.JoinVertical(lipgloss.Left, parts...)
+	innerContent := termstyle.JoinVertical(termstyle.Left, parts...)
 	view := dialogStyle.Render(innerContent)
-	viewWidth, viewHeight := lipgloss.Size(view)
+	viewWidth, viewHeight := termstyle.Size(view)
 	center := common.CenterRect(area, min(viewWidth, area.Dx()), min(viewHeight, area.Dy()))
 	p.buttonCompositor = common.ButtonHitCompositorForView(t, buttonOpts, view, center.Min.X, center.Min.Y)
 	DrawCenterCursor(scr, area, view, nil)
@@ -520,7 +520,7 @@ func (p *Permissions) renderHeader(contentWidth int) string {
 		}
 	}
 
-	return lipgloss.JoinVertical(lipgloss.Left, lines...)
+	return termstyle.JoinVertical(termstyle.Left, lines...)
 }
 
 func (p *Permissions) renderKeyValue(key, value string, width int) string {
@@ -529,9 +529,9 @@ func (p *Permissions) renderKeyValue(key, value string, width int) string {
 	valueStyle := t.Dialog.Permissions.ValueText
 
 	keyStr := keyStyle.Render(key)
-	valueStr := valueStyle.Width(width - lipgloss.Width(keyStr) - 1).Render(" " + value)
+	valueStr := valueStyle.Width(width - termstyle.Width(keyStr) - 1).Render(" " + value)
 
-	return lipgloss.JoinHorizontal(lipgloss.Left, keyStr, valueStr)
+	return termstyle.JoinHorizontal(termstyle.Left, keyStr, valueStr)
 }
 
 func (p *Permissions) renderToolName(width int) string {
@@ -789,16 +789,16 @@ func (p *Permissions) renderButtons(buttons []common.ButtonOpts, contentWidth in
 	// Center when stacked or when the dialog fills the screen; otherwise
 	// hug the right edge next to the content. Right-aligning across a
 	// full-screen width leaves the buttons stranded in the corner.
-	align := lipgloss.Right
+	align := termstyle.Right
 	if fullscreen {
-		align = lipgloss.Center
+		align = termstyle.Center
 	}
-	if lipgloss.Width(content) > contentWidth {
+	if termstyle.Width(content) > contentWidth {
 		content = common.ButtonGroup(p.com.Styles, buttons, "\n")
-		align = lipgloss.Center
+		align = termstyle.Center
 	}
 
-	return lipgloss.NewStyle().
+	return termstyle.NewStyle().
 		Width(contentWidth).
 		Align(align).
 		Render(content)

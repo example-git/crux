@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/providerauth"
 	"github.com/example-git/crux/internal/ui/dialog"
 	"github.com/example-git/crux/internal/ui/util"
@@ -91,7 +91,7 @@ func (m *UI) pruneAuthenticationReconciliations() {
 	}
 }
 
-func (m *UI) openAuthenticationReconciliation(action dialog.ActionAuthenticationReviewOpen) tea.Cmd {
+func (m *UI) openAuthenticationReconciliation(action dialog.ActionAuthenticationReviewOpen) tuiloop.Cmd {
 	if !m.authenticationDialogOpen(action.Dialog) {
 		return nil
 	}
@@ -102,7 +102,7 @@ func (m *UI) openAuthenticationReconciliation(action dialog.ActionAuthentication
 	return m.openAuthenticationReconciliationOperation(operation)
 }
 
-func (m *UI) openOAuthLoginReconciliation(action dialog.ActionOAuthLoginReview) tea.Cmd {
+func (m *UI) openOAuthLoginReconciliation(action dialog.ActionOAuthLoginReview) tuiloop.Cmd {
 	op := m.oauthLogins[m.com.Workspace]
 	if op == nil || op.dialog != action.Dialog || !m.oauthDialogOpen(action.Dialog) || !op.completeSent || op.busy || op.preparing || op.relayBusy || oauthLoginReviewBusy(op) || oauthLoginReviewResolved(op) {
 		return nil
@@ -128,7 +128,7 @@ func (m *UI) openOAuthLoginReconciliation(action dialog.ActionOAuthLoginReview) 
 	return command
 }
 
-func (m *UI) openAuthenticationReconciliationOperation(operation *authenticationOperation) tea.Cmd {
+func (m *UI) openAuthenticationReconciliationOperation(operation *authenticationOperation) tuiloop.Cmd {
 	capability, ok := operation.workspace.(workspace.ProviderAuthenticationReconciler)
 	if !ok || !capability.CanReconcileProviderAuthentication() {
 		return util.CmdHandler(util.InfoMsg{Type: util.InfoTypeError, Msg: "Saved authentication review/apply is available only in the owning client workspace. Server-owned and local workspaces are not supported; no alternative action was run."})
@@ -215,7 +215,7 @@ func authenticationReviewSummaryText(s workspace.ProviderAuthenticationReviewSum
 	return fmt.Sprintf("Preview %s\nProvider: %s\nExplicit choice: %s\n%s; configured: %t; disabled: %t\nModels: %s\nChanged sections: %s\nReceiver: %s, revision %d\nCtrl+Y applies only this preview. The original operation result remains unchanged.", s.PreviewID, s.Owner.ProviderID, choice, credential, s.Configured, s.Disabled, strings.Join(models, "; "), changed, s.Receiver.Principal, s.Receiver.Revision)
 }
 
-func (m *UI) handleAuthenticationReconciliation(action dialog.ActionAuthenticationReconciliation) tea.Cmd {
+func (m *UI) handleAuthenticationReconciliation(action dialog.ActionAuthenticationReconciliation) tuiloop.Cmd {
 	var s *authenticationReconciliation
 	for _, candidate := range m.authenticationReconciliations {
 		if candidate.dialog == action.Dialog && candidate.operation.workspace == m.com.Workspace {
@@ -284,14 +284,14 @@ func (m *UI) handleAuthenticationReconciliation(action dialog.ActionAuthenticati
 	s.preparing = p
 	s.message = "Preparing explicit authentication " + action.Kind + "…"
 	m.showAuthenticationReconciliation(s)
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		var id [16]byte
 		_, err := rand.Read(id[:])
 		return authenticationReconciliationPreparedMsg{s, p, hex.EncodeToString(id[:]), err}
 	}
 }
 
-func (m *UI) completeAuthenticationReconciliationPreparation(msg authenticationReconciliationPreparedMsg) tea.Cmd {
+func (m *UI) completeAuthenticationReconciliationPreparation(msg authenticationReconciliationPreparedMsg) tuiloop.Cmd {
 	s, p := msg.state, msg.preparation
 	if s == nil || p == nil || m.authenticationReconciliations[s.operation] != s || s.preparing != p {
 		return nil
@@ -338,7 +338,7 @@ func (m *UI) completeAuthenticationReconciliationPreparation(msg authenticationR
 	return m.dispatchAuthenticationReviewedApply(s, request, false)
 }
 
-func (m *UI) dispatchAuthenticationReview(s *authenticationReconciliation, request workspace.ProviderAuthenticationReviewRequest, retry bool) tea.Cmd {
+func (m *UI) dispatchAuthenticationReview(s *authenticationReconciliation, request workspace.ProviderAuthenticationReviewRequest, retry bool) tuiloop.Cmd {
 	if !m.authenticationReconciliationCurrent(s) || s.historyRetired {
 		return util.ReportError(providerauth.ErrStale)
 	}
@@ -353,14 +353,14 @@ func (m *UI) dispatchAuthenticationReview(s *authenticationReconciliation, reque
 	m.showAuthenticationReconciliation(s)
 	m.updateAuthenticationDialogs()
 	capability, attempt := s.capability, s.attempt
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		defer cancel()
 		summary, err := capability.ReviewProviderAuthentication(ctx, request)
 		return authenticationReviewCompletedMsg{s, attempt, request, summary, err}
 	}
 }
 
-func (m *UI) dispatchAuthenticationReviewedApply(s *authenticationReconciliation, request workspace.ProviderAuthenticationApplyRequest, retry bool) tea.Cmd {
+func (m *UI) dispatchAuthenticationReviewedApply(s *authenticationReconciliation, request workspace.ProviderAuthenticationApplyRequest, retry bool) tuiloop.Cmd {
 	if !m.authenticationReconciliationCurrent(s) || s.historyRetired {
 		return util.ReportError(providerauth.ErrStale)
 	}
@@ -376,14 +376,14 @@ func (m *UI) dispatchAuthenticationReviewedApply(s *authenticationReconciliation
 	m.showAuthenticationReconciliation(s)
 	m.updateAuthenticationDialogs()
 	capability, attempt := s.capability, s.attempt
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		defer cancel()
 		outcome, err := capability.ApplyProviderAuthenticationReview(ctx, request)
 		return authenticationApplyCompletedMsg{s, attempt, request, outcome, err}
 	}
 }
 
-func (m *UI) completeAuthenticationReview(msg authenticationReviewCompletedMsg) tea.Cmd {
+func (m *UI) completeAuthenticationReview(msg authenticationReviewCompletedMsg) tuiloop.Cmd {
 	s := msg.state
 	if s == nil || m.authenticationReconciliations[s.operation] != s || s.request == nil || *s.request != msg.request || s.pending != "review" || s.attempt != msg.attempt || s.delivered {
 		return nil
@@ -408,7 +408,7 @@ func (m *UI) completeAuthenticationReview(msg authenticationReviewCompletedMsg) 
 	return nil
 }
 
-func (m *UI) completeAuthenticationReviewedApply(msg authenticationApplyCompletedMsg) tea.Cmd {
+func (m *UI) completeAuthenticationReviewedApply(msg authenticationApplyCompletedMsg) tuiloop.Cmd {
 	s := msg.state
 	if s == nil || m.authenticationReconciliations[s.operation] != s || s.apply == nil || *s.apply != msg.request || s.pending != "apply" || s.attempt != msg.attempt || s.delivered {
 		return nil
@@ -447,11 +447,11 @@ func (m *UI) completeAuthenticationReviewedApply(msg authenticationApplyComplete
 	m.invalidateBusyCaches()
 	m.providerUsage = nil
 	m.usageFetchGen++
-	cmds := []tea.Cmd{util.CmdHandler(util.NewInfoMsg(s.message)), m.dispatchBusyRefresh(), authenticationUsageCommand(s.operation.workspace, m.usageFetchGen)}
+	cmds := []tuiloop.Cmd{util.CmdHandler(util.NewInfoMsg(s.message)), m.dispatchBusyRefresh(), authenticationUsageCommand(s.operation.workspace, m.usageFetchGen)}
 	if m.authenticationDialogOpen(s.operation.dialog) {
 		cmds = append(cmds, m.loadAuthenticationAccounts(s.operation.dialog))
 	}
-	return tea.Batch(cmds...)
+	return tuiloop.Batch(cmds...)
 }
 
 func (m *UI) authenticationReconciliationNotice(s *authenticationReconciliation) string {

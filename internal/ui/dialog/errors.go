@@ -6,10 +6,10 @@ import (
 	"time"
 	"unicode"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/ui/common"
 )
 
@@ -49,9 +49,9 @@ func (d *Errors) SetRecords(records []ErrorRecord) {
 	d.records = slices.Clone(records)
 }
 
-func (d *Errors) HandleMsg(msg tea.Msg) Action {
+func (d *Errors) HandleMsg(msg tuiloop.Msg) Action {
 	switch msg := msg.(type) {
-	case tea.KeyPressMsg:
+	case tuiloop.KeyPressMsg:
 		switch msg.String() {
 		case "esc", "ctrl+c", "q":
 			return ActionClose{}
@@ -100,7 +100,7 @@ func (d *Errors) all() string {
 	return strings.Join(parts, "\n\n")
 }
 
-func (d *Errors) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
+func (d *Errors) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
 	t := d.com.Styles
 	frame := t.Dialog.View.Width(min(100, area.Dx()))
 	inner := max(1, min(100, area.Dx())-frame.GetHorizontalFrameSize())
@@ -119,10 +119,10 @@ func (d *Errors) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 		}
 		return r
 	}, ansi.Strip(strings.Join(parts, "\n\n")))
-	body := lipgloss.NewStyle().Width(inner).Padding(0, min(2, max(0, (inner-1)/2))).Render(plain)
+	body := termstyle.NewStyle().Width(inner).Padding(0, min(2, max(0, (inner-1)/2))).Render(plain)
 	lines := strings.Split(body, "\n")
 	help := ansi.Truncate("c/enter copy latest · a copy all · ↑/↓ scroll · esc close", inner, "")
-	height := max(1, area.Dy()-frame.GetVerticalFrameSize()-lipgloss.Height(title)-lipgloss.Height(help)-2)
+	height := max(1, area.Dy()-frame.GetVerticalFrameSize()-termstyle.Height(title)-termstyle.Height(help)-2)
 	d.maxScroll = max(0, len(lines)-height)
 	d.scroll = max(0, min(d.scroll, d.maxScroll))
 	visible := strings.Join(lines[d.scroll:min(len(lines), d.scroll+height)], "\n")

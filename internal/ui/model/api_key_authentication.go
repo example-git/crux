@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/providerauth"
 	"github.com/example-git/crux/internal/ui/dialog"
@@ -103,7 +103,7 @@ func (m *UI) pruneAPIKeySessions() {
 	}
 }
 
-func (m *UI) openAPIKeyAuthentication(selection dialog.ActionSelectModel) tea.Cmd {
+func (m *UI) openAPIKeyAuthentication(selection dialog.ActionSelectModel) tuiloop.Cmd {
 	selection.Model = selection.Model.Clone()
 	if previous := m.apiKeyOperations[m.com.Workspace]; previous != nil && previous.resolved {
 		delete(m.apiKeyOperations, m.com.Workspace)
@@ -120,14 +120,14 @@ func (m *UI) openAPIKeyAuthentication(selection dialog.ActionSelectModel) tea.Cm
 	m.apiKeySessions[d] = s
 	m.showAPIKeyOperation(d)
 	ws := s.workspace
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		defer cancel()
 		snapshot, err := ws.ProviderAuthentication(ctx)
 		return apiKeyStatusMsg{s, snapshot, err}
 	}
 }
 
-func (m *UI) completeAPIKeyStatus(msg apiKeyStatusMsg) tea.Cmd {
+func (m *UI) completeAPIKeyStatus(msg apiKeyStatusMsg) tuiloop.Cmd {
 	s := msg.session
 	if s == nil || m.apiKeySessions[s.dialog] != s || s.workspace != m.com.Workspace || !m.apiKeyDialogOpen(s.dialog) {
 		return nil
@@ -197,7 +197,7 @@ func apiKeyCredentialLabel(slot providerauth.CredentialSlot) string {
 	return slot.ID + " · " + slot.Kind + " · configuration property " + strconv.Quote(slot.Property)
 }
 
-func (m *UI) selectAPIKeyCredential(action dialog.ActionAPIKeySelectCredential) tea.Cmd {
+func (m *UI) selectAPIKeyCredential(action dialog.ActionAPIKeySelectCredential) tuiloop.Cmd {
 	s := m.apiKeySessions[action.Dialog]
 	if s == nil || !s.ready || s.workspace != m.com.Workspace || !m.apiKeyDialogOpen(action.Dialog) || s.selection.Model.Model != "" && s.generation != m.modelSelectionGen {
 		return util.ReportError(errors.New("Reload authentication for the current provider before choosing a credential"))
@@ -262,7 +262,7 @@ func (m *UI) updateAPIKeyDialogs() {
 	}
 }
 
-func (m *UI) beginAPIKeyCheck(d *dialog.APIKeyInput) tea.Cmd {
+func (m *UI) beginAPIKeyCheck(d *dialog.APIKeyInput) tuiloop.Cmd {
 	s := m.apiKeySessions[d]
 	if s == nil || !s.ready || !m.apiKeyDialogOpen(d) || s.workspace != m.com.Workspace || s.selection.Model.Model != "" && s.generation != m.modelSelectionGen {
 		return util.ReportError(errors.New("Reload authentication for the current model selection before checking input"))
@@ -293,8 +293,8 @@ func (m *UI) beginAPIKeyCheck(d *dialog.APIKeyInput) tea.Cmd {
 	return prepareAPIKeyIDs(op, op.attempt, false)
 }
 
-func prepareAPIKeyIDs(op *apiKeyOperation, attempt uint64, recovery bool) tea.Cmd {
-	return func() tea.Msg {
+func prepareAPIKeyIDs(op *apiKeyOperation, attempt uint64, recovery bool) tuiloop.Cmd {
+	return func() tuiloop.Msg {
 		var first, second [16]byte
 		_, err := rand.Read(first[:])
 		if err == nil && !recovery {
@@ -304,7 +304,7 @@ func prepareAPIKeyIDs(op *apiKeyOperation, attempt uint64, recovery bool) tea.Cm
 	}
 }
 
-func (m *UI) completeAPIKeyIDs(msg apiKeyIDsMsg) tea.Cmd {
+func (m *UI) completeAPIKeyIDs(msg apiKeyIDsMsg) tuiloop.Cmd {
 	op := msg.operation
 	if op == nil || m.apiKeyOperations[op.workspace] != op || !op.preparing || op.attempt != msg.attempt {
 		return nil
@@ -336,7 +336,7 @@ func (m *UI) completeAPIKeyIDs(msg apiKeyIDsMsg) tea.Cmd {
 	return m.dispatchAPIKeyCheck(op)
 }
 
-func (m *UI) dispatchAPIKeyCheck(op *apiKeyOperation) tea.Cmd {
+func (m *UI) dispatchAPIKeyCheck(op *apiKeyOperation) tuiloop.Cmd {
 	op.busy = true
 	op.kind = "check"
 	op.attempt++
@@ -345,14 +345,14 @@ func (m *UI) dispatchAPIKeyCheck(op *apiKeyOperation) tea.Cmd {
 	op.cancel = cancel
 	ws, request, attempt := op.workspace, op.check, op.attempt
 	m.updateAPIKeyDialogs()
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		defer cancel()
 		outcome, err := ws.CheckProviderAPIKey(ctx, request)
 		return apiKeyCheckMsg{op, attempt, outcome, err}
 	}
 }
 
-func (m *UI) completeAPIKeyCheck(msg apiKeyCheckMsg) tea.Cmd {
+func (m *UI) completeAPIKeyCheck(msg apiKeyCheckMsg) tuiloop.Cmd {
 	op := msg.operation
 	if op == nil || m.apiKeyOperations[op.workspace] != op || !op.busy || op.kind != "check" || op.attempt != msg.attempt {
 		return nil
@@ -388,7 +388,7 @@ func (m *UI) completeAPIKeyCheck(msg apiKeyCheckMsg) tea.Cmd {
 	return nil
 }
 
-func (m *UI) beginAPIKeySave(d *dialog.APIKeyInput) tea.Cmd {
+func (m *UI) beginAPIKeySave(d *dialog.APIKeyInput) tuiloop.Cmd {
 	s := m.apiKeySessions[d]
 	if s == nil || !m.apiKeyDialogOpen(d) || s.workspace != m.com.Workspace {
 		return nil
@@ -404,7 +404,7 @@ func (m *UI) beginAPIKeySave(d *dialog.APIKeyInput) tea.Cmd {
 	return m.dispatchAPIKeySave(op, false)
 }
 
-func (m *UI) retryAPIKeyOperation(d *dialog.APIKeyInput) tea.Cmd {
+func (m *UI) retryAPIKeyOperation(d *dialog.APIKeyInput) tuiloop.Cmd {
 	s := m.apiKeySessions[d]
 	if s == nil || s.workspace != m.com.Workspace || !m.apiKeyDialogOpen(d) {
 		return nil
@@ -427,7 +427,7 @@ func (m *UI) retryAPIKeyOperation(d *dialog.APIKeyInput) tea.Cmd {
 	return m.dispatchAPIKeyCheck(op)
 }
 
-func (m *UI) recoverAPIKeyOperation(action dialog.ActionAPIKeyRecover) tea.Cmd {
+func (m *UI) recoverAPIKeyOperation(action dialog.ActionAPIKeyRecover) tuiloop.Cmd {
 	s := m.apiKeySessions[action.Dialog]
 	if s == nil || s.workspace != m.com.Workspace || !m.apiKeyDialogOpen(action.Dialog) {
 		return nil
@@ -450,7 +450,7 @@ func (m *UI) recoverAPIKeyOperation(action dialog.ActionAPIKeyRecover) tea.Cmd {
 	return prepareAPIKeyIDs(op, op.attempt, true)
 }
 
-func (m *UI) dispatchAPIKeySave(op *apiKeyOperation, recovery bool) tea.Cmd {
+func (m *UI) dispatchAPIKeySave(op *apiKeyOperation, recovery bool) tuiloop.Cmd {
 	op.busy = true
 	op.attemptedSave = true
 	op.attempt++
@@ -465,7 +465,7 @@ func (m *UI) dispatchAPIKeySave(op *apiKeyOperation, recovery bool) tea.Cmd {
 	}
 	ws, request, attempt, recoverer := op.workspace, op.save, op.attempt, op.recoverer
 	m.updateAPIKeyDialogs()
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
 		var outcome providerauth.MutationOutcome
@@ -479,7 +479,7 @@ func (m *UI) dispatchAPIKeySave(op *apiKeyOperation, recovery bool) tea.Cmd {
 	}
 }
 
-func (m *UI) completeAPIKeySave(msg apiKeySaveMsg) tea.Cmd {
+func (m *UI) completeAPIKeySave(msg apiKeySaveMsg) tuiloop.Cmd {
 	op := msg.operation
 	if op == nil || m.apiKeyOperations[op.workspace] != op || !op.busy || op.attempt != msg.attempt || op.kind == "check" {
 		return nil
@@ -545,7 +545,7 @@ func (m *UI) completeAPIKeySave(msg apiKeySaveMsg) tea.Cmd {
 	return m.handleSelectModelAfterImport(selection, false)
 }
 
-func (m *UI) reloadAPIKeyInput(d *dialog.APIKeyInput) tea.Cmd {
+func (m *UI) reloadAPIKeyInput(d *dialog.APIKeyInput) tuiloop.Cmd {
 	s := m.apiKeySessions[d]
 	if s == nil || s.workspace != m.com.Workspace || !m.apiKeyDialogOpen(d) {
 		return nil

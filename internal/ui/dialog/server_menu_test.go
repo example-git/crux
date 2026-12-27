@@ -6,8 +6,8 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/proto"
 	"github.com/stretchr/testify/require"
 )
@@ -66,23 +66,23 @@ func (f *fakeServerMenuClient) CreateProject(_ context.Context, request proto.Pe
 	return f.createPath, nil
 }
 
-// smKey builds a synthetic key press, mirroring [tea.Key]'s Code/Text pair.
+// smKey builds a synthetic key press, mirroring [tuiloop.Key]'s Code/Text pair.
 // Named to avoid colliding with the single-rune keyMsg helper already
 // declared for other dialog tests in this package.
-func smKey(code rune, text string) tea.KeyPressMsg {
-	return tea.KeyPressMsg(tea.Key{Code: code, Text: text})
+func smKey(code rune, text string) tuiloop.KeyPressMsg {
+	return tuiloop.KeyPressMsg(tuiloop.Key{Code: code, Text: text})
 }
 
 // settleServerMenu delivers msg to d, then recursively resolves any
-// [ActionCmd] (and any [tea.BatchMsg]) the dialog returns so the dialog's
+// [ActionCmd] (and any [tuiloop.BatchMsg]) the dialog returns so the dialog's
 // state fully settles before the test inspects it, mirroring how the real
 // Overlay/tea runtime would drive follow-up commands to completion.
-func settleServerMenu(t *testing.T, d *ServerMenu, msg tea.Msg) Action {
+func settleServerMenu(t *testing.T, d *ServerMenu, msg tuiloop.Msg) Action {
 	t.Helper()
 	if msg == nil {
 		return nil
 	}
-	if batch, ok := msg.(tea.BatchMsg); ok {
+	if batch, ok := msg.(tuiloop.BatchMsg); ok {
 		var last Action
 		for _, cmd := range batch {
 			if cmd == nil {
@@ -99,14 +99,14 @@ func settleServerMenu(t *testing.T, d *ServerMenu, msg tea.Msg) Action {
 	return action
 }
 
-func initServerMenu(t *testing.T, d *ServerMenu, cmd tea.Cmd) {
+func initServerMenu(t *testing.T, d *ServerMenu, cmd tuiloop.Cmd) {
 	t.Helper()
 	require.NotNil(t, cmd)
 	settleServerMenu(t, d, cmd())
 }
 
 func drawServerMenu(d *ServerMenu, width, height int) string {
-	screen := uv.NewScreenBuffer(width, height)
+	screen := termbuf.NewScreenBuffer(width, height)
 	d.Draw(screen, screen.Bounds())
 	return ansi.Strip(screen.Render())
 }
@@ -130,7 +130,7 @@ func TestServerMenuWorkspaceSelection(t *testing.T) {
 	initServerMenu(t, d, cmd)
 
 	settleServerMenu(t, d, smKey('j', "j"))
-	action := settleServerMenu(t, d, smKey(tea.KeyEnter, ""))
+	action := settleServerMenu(t, d, smKey(tuiloop.KeyEnter, ""))
 	sel, ok := action.(ActionServerMenuSelected)
 	require.True(t, ok)
 	require.Equal(t, "two", sel.Selection.WorkspaceID)
@@ -146,8 +146,8 @@ func TestServerMenuBrowserNavigationAndOpen(t *testing.T) {
 	d, cmd := NewServerMenu(t.Context(), client, "", "")
 	initServerMenu(t, d, cmd)
 
-	settleServerMenu(t, d, smKey(tea.KeyTab, ""))
-	settleServerMenu(t, d, smKey(tea.KeyEnter, ""))
+	settleServerMenu(t, d, smKey(tuiloop.KeyTab, ""))
+	settleServerMenu(t, d, smKey(tuiloop.KeyEnter, ""))
 	require.Equal(t, "/srv/child", client.browseCall[len(client.browseCall)-1])
 
 	action := settleServerMenu(t, d, smKey('o', "o"))
@@ -173,7 +173,7 @@ func TestServerMenuRootSwitchingFilteringAndSelectionPreservation(t *testing.T) 
 	d, cmd := NewServerMenu(t.Context(), client, "", "")
 	initServerMenu(t, d, cmd)
 
-	settleServerMenu(t, d, smKey(tea.KeyTab, ""))
+	settleServerMenu(t, d, smKey(tuiloop.KeyTab, ""))
 	settleServerMenu(t, d, smKey('/', "/"))
 	for _, character := range "alph" {
 		settleServerMenu(t, d, smKey(character, string(character)))
@@ -181,7 +181,7 @@ func TestServerMenuRootSwitchingFilteringAndSelectionPreservation(t *testing.T) 
 	require.Equal(t, "alph", d.filter)
 	require.Len(t, d.filteredEntries(), 1)
 	require.Contains(t, drawServerMenu(d, 100, 30), "Filter: alph")
-	settleServerMenu(t, d, smKey(tea.KeyEsc, ""))
+	settleServerMenu(t, d, smKey(tuiloop.KeyEsc, ""))
 	require.Empty(t, d.filter)
 
 	settleServerMenu(t, d, smKey('j', "j"))
@@ -191,13 +191,13 @@ func TestServerMenuRootSwitchingFilteringAndSelectionPreservation(t *testing.T) 
 	settleServerMenu(t, d, smKey('r', "r"))
 	require.Equal(t, "/srv/gamma", d.selectedBrowserPath())
 
-	settleServerMenu(t, d, smKey(tea.KeyEnter, ""))
+	settleServerMenu(t, d, smKey(tuiloop.KeyEnter, ""))
 	require.Equal(t, "/srv/gamma", d.browser.Path)
 
-	settleServerMenu(t, d, smKey(tea.KeyBackspace, ""))
+	settleServerMenu(t, d, smKey(tuiloop.KeyBackspace, ""))
 	require.Equal(t, "/srv/gamma", d.selectedBrowserPath())
 
-	settleServerMenu(t, d, smKey(tea.KeyRight, ""))
+	settleServerMenu(t, d, smKey(tuiloop.KeyRight, ""))
 	require.Equal(t, "/opt", d.browser.Path)
 	require.Contains(t, drawServerMenu(d, 100, 30), "Root: /opt")
 }
@@ -213,7 +213,7 @@ func TestServerMenuRefreshTargetsActivePaneAndKeepsIndependentErrors(t *testing.
 	require.Equal(t, 2, client.listCalls)
 	require.Len(t, client.browseCall, 1)
 
-	settleServerMenu(t, d, smKey(tea.KeyTab, ""))
+	settleServerMenu(t, d, smKey(tuiloop.KeyTab, ""))
 	client.browserErr = errors.New("browser unavailable")
 	settleServerMenu(t, d, smKey('r', "r"))
 	require.Equal(t, 2, client.listCalls)
@@ -254,8 +254,8 @@ func TestServerMenuConnectionIdentityAndEmptyDirectory(t *testing.T) {
 	d, cmd := NewServerMenu(t.Context(), client, "office", "tcp://server.example:9090")
 	initServerMenu(t, d, cmd)
 
-	settleServerMenu(t, d, smKey(tea.KeyTab, ""))
-	settleServerMenu(t, d, smKey(tea.KeyEnter, ""))
+	settleServerMenu(t, d, smKey(tuiloop.KeyTab, ""))
+	settleServerMenu(t, d, smKey(tuiloop.KeyEnter, ""))
 	require.Contains(t, d.statusText, "Select a directory")
 
 	// At a comfortable width the connection identity sits beside the title.
@@ -278,7 +278,7 @@ func TestServerMenuNewProjectFormValidationAndSubmit(t *testing.T) {
 	d, cmd := NewServerMenu(t.Context(), client, "", "")
 	initServerMenu(t, d, cmd)
 
-	settleServerMenu(t, d, smKey(tea.KeyTab, ""))
+	settleServerMenu(t, d, smKey(tuiloop.KeyTab, ""))
 	settleServerMenu(t, d, smKey('n', "n"))
 	require.Equal(t, serverMenuNewProject, d.mode)
 	require.Equal(t, projectFieldName, d.projectField)
@@ -286,7 +286,7 @@ func TestServerMenuNewProjectFormValidationAndSubmit(t *testing.T) {
 	// Submitting with an empty name is rejected before any client call.
 	settleServerMenu(t, d, smKey('j', "j")) // Name -> Mode
 	settleServerMenu(t, d, smKey('j', "j")) // Mode -> Submit
-	action := settleServerMenu(t, d, smKey(tea.KeyEnter, ""))
+	action := settleServerMenu(t, d, smKey(tuiloop.KeyEnter, ""))
 	require.Nil(t, action)
 	require.Contains(t, d.projectError, "name is required")
 	require.Zero(t, client.createReq.RelativePath)
@@ -306,8 +306,8 @@ func TestServerMenuNewProjectFormValidationAndSubmit(t *testing.T) {
 	require.Equal(t, "demo", d.projectName.Value())
 
 	settleServerMenu(t, d, smKey('j', "j")) // Name -> Mode
-	settleServerMenu(t, d, smKey(tea.KeyRight, ""))
-	settleServerMenu(t, d, smKey(tea.KeyRight, ""))
+	settleServerMenu(t, d, smKey(tuiloop.KeyRight, ""))
+	settleServerMenu(t, d, smKey(tuiloop.KeyRight, ""))
 	require.Equal(t, projectModeClone, d.projectMode)
 
 	settleServerMenu(t, d, smKey('j', "j")) // Mode -> URL
@@ -320,7 +320,7 @@ func TestServerMenuNewProjectFormValidationAndSubmit(t *testing.T) {
 
 	settleServerMenu(t, d, smKey('j', "j")) // URL -> Submit
 	require.Equal(t, projectFieldSubmit, d.projectField)
-	action = settleServerMenu(t, d, smKey(tea.KeyEnter, ""))
+	action = settleServerMenu(t, d, smKey(tuiloop.KeyEnter, ""))
 
 	sel, ok := action.(ActionServerMenuSelected)
 	require.True(t, ok)
@@ -336,11 +336,11 @@ func TestServerMenuNewProjectFormEscapeReturnsToBrowser(t *testing.T) {
 	d, cmd := NewServerMenu(t.Context(), client, "", "")
 	initServerMenu(t, d, cmd)
 
-	settleServerMenu(t, d, smKey(tea.KeyTab, ""))
+	settleServerMenu(t, d, smKey(tuiloop.KeyTab, ""))
 	settleServerMenu(t, d, smKey('n', "n"))
 	require.Equal(t, serverMenuNewProject, d.mode)
 
-	action := settleServerMenu(t, d, smKey(tea.KeyEsc, ""))
+	action := settleServerMenu(t, d, smKey(tuiloop.KeyEsc, ""))
 	require.Nil(t, action)
 	require.Equal(t, serverMenuBrowser, d.mode)
 }
@@ -349,7 +349,7 @@ func TestServerMenuDrawProjectFormRendersFields(t *testing.T) {
 	client := &fakeServerMenuClient{listing: proto.BrowserListing{Path: "/srv"}}
 	d, cmd := NewServerMenu(t.Context(), client, "", "")
 	initServerMenu(t, d, cmd)
-	settleServerMenu(t, d, smKey(tea.KeyTab, ""))
+	settleServerMenu(t, d, smKey(tuiloop.KeyTab, ""))
 	settleServerMenu(t, d, smKey('n', "n"))
 
 	view := drawServerMenu(d, 90, 24)
@@ -361,6 +361,6 @@ func TestServerMenuDrawProjectFormRendersFields(t *testing.T) {
 	// inputs): the cursor glyph is baked into the rendered text itself, so
 	// Draw legitimately returns a nil *tea.Cursor here. What matters is
 	// that drawing with an active, focused input does not panic.
-	screen := uv.NewScreenBuffer(90, 24)
+	screen := termbuf.NewScreenBuffer(90, 24)
 	require.NotPanics(t, func() { d.Draw(screen, screen.Bounds()) })
 }

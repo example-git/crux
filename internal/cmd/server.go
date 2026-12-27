@@ -31,7 +31,30 @@ func init() {
 
 var serverCmd = &cobra.Command{
 	Use:   "server",
-	Short: "Start the Crux server",
+	Short: "Run or manage a Crux server host",
+	Long: `Host-side commands for running a Crux execution server.
+
+  crux server setup     First-time setup: create mTLS identity, pair first client, install/start OS user service
+  crux server pair      Add another client to a running server with zero downtime
+  crux server daemon    Manage the installed OS user service (launchd on macOS; systemd/openrc/runit on Linux)
+  crux server reset     Reset server identity, authorized clients, and OS service (--all-config resets user config too)
+  crux server           Run the server directly in the foreground (local Unix socket by default, or mTLS TCP with --host)`,
+	Example: `  # First-time remote host onboarding (auto-detects advertise IP interactively)
+  crux server setup
+
+  # Add another client to an already-running server without restarting it
+  crux server pair
+
+  # Check status and recent logs for the background server service
+  crux server daemon status
+  crux server daemon logs --lines 50
+
+  # Reset server configuration (or add --all-config to back up and reset global user config too)
+  crux server reset
+  crux server reset --all-config
+
+  # Run an authenticated TCP server directly in the foreground
+  crux server --host tcp://0.0.0.0:9090 --workspace-root /srv/projects`,
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		return runServer(cmd, serverHost, serverWorkspaceRoots)
 	},

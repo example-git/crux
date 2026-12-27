@@ -3,8 +3,8 @@ package chat
 import (
 	"strings"
 
-	"charm.land/glamour/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/mdrender"
 	"github.com/example-git/crux/internal/ui/common"
 )
 
@@ -73,7 +73,7 @@ func (s *streamingMarkdown) Reset() {
 // [common.LockMarkdownRenderer] for the entire prefix +
 // trailing render sequence so other goroutines cannot interleave
 // their own Render calls and corrupt goldmark's BlockStack.
-func (s *streamingMarkdown) Render(content string, width int, renderer *glamour.TermRenderer) string {
+func (s *streamingMarkdown) Render(content string, width int, renderer *mdrender.TermRenderer) string {
 	mu := common.LockMarkdownRenderer(renderer)
 	mu.Lock()
 	defer mu.Unlock()
@@ -157,7 +157,7 @@ func (s *streamingMarkdown) Render(content string, width int, renderer *glamour.
 // concatenated ≠ a single render of the whole, and we prefer the
 // cached prefix render to be byte-for-byte what we'd produce on a
 // future cached call.
-func (s *streamingMarkdown) tryAdvanceFromEmpty(content string, width int, renderer *glamour.TermRenderer) {
+func (s *streamingMarkdown) tryAdvanceFromEmpty(content string, width int, renderer *mdrender.TermRenderer) {
 	boundary := findSafeMarkdownBoundary(content)
 	if boundary <= 0 {
 		return
@@ -168,7 +168,7 @@ func (s *streamingMarkdown) tryAdvanceFromEmpty(content string, width int, rende
 		return
 	}
 	s.stablePrefix = prefix
-	s.stablePrefixRender = trimGlamourMargins(out)
+	s.stablePrefixRender = trimMarkdownMargins(out)
 	s.width = width
 	// Seed cumulative state for incremental boundary search.
 	s.baseFenceCount = countFenceLines(prefix)
@@ -292,7 +292,7 @@ func chunkHasListMarker(chunk string) bool {
 // document and trims the surrounding whitespace so it can be
 // concatenated to a cached prefix render without doubled blank
 // lines.
-func (s *streamingMarkdown) renderTrailing(text string, renderer *glamour.TermRenderer) string {
+func (s *streamingMarkdown) renderTrailing(text string, renderer *mdrender.TermRenderer) string {
 	if text == "" {
 		return ""
 	}
@@ -300,12 +300,12 @@ func (s *streamingMarkdown) renderTrailing(text string, renderer *glamour.TermRe
 	if err != nil {
 		return text
 	}
-	return trimGlamourMargins(out)
+	return trimMarkdownMargins(out)
 }
 
 const plainTextRenderThreshold = 4 * 1024
 
-func renderMarkdownFragment(content string, renderer *glamour.TermRenderer) (string, error) {
+func renderMarkdownFragment(content string, renderer *mdrender.TermRenderer) (string, error) {
 	if len(content) >= plainTextRenderThreshold && isPlainTextDocument(content) {
 		return content, nil
 	}
@@ -333,8 +333,8 @@ func isPlainTextDocument(content string) bool {
 // "boundary == len(content)" path where there is no trailing
 // segment.
 func glueRenders(prefix, trail string) string {
-	prefix = trimGlamourMargins(prefix)
-	trail = trimGlamourMargins(trail)
+	prefix = trimMarkdownMargins(prefix)
+	trail = trimMarkdownMargins(trail)
 	switch {
 	case prefix == "" && trail == "":
 		return ""
@@ -347,12 +347,12 @@ func glueRenders(prefix, trail string) string {
 	}
 }
 
-// trimGlamourMargins strips leading and trailing whitespace
+// trimMarkdownMargins strips leading and trailing whitespace
 // (including newlines) from a glamour-rendered fragment.
 // Glamour adds a leading blank line for documents that open with
 // a heading or paragraph, plus a trailing newline; both must be
 // removed before concatenation.
-func trimGlamourMargins(s string) string {
+func trimMarkdownMargins(s string) string {
 	start := 0
 	for start < len(s) {
 		relativeEnd := strings.IndexByte(s[start:], '\n')

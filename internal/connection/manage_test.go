@@ -2,6 +2,8 @@ package connection
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -80,4 +82,119 @@ func TestStartEnrollmentWithFinalAddressPairsAndPersistsMainEndpoint(t *testing.
 	case <-time.After(3 * time.Second):
 		t.Fatal("expected SingleUseTokenApprover callback")
 	}
+}
+
+func TestRemoveManyAndRemoveAllPreserveServerState(t *testing.T) {
+	setConnectionRoot(t, t.TempDir())
+	ctx := context.Background()
+
+	serverCode, err := EnsureServerIdentity(ctx)
+	require.NoError(t, err)
+	_, clientCode, err := Add(ctx, "box-a", "tcp://127.0.0.1:19001", serverCode)
+	require.NoError(t, err)
+	_, _, err = Add(ctx, "box-b", "tcp://127.0.0.1:19002", serverCode)
+	require.NoError(t, err)
+	_, _, err = Add(ctx, "box-c", "tcp://127.0.0.1:19003", serverCode)
+	require.NoError(t, err)
+	require.NoError(t, AuthorizeClient(ctx, "laptop", clientCode))
+
+	// Batch remove is all-or-nothing if any name is missing.
+	_, err = RemoveMany(ctx, []string{"box-a", "missing"})
+	require.Error(t, err)
+	items, err := List(ctx)
+	require.NoError(t, err)
+	require.Len(t, items, 3)
+
+	// Deduplicated sorted removal works and preserves server identity/clients.
+	removed, err := RemoveMany(ctx, []string{" box-c ", "box-a", "box-a"})
+	require.NoError(t, err)
+	require.Equal(t, []string{"box-a", "box-c"}, removed)
+	items, err = List(ctx)
+	require.NoError(t, err)
+	require.Len(t, items, 1)
+	require.Equal(t, "box-b", items[0].Name)
+
+	removedAll, err := RemoveAll(ctx)
+	require.NoError(t, err)
+	require.Equal(t, []string{"box-b"}, removedAll)
+	items, err = List(ctx)
+	require.NoError(t, err)
+	require.Empty(t, items)
+
+	// Empty RemoveAll is a clean no-op.
+	removedAll, err = RemoveAll(ctx)
+	require.NoError(t, err)
+	require.Empty(t, removedAll)
+
+	_, hasServer, err := ServerIdentity(ctx)
+	require.NoError(t, err)
+	require.True(t, hasServer)
+	clients, err := ListAuthorizedClients(ctx)
+	require.NoError(t, err)
+	require.Len(t, clients, 1)
+}
+
+func TestResetServerStateServerOnlyAndFull(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("server-only preserves client connections", func(t *testing.T) {
+		dir := t.TempDir()
+		setConnectionRoot(t, dir)
+		path, err := filepath.Abs(storePath())
+		require.NoError(t, err)
+
+		serverCode, err := EnsureServerIdentity(ctx)
+		require.NoError(t, err)
+		_, clientCode, err := Add(ctx, "remote-1", "tcp://127.0.0.1:19100", serverCode)
+		require.NoError(t, err)
+		require.NoError(t, AuthorizeClient(ctx, "laptop", clientCode))
+		require.NoError(t, RevokeClient(ctx, "laptop"))
+
+		summary, err := resetServerStateAt(ctx, path, false)
+		require.NoError(t, err)
+		require.True(t, summary.HadServerIdentity)
+		require.Equal(t, 0, summary.AuthorizedRemoved)
+		require.Equal(t, 1, summary.RecordsCleared)
+		require.Equal(t, 1, summary.RevocationsCleared)
+		require.Equal(t, 0, summary.ConnectionsCleared)
+		require.False(t, summary.PendingPairingsCleared)
+
+		data, err := readStoreAt(path)
+		require.NoError(t, err)
+		require.Nil(t, data.Server)
+		require.Empty(t, data.AuthorizedClients)
+		require.Empty(t, data.AuthorizationRecords)
+		require.Empty(t, data.Revocations)
+		require.Empty(t, data.RevocationResolutions)
+		require.Contains(t, data.Connections, "remote-1")
+	})
+
+	t.Run("full clears client connections and pending pairing file", func(t *testing.T) {
+		dir := t.TempDir()
+		setConnectionRoot(t, dir)
+		path, err := filepath.Abs(storePath())
+		require.NoError(t, err)
+
+		serverCode, err := EnsureServerIdentity(ctx)
+		require.NoError(t, err)
+		_, clientCode, err := Add(ctx, "remote-1", "tcp://127.0.0.1:19100", serverCode)
+		require.NoError(t, err)
+		require.NoError(t, AuthorizeClient(ctx, "laptop", clientCode))
+		require.NoError(t, os.WriteFile(pendingPairingPath(path), []byte(`{"version":1,"entries":{}}`), 0o600))
+
+		summary, err := resetServerStateAt(ctx, path, true)
+		require.NoError(t, err)
+		require.True(t, summary.HadServerIdentity)
+		require.Equal(t, 1, summary.AuthorizedRemoved)
+		require.Equal(t, 1, summary.ConnectionsCleared)
+		require.True(t, summary.PendingPairingsCleared)
+
+		data, err := readStoreAt(path)
+		require.NoError(t, err)
+		require.Nil(t, data.Server)
+		require.Empty(t, data.AuthorizedClients)
+		require.Empty(t, data.Connections)
+		_, statErr := os.Stat(pendingPairingPath(path))
+		require.True(t, os.IsNotExist(statErr))
+	})
 }

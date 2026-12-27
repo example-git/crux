@@ -11,8 +11,8 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/session"
 	"github.com/example-git/crux/internal/ui/common"
 	"github.com/stretchr/testify/require"
@@ -50,8 +50,8 @@ func TestSidebarSessionLayout(t *testing.T) {
 			}
 			if rows == 100 {
 				view := m.View()
-				screen := uv.NewScreenBuffer(m.width, m.height)
-				uv.NewStyledString(view.Content).Draw(screen, screen.Bounds())
+				screen := termbuf.NewScreenBuffer(m.width, m.height)
+				termbuf.NewStyledString(view.Content).Draw(screen, screen.Bounds())
 				for y := m.layout.sidebar.Min.Y; y < m.layout.sidebar.Max.Y; y++ {
 					line := ansi.Strip(ansi.Cut(strings.Split(view.Content, "\n")[y], m.layout.sidebar.Min.X+2, m.layout.sidebar.Max.X-2))
 					for _, part := range []struct {
@@ -63,7 +63,7 @@ func TestSidebarSessionLayout(t *testing.T) {
 						}
 						if x := strings.Index(line, part.text); x >= 0 {
 							for i := range len(part.text) {
-								require.Equal(t, part.bold, screen.CellAt(m.layout.sidebar.Min.X+2+x+i, y).Style.Attrs&uv.AttrBold != 0, part.text)
+								require.Equal(t, part.bold, screen.CellAt(m.layout.sidebar.Min.X+2+x+i, y).Style.Attrs&termbuf.AttrBold != 0, part.text)
 							}
 						}
 					}
@@ -93,7 +93,7 @@ func TestSidebarDirectoryTickerRequiresHover(t *testing.T) {
 	path := "/mnt/projects/日本語/long-directory-for-sidebar-ticker"
 	m := sidebarSessionPreview(t, map[string]any{"directory": path}, 80)
 	before, idRect := sidebarFrameText(m), m.sidebarSession.idRect
-	require.Equal(t, tea.MouseModeAllMotion, m.View().MouseMode, "first frame must request unpressed motion")
+	require.Equal(t, tuiloop.MouseModeAllMotion, m.View().MouseMode, "first frame must request unpressed motion")
 	// Ordinary updates and stale ticks must not animate a mouseless client.
 	for range 5 {
 		_, cmd := m.Update(sidebarDirectoryTickMsg{})
@@ -103,7 +103,7 @@ func TestSidebarDirectoryTickerRequiresHover(t *testing.T) {
 	}
 	dirRect := m.sidebarSession.directoryRect
 	filter := NewFilter()
-	_, cmd := m.Update(filter.Filter(m, tea.MouseMotionMsg{X: dirRect.Min.X, Y: dirRect.Min.Y, Button: uv.MouseNone}))
+	_, cmd := m.Update(filter.Filter(m, tuiloop.MouseMotionMsg{X: dirRect.Min.X, Y: dirRect.Min.Y, Button: termbuf.MouseNone}))
 	require.NotNil(t, cmd, "hovering the padding starts the real timer")
 	require.True(t, m.sidebarSession.ticking)
 	tick, ok := cmd().(sidebarDirectoryTickMsg)
@@ -121,7 +121,7 @@ func TestSidebarDirectoryTickerRequiresHover(t *testing.T) {
 	}
 	oldTick := sidebarDirectoryTickMsg{m.sidebarSession.tickGeneration}
 	oldScroll := m.chat.list.Offset()
-	_, cmd = m.Update(filter.Filter(m, tea.MouseMotionMsg{X: m.layout.main.Min.X + 2, Y: 0, Button: uv.MouseNone}))
+	_, cmd = m.Update(filter.Filter(m, tuiloop.MouseMotionMsg{X: m.layout.main.Min.X + 2, Y: 0, Button: termbuf.MouseNone}))
 	require.Nil(t, cmd)
 	require.False(t, m.sidebarSession.ticking)
 	require.Equal(t, oldScroll, m.chat.list.Offset(), "unpressed motion must not edge-scroll chat")
@@ -129,35 +129,35 @@ func TestSidebarDirectoryTickerRequiresHover(t *testing.T) {
 	_, cmd = m.Update(oldTick)
 	require.Nil(t, cmd, "an outstanding tick cannot restart the ticker")
 	require.Zero(t, m.sidebarSession.offset)
-	for _, stop := range []tea.Msg{tea.BlurMsg{}, tea.WindowSizeMsg{Width: m.width, Height: m.height}} {
-		m.Update(tea.MouseMotionMsg{X: dirRect.Min.X + 1, Y: dirRect.Min.Y, Button: uv.MouseNone})
+	for _, stop := range []tuiloop.Msg{tuiloop.BlurMsg{}, tuiloop.WindowSizeMsg{Width: m.width, Height: m.height}} {
+		m.Update(tuiloop.MouseMotionMsg{X: dirRect.Min.X + 1, Y: dirRect.Min.Y, Button: termbuf.MouseNone})
 		require.True(t, m.sidebarSession.ticking)
 		m.Update(stop)
 		require.False(t, m.sidebarSession.ticking)
 		m.View()
 	}
-	m.Update(tea.MouseMotionMsg{X: dirRect.Min.X + 1, Y: dirRect.Min.Y, Button: uv.MouseNone})
+	m.Update(tuiloop.MouseMotionMsg{X: dirRect.Min.X + 1, Y: dirRect.Min.Y, Button: termbuf.MouseNone})
 	m.sidebarCollapsed = map[string]bool{"session": true}
 	m.Update(sidebarDirectoryTickMsg{m.sidebarSession.tickGeneration})
 	require.False(t, m.sidebarSession.ticking)
 	require.Empty(t, m.sidebarSession.idRect)
-	require.Equal(t, tea.MouseModeCellMotion, m.View().MouseMode)
+	require.Equal(t, tuiloop.MouseModeCellMotion, m.View().MouseMode)
 	m.sidebarCollapsed["session"] = false
 	m.com.Workspace.(*previewWorkspace).taskData.Directory = "/short"
 	m.View()
 	dirRect = m.sidebarSession.directoryRect
-	_, cmd = m.Update(tea.MouseMotionMsg{X: dirRect.Min.X + 1, Y: dirRect.Min.Y, Button: uv.MouseNone})
+	_, cmd = m.Update(tuiloop.MouseMotionMsg{X: dirRect.Min.X + 1, Y: dirRect.Min.Y, Button: termbuf.MouseNone})
 	require.Nil(t, cmd)
 	require.False(t, m.sidebarSession.ticking)
-	require.Equal(t, tea.MouseModeCellMotion, m.View().MouseMode)
+	require.Equal(t, tuiloop.MouseModeCellMotion, m.View().MouseMode)
 }
 
 func TestSidebarDirectoryStripPaddingAndColors(t *testing.T) {
 	m := sidebarSessionPreview(t, map[string]any{"directory": "/short"}, 80)
 	view := m.View()
 	r := m.sidebarSession.directoryRect
-	screen := uv.NewScreenBuffer(m.width, m.height)
-	uv.NewStyledString(view.Content).Draw(screen, screen.Bounds())
+	screen := termbuf.NewScreenBuffer(m.width, m.height)
+	termbuf.NewStyledString(view.Content).Draw(screen, screen.Bounds())
 	require.Equal(t, 1, r.Dy())
 	require.Equal(t, m.sidebarContentWidth, r.Dx())
 	require.Equal(t, " ", screen.CellAt(r.Min.X, r.Min.Y).Content)
@@ -168,7 +168,7 @@ func TestSidebarDirectoryStripPaddingAndColors(t *testing.T) {
 		require.Equal(t, color.RGBAModel.Convert(m.com.Styles.Sidebar.Directory.GetBackground()), color.RGBAModel.Convert(cell.Style.Bg))
 		if strings.TrimSpace(cell.Content) != "" {
 			require.Equal(t, color.RGBAModel.Convert(m.com.Styles.Sidebar.Directory.GetForeground()), color.RGBAModel.Convert(cell.Style.Fg))
-			require.NotZero(t, cell.Style.Attrs&uv.AttrBold)
+			require.NotZero(t, cell.Style.Attrs&termbuf.AttrBold)
 		}
 	}
 }
@@ -176,18 +176,18 @@ func TestSidebarDirectoryStripPaddingAndColors(t *testing.T) {
 func TestSidebarSessionIDMouseSelection(t *testing.T) {
 	m := sidebarSessionPreview(t, map[string]any{"directory": "/short"}, 80)
 	r := m.sidebarSession.idRect
-	click := tea.MouseClickMsg{X: r.Min.X, Y: r.Min.Y, Button: uv.MouseLeft}
+	click := tuiloop.MouseClickMsg{X: r.Min.X, Y: r.Min.Y, Button: termbuf.MouseLeft}
 	m.Update(click)
-	m.Update(tea.MouseMotionMsg{X: r.Max.X + 10, Y: r.Min.Y + 2, Button: uv.MouseLeft})
+	m.Update(tuiloop.MouseMotionMsg{X: r.Max.X + 10, Y: r.Min.Y + 2, Button: termbuf.MouseLeft})
 	require.Equal(t, session.ShortID(m.session.ID), m.sidebarSession.selectedID())
 	require.False(t, m.chat.HasHighlight())
 	view := m.View()
-	screen := uv.NewScreenBuffer(m.width, m.height)
-	uv.NewStyledString(view.Content).Draw(screen, screen.Bounds())
+	screen := termbuf.NewScreenBuffer(m.width, m.height)
+	termbuf.NewStyledString(view.Content).Draw(screen, screen.Bounds())
 	for x := r.Min.X; x < r.Max.X; x++ {
 		require.Equal(t, m.com.Styles.TextSelection.GetBackground(), screen.CellAt(x, r.Min.Y).Style.Bg)
 	}
-	_, release := m.Update(tea.MouseReleaseMsg{X: r.Max.X + 10, Y: r.Min.Y + 2, Button: uv.MouseLeft})
+	_, release := m.Update(tuiloop.MouseReleaseMsg{X: r.Max.X + 10, Y: r.Min.Y + 2, Button: termbuf.MouseLeft})
 	require.NotNil(t, release)
 	copyMsg := release()
 	_, copyCmd := m.Update(copyMsg)
@@ -195,12 +195,12 @@ func TestSidebarSessionIDMouseSelection(t *testing.T) {
 	// Inspect the real clipboard command's OSC 52 message without changing the
 	// test runner's native clipboard. This is the same command chat uses.
 	sequence := reflect.ValueOf(copyCmd())
-	clipboardMsg := sequence.Index(0).Interface().(tea.Cmd)()
+	clipboardMsg := sequence.Index(0).Interface().(tuiloop.Cmd)()
 	require.Equal(t, session.ShortID(m.session.ID), reflect.ValueOf(clipboardMsg).String())
 	m.Update(sidebarSessionIDCopiedMsg{m.sidebarSession.selectionGeneration})
 	require.Empty(t, m.sidebarSession.selectedID())
 	m.Update(click)
-	m.Update(tea.MouseReleaseMsg{X: r.Min.X, Y: r.Min.Y, Button: uv.MouseLeft})
+	m.Update(tuiloop.MouseReleaseMsg{X: r.Min.X, Y: r.Min.Y, Button: termbuf.MouseLeft})
 	m.Update(click)
 	require.Equal(t, session.ShortID(m.session.ID), m.sidebarSession.selectedID(), "double click selects the whole ID")
 	m.session.ID = "different-session"
@@ -232,7 +232,7 @@ func TestSidebarResumeStartsAdaptive(t *testing.T) {
 					initialID = "resume-session"
 				}
 				m := New(common.DefaultCommon(ws), initialID, mode == "continue", "")
-				m.Update(tea.WindowSizeMsg{Width: 160, Height: 60})
+				m.Update(tuiloop.WindowSizeMsg{Width: 160, Height: 60})
 				m.Update(loadSessionMsg{source: ws, workspaceID: ws.AuthenticationWorkspaceID(), generation: m.sessionLoadGeneration, session: &session.Session{ID: "resume-session", Title: "Resumed session"}})
 				wide := m.View()
 				require.Equal(t, uiChat, m.state)
@@ -246,14 +246,14 @@ func TestSidebarResumeStartsAdaptive(t *testing.T) {
 					w, h    int
 					compact bool
 				}{{119, 60, true}, {120, 60, false}, {160, 29, true}, {160, 30, false}, {160, 60, false}} {
-					m.Update(tea.WindowSizeMsg{Width: size.w, Height: size.h})
+					m.Update(tuiloop.WindowSizeMsg{Width: size.w, Height: size.h})
 					frame := m.View()
 					require.Equal(t, size.compact, m.isCompact)
 					require.Equal(t, !size.compact, strings.Contains(ansi.Strip(frame.Content), "▾ Session"))
 				}
-				m.Update(tea.KeyPressMsg{Code: tea.KeyRight, Mod: tea.ModCtrl})
+				m.Update(tuiloop.KeyPressMsg{Code: tuiloop.KeyRight, Mod: tuiloop.ModCtrl})
 				require.True(t, m.isCompact, "manual hide still applies after startup")
-				m.Update(tea.KeyPressMsg{Code: tea.KeyLeft, Mod: tea.ModCtrl})
+				m.Update(tuiloop.KeyPressMsg{Code: tuiloop.KeyLeft, Mod: tuiloop.ModCtrl})
 				require.False(t, m.isCompact, "manual show still applies after startup")
 			})
 		}
@@ -285,7 +285,7 @@ func TestSidebarFreshSessionOpensAfterFirstMessage(t *testing.T) {
 						initialPrompt = "first message"
 					}
 					m := New(common.DefaultCommon(ws), "", false, initialPrompt)
-					m.Update(tea.WindowSizeMsg{Width: size.width, Height: size.height})
+					m.Update(tuiloop.WindowSizeMsg{Width: size.width, Height: size.height})
 					assertSidebar := func(visible bool) {
 						t.Helper()
 						frame := m.View()
@@ -294,7 +294,7 @@ func TestSidebarFreshSessionOpensAfterFirstMessage(t *testing.T) {
 					require.Equal(t, uiLanding, m.state)
 					assertSidebar(false)
 					m.textarea.SetValue("   ")
-					m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+					m.Update(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})
 					require.Zero(t, ws.created, "empty submissions must not start a session")
 					assertSidebar(false)
 
@@ -303,7 +303,7 @@ func TestSidebarFreshSessionOpensAfterFirstMessage(t *testing.T) {
 					} else {
 						m.bangMode = kind == "shell"
 						m.textarea.SetValue("first message")
-						m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+						m.Update(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})
 					}
 					require.Equal(t, 1, ws.created)
 					require.Equal(t, uiChat, m.state)
@@ -313,9 +313,9 @@ func TestSidebarFreshSessionOpensAfterFirstMessage(t *testing.T) {
 
 					// A terminal that grows after the first message should reveal
 					// the sidebar through the same adaptive layout path.
-					m.Update(tea.WindowSizeMsg{Width: 160, Height: 60})
+					m.Update(tuiloop.WindowSizeMsg{Width: 160, Height: 60})
 					assertSidebar(true)
-					m.Update(tea.KeyPressMsg{Code: tea.KeyRight, Mod: tea.ModCtrl})
+					m.Update(tuiloop.KeyPressMsg{Code: tuiloop.KeyRight, Mod: tuiloop.ModCtrl})
 					assertSidebar(false)
 					m.Update(sendMessageMsg{Content: "second message"})
 					require.Equal(t, 1, ws.created)

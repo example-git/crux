@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/colorprofile"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
 	"github.com/stretchr/testify/require"
 )
 
@@ -30,7 +30,7 @@ func TestTerminalWidthGuardPreservesAdjacentCells(t *testing.T) {
 					capture("\x1b[HHEADER\x1b[6;1H")
 				}
 				var output bytes.Buffer
-				renderer := uv.NewTerminalRenderer(&output, []string{"TERM=xterm-256color"})
+				renderer := termbuf.NewTerminalRenderer(&output, []string{"TERM=xterm-256color"})
 				renderer.SetColorProfile(colorprofile.TrueColor)
 				renderer.SetFullscreen(fullscreen)
 				renderer.SetRelativeCursor(!fullscreen)
@@ -38,10 +38,10 @@ func TestTerminalWidthGuardPreservesAdjacentCells(t *testing.T) {
 				renderer.SetGraphemeWidth(grapheme)
 				output.WriteString("\x1b[?7h")
 				for stage := 0; stage < 6; stage++ {
-					buf := uv.NewScreenBuffer(cols, height)
+					buf := termbuf.NewScreenBuffer(cols, height)
 					for y := 0; y < height; y++ {
 						for x := 0; x < cols; x++ {
-							buf.SetCell(x, y, &uv.Cell{Content: string(rune('A' + y)), Width: 1})
+							buf.SetCell(x, y, &termbuf.Cell{Content: string(rune('A' + y)), Width: 1})
 						}
 					}
 					glyphX, glyph := -1, ""
@@ -54,7 +54,7 @@ func TestTerminalWidthGuardPreservesAdjacentCells(t *testing.T) {
 						glyphX, glyph = 22, "⚙️" // The virtual terminal consumes only one column.
 					}
 					if glyphX >= 0 {
-						buf.SetCell(glyphX, height-1, &uv.Cell{Content: glyph, Width: 2, Style: uv.Style{Bg: color.RGBA{17, 34, 51, 255}}})
+						buf.SetCell(glyphX, height-1, &termbuf.Cell{Content: glyph, Width: 2, Style: termbuf.Style{Bg: color.RGBA{17, 34, 51, 255}}})
 					}
 					renderer.Render(buf.RenderBuffer)
 					require.NoError(t, renderer.Flush())

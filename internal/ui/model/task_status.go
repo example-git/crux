@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	managedtask "github.com/example-git/crux/internal/task"
 	"github.com/example-git/crux/internal/ui/util"
 )
@@ -24,7 +24,7 @@ type taskStatusMsg struct {
 
 type taskStatusTickMsg struct{}
 
-func (m *UI) requestTaskStatusRefresh() tea.Cmd {
+func (m *UI) requestTaskStatusRefresh() tuiloop.Cmd {
 	if m.taskRefreshInFlight || m.com == nil || m.com.Workspace == nil {
 		return nil
 	}
@@ -34,7 +34,7 @@ func (m *UI) requestTaskStatusRefresh() tea.Cmd {
 	if m.hasSession() {
 		sessionID = m.session.ID
 	}
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), taskStatusFetchTimeout)
 		defer cancel()
 		tasks, err := workspace.ListTasks(ctx)
@@ -46,7 +46,7 @@ func (m *UI) requestTaskStatusRefresh() tea.Cmd {
 	}
 }
 
-func (m *UI) applyTaskStatus(msg taskStatusMsg) tea.Cmd {
+func (m *UI) applyTaskStatus(msg taskStatusMsg) tuiloop.Cmd {
 	m.taskRefreshInFlight = false
 	if !m.hasSession() {
 		m.foregroundWaitCount = 0
@@ -71,7 +71,7 @@ func (m *UI) applyTaskStatus(msg taskStatusMsg) tea.Cmd {
 	return nil
 }
 
-func (m *UI) ensureTaskStatusRefresh() tea.Cmd {
+func (m *UI) ensureTaskStatusRefresh() tuiloop.Cmd {
 	if m.taskRefreshLoopActive || m.taskRefreshInFlight {
 		return nil
 	}
@@ -88,14 +88,14 @@ func (m *UI) canDetachForeground() bool {
 		m.foregroundWaitSessionID == m.session.ID && m.foregroundWaitCount > 0
 }
 
-func (m *UI) detachForeground() tea.Cmd {
+func (m *UI) detachForeground() tuiloop.Cmd {
 	controller, ok := m.com.Workspace.(foregroundTaskController)
 	if !ok {
 		return nil
 	}
 	sessionID := m.session.ID
 	m.foregroundWaitCount = 0
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), taskStatusFetchTimeout)
 		defer cancel()
 		count, err := controller.ForegroundTaskControl(ctx, sessionID, true)
@@ -109,8 +109,8 @@ func (m *UI) detachForeground() tea.Cmd {
 	}
 }
 
-func scheduleTaskStatusRefresh() tea.Cmd {
-	return tea.Tick(taskStatusRefreshDelay, func(time.Time) tea.Msg {
+func scheduleTaskStatusRefresh() tuiloop.Cmd {
+	return tuiloop.Tick(taskStatusRefreshDelay, func(time.Time) tuiloop.Msg {
 		return taskStatusTickMsg{}
 	})
 }

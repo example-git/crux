@@ -3,12 +3,12 @@ package dialog
 import (
 	"strings"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/example-git/crux/foundation/bubbles/key"
-	"github.com/example-git/crux/foundation/bubbles/viewport"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
+	"github.com/example-git/crux/foundation/tuiwidgets/key"
+	"github.com/example-git/crux/foundation/tuiwidgets/viewport"
 	"github.com/example-git/crux/internal/ui/common"
 	"github.com/example-git/crux/internal/ui/styles"
 )
@@ -104,15 +104,15 @@ func NewInstructionsPreview(com *common.Common, sections []InstructionPreviewSec
 
 func (*InstructionsPreview) ID() string { return InstructionsPreviewID }
 
-func (d *InstructionsPreview) HandleMsg(msg tea.Msg) Action {
+func (d *InstructionsPreview) HandleMsg(msg tuiloop.Msg) Action {
 	switch msg := msg.(type) {
-	case tea.WindowSizeMsg:
+	case tuiloop.WindowSizeMsg:
 		d.initialWidth = msg.Width
 		key := previewRenderKey{width: d.contentWidth(msg.Width), markdown: d.markdown}
 		if _, ok := d.rendered[key]; !ok {
 			return ActionCmd{Cmd: d.renderCmd(key.width, key.markdown)}
 		}
-	case tea.KeyPressMsg:
+	case tuiloop.KeyPressMsg:
 		switch {
 		case key.Matches(msg, d.keyMap.Close):
 			return ActionClose{}
@@ -134,7 +134,7 @@ func (d *InstructionsPreview) HandleMsg(msg tea.Msg) Action {
 			return d.toggleSection()
 		}
 	case common.CoalescedWheelMsg:
-		d.viewport, _ = d.viewport.Update(tea.MouseWheelMsg(msg.Mouse))
+		d.viewport, _ = d.viewport.Update(tuiloop.MouseWheelMsg(msg.Mouse))
 		return nil
 	case instructionsPreviewRenderedMsg:
 		if msg.generation != d.renderGeneration {
@@ -183,12 +183,12 @@ func (d *InstructionsPreview) toggleSection() Action {
 	}
 }
 
-func (d *InstructionsPreview) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
+func (d *InstructionsPreview) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
 	DrawCenter(scr, area, d.renderView(area))
 	return nil
 }
 
-func (d *InstructionsPreview) renderView(area uv.Rectangle) string {
+func (d *InstructionsPreview) renderView(area termbuf.Rectangle) string {
 	t := d.com.Styles
 	d.initialWidth = area.Dx()
 	dialogWidth := d.dialogWidth(area.Dx())
@@ -236,7 +236,7 @@ func (d *InstructionsPreview) renderView(area uv.Rectangle) string {
 	if _, ok := d.rendered[renderKey]; !ok {
 		content = ansi.Truncate(t.Dialog.SecondaryText.Render("Rendering preview…"), contentWidth, "…")
 	}
-	content = lipgloss.NewStyle().Width(contentWidth).Height(viewportHeight).MaxHeight(viewportHeight).Render(content)
+	content = termstyle.NewStyle().Width(contentWidth).Height(viewportHeight).MaxHeight(viewportHeight).Render(content)
 	if viewportHeight > 0 && d.viewport.TotalLineCount() > viewportHeight {
 		content = joinScrollbar(t, content, viewportHeight, d.viewport.TotalLineCount(), viewportHeight, d.viewport.YOffset())
 	}
@@ -244,8 +244,8 @@ func (d *InstructionsPreview) renderView(area uv.Rectangle) string {
 		content = d.sectionsView(t, innerWidth, viewportHeight)
 	}
 	if paneWidth > 0 && viewportHeight > 0 {
-		content = lipgloss.JoinHorizontal(
-			lipgloss.Top,
+		content = termstyle.JoinHorizontal(
+			termstyle.Top,
 			d.sectionsView(t, paneWidth, viewportHeight),
 			"  ",
 			content,
@@ -267,7 +267,7 @@ func (d *InstructionsPreview) renderView(area uv.Rectangle) string {
 	if showHint {
 		parts = append(parts, hint)
 	}
-	body := lipgloss.JoinVertical(lipgloss.Left, parts...)
+	body := termstyle.JoinVertical(termstyle.Left, parts...)
 	return t.Dialog.View.Width(dialogWidth).Render(body)
 }
 
@@ -312,12 +312,12 @@ func (d *InstructionsPreview) sectionsView(t *styles.Styles, width, height int) 
 		}
 		rows = append(rows, t.Dialog.NormalItem.Padding(0).Width(width).Render(label))
 	}
-	return lipgloss.NewStyle().Width(width).Height(height).MaxHeight(height).Render(
-		lipgloss.JoinVertical(lipgloss.Left, rows...),
+	return termstyle.NewStyle().Width(width).Height(height).MaxHeight(height).Render(
+		termstyle.JoinVertical(termstyle.Left, rows...),
 	)
 }
 
-func (d *InstructionsPreview) StartLoading() tea.Cmd {
+func (d *InstructionsPreview) StartLoading() tuiloop.Cmd {
 	return d.renderCmd(d.contentWidth(d.initialWidth), d.markdown)
 }
 
@@ -349,12 +349,12 @@ func (d *InstructionsPreview) contentWidth(width int) int {
 	return max(d.innerWidth(dialogWidth)-paneWidth-paneGap-1, 1)
 }
 
-func (d *InstructionsPreview) renderCmd(width int, markdown bool) tea.Cmd {
+func (d *InstructionsPreview) renderCmd(width int, markdown bool) tuiloop.Cmd {
 	d.renderGeneration++
 	generation := d.renderGeneration
 	sections := append([]InstructionPreviewSection(nil), d.sections...)
 	previewStyles := d.com.Styles
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		return instructionsPreviewRenderedMsg{
 			generation: generation,
 			key:        previewRenderKey{width: width, markdown: markdown},

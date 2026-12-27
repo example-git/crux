@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/message"
 	"github.com/example-git/crux/internal/session"
 	managedtask "github.com/example-git/crux/internal/task"
@@ -119,9 +119,9 @@ func (p *Preview) applyPreviewOverlays(o PreviewOptions) error {
 		if d == nil {
 			return fmt.Errorf("unknown preview modal %q", o.Modal)
 		}
-		key := tea.KeyPressMsg{Code: tea.KeyDown}
+		key := tuiloop.KeyPressMsg{Code: tuiloop.KeyDown}
 		if o.Modal == "quit" {
-			key.Code = tea.KeyTab
+			key.Code = tuiloop.KeyTab
 		}
 		for i := 0; i < o.MenuRow; i++ {
 			d.HandleMsg(key)
@@ -145,7 +145,7 @@ func (p *Preview) applyPreviewOverlays(o PreviewOptions) error {
 			return fmt.Errorf("unknown preview popover %q", o.Popover)
 		}
 		for i := 0; i < o.MenuRow; i++ {
-			u.completions.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+			u.completions.Update(tuiloop.KeyPressMsg{Code: tuiloop.KeyDown})
 		}
 		u.completionsOpen = true
 		u.completionsPositionStart = image.Pt(u.layout.editor.Min.X+3, u.layout.editor.Min.Y)
@@ -158,17 +158,17 @@ func (p *Preview) clickTaskPanel(point PreviewPoint, list bool) {
 	if !image.Pt(point.X, point.Y).In(m.layout.editor) {
 		return
 	}
-	cmd := m.handleTaskPanelMsg(tea.MouseClickMsg(tea.Mouse{X: point.X, Y: point.Y, Button: tea.MouseLeft}))
+	cmd := m.handleTaskPanelMsg(tuiloop.MouseClickMsg(tuiloop.Mouse{X: point.X, Y: point.Y, Button: tuiloop.MouseLeft}))
 	if !list || cmd == nil {
 		return
 	}
-	var apply func(tea.Cmd)
-	apply = func(command tea.Cmd) {
+	var apply func(tuiloop.Cmd)
+	apply = func(command tuiloop.Cmd) {
 		if command == nil {
 			return
 		}
 		switch msg := command().(type) {
-		case tea.BatchMsg:
+		case tuiloop.BatchMsg:
 			for _, child := range msg {
 				apply(child)
 			}

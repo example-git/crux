@@ -5,11 +5,11 @@ import (
 	"image"
 	"strings"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/example-git/crux/foundation/bubbles/key"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
+	"github.com/example-git/crux/foundation/tuiwidgets/key"
 	"github.com/example-git/crux/internal/question"
 	"github.com/example-git/crux/internal/ui/common"
 	"github.com/example-git/crux/internal/ui/styles"
@@ -49,7 +49,7 @@ type QuestionForm struct {
 
 	// Compositor for tab hit detection. Built during Draw() from
 	// tab layers positioned at their screen coordinates.
-	compositor *lipgloss.Compositor
+	compositor *termstyle.Compositor
 
 	// Hover position for highlighting interactive elements.
 	hoverX, hoverY int
@@ -198,7 +198,7 @@ func (f *QuestionForm) firstUnanswered() int {
 
 // HandleKey routes keys to the active tab. Returns true when the
 // entire batch is submitted.
-func (f *QuestionForm) HandleKey(msg tea.KeyPressMsg) (bool, tea.Cmd) {
+func (f *QuestionForm) HandleKey(msg tuiloop.KeyPressMsg) (bool, tuiloop.Cmd) {
 	// Tab navigation works on all tabs including confirm.
 	switch {
 	case key.Matches(msg, f.keyNextTab):
@@ -369,9 +369,9 @@ func (f *QuestionForm) CollapsedHeight() int { return 1 }
 // when the user has tabbed away to the chat. For multi-question
 // batches it shows the active question text and answered count;
 // for single questions it shows just the question text.
-func (f *QuestionForm) DrawCollapsed(scr uv.Screen, area uv.Rectangle) {
+func (f *QuestionForm) DrawCollapsed(scr termbuf.Screen, area termbuf.Rectangle) {
 	icon := f.Styles.Editor.PromptQuestionIconBlurred.Render()
-	iconWidth := lipgloss.Width(icon)
+	iconWidth := termstyle.Width(icon)
 	textStyle := f.Styles.Messages.AssistantInfoModel
 	countStyle := f.Styles.Messages.AssistantInfoProvider
 	lineStyle := f.Styles.Section.Line
@@ -393,7 +393,7 @@ func (f *QuestionForm) DrawCollapsed(scr uv.Screen, area uv.Rectangle) {
 		}
 		count := fmt.Sprintf("(%d/%d answered)", answered, f.numQuestions)
 		plainLabel := plainText + " " + count
-		textWidth := iconWidth + 1 + lipgloss.Width(plainLabel)
+		textWidth := iconWidth + 1 + termstyle.Width(plainLabel)
 		remaining := area.Dx() - textWidth - 1
 
 		var rendered string
@@ -408,7 +408,7 @@ func (f *QuestionForm) DrawCollapsed(scr uv.Screen, area uv.Rectangle) {
 		drawStyledText(scr, area, rendered)
 	} else if f.numQuestions == 1 {
 		plainText = f.getQuestionText(0)
-		textWidth := iconWidth + 1 + lipgloss.Width(plainText)
+		textWidth := iconWidth + 1 + termstyle.Width(plainText)
 		remaining := area.Dx() - textWidth - 1
 		rendered := fmt.Sprintf("%s%s", icon, textStyle.Render(plainText))
 		if remaining > 0 {
@@ -437,7 +437,7 @@ func (f *QuestionForm) getQuestionText(idx int) string {
 // Draw renders the tab bar and the active tab content. When
 // showTabs is false (single question), renders content directly
 // without tab chrome.
-func (f *QuestionForm) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
+func (f *QuestionForm) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
 	contentY := area.Min.Y
 
 	if f.showTabs {
@@ -572,7 +572,7 @@ func (f *QuestionForm) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 		}
 
 		// Build tab layers for click hit detection.
-		var layers []*lipgloss.Layer
+		var layers []*termstyle.Layer
 		x := area.Min.X
 
 		// Determine hovered tab via simple bounds check.
@@ -625,15 +625,15 @@ func (f *QuestionForm) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 			}
 			if isHovered {
 				hovered := textStyle
-				hovered.Attrs |= uv.AttrBold
+				hovered.Attrs |= termbuf.AttrBold
 				textStyle = hovered
 			}
 
 			if i == firstVisible {
 				if isActive {
-					border.BottomLeft = uv.Side{Content: "┘", Style: border.BottomLeft.Style}
+					border.BottomLeft = termbuf.Side{Content: "┘", Style: border.BottomLeft.Style}
 				} else {
-					border.BottomLeft = uv.Side{Content: "┴", Style: border.BottomLeft.Style}
+					border.BottomLeft = termbuf.Side{Content: "┴", Style: border.BottomLeft.Style}
 				}
 			}
 
@@ -645,16 +645,16 @@ func (f *QuestionForm) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 				tabArea.Min.X+1+xOff, tabArea.Min.Y+1,
 				tabArea.Max.X-1, tabArea.Max.Y-1,
 			)
-			uv.NewStyledString(textStyle.Styled(label)).Draw(scr, innerArea)
+			termbuf.NewStyledString(textStyle.Styled(label)).Draw(scr, innerArea)
 
 			// Create an invisible hit layer for this tab.
 			hitStr := strings.Repeat(strings.Repeat(" ", tabWidth)+"\n", tabHeight-1) + strings.Repeat(" ", tabWidth)
-			layers = append(layers, lipgloss.NewLayer(hitStr).X(x).Y(area.Min.Y).ID(fmt.Sprintf("tab_%d", i)))
+			layers = append(layers, termstyle.NewLayer(hitStr).X(x).Y(area.Min.Y).ID(fmt.Sprintf("tab_%d", i)))
 
 			x += tabWidth
 		}
 
-		f.compositor = lipgloss.NewCompositor(layers...)
+		f.compositor = termstyle.NewCompositor(layers...)
 
 		lineY := area.Min.Y + tabHeight - 1
 		lineSide := f.Styles.Tab.InactiveBorder.Bottom
@@ -662,7 +662,7 @@ func (f *QuestionForm) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 			lineSide = f.Styles.Tab.InactiveBorderBlurred.Bottom
 		}
 		for lx := x; lx < area.Max.X; lx++ {
-			c := uv.NewCell(scr.WidthMethod(), lineSide.Content)
+			c := termbuf.NewCell(scr.WidthMethod(), lineSide.Content)
 			if c != nil {
 				c.Style = lineSide.Style
 			}
@@ -726,7 +726,7 @@ func (f *QuestionForm) SetHover(x, y int) {
 
 // HandlePaste implements PasteableEditor. Forwards paste events
 // to the active question component if it supports pasting.
-func (f *QuestionForm) HandlePaste(msg tea.PasteMsg) tea.Cmd {
+func (f *QuestionForm) HandlePaste(msg tuiloop.PasteMsg) tuiloop.Cmd {
 	if f.isConfirmTab() {
 		return nil
 	}

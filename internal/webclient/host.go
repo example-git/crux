@@ -65,6 +65,7 @@ func Handler(native *server.Server, address string, startup Startup) *Host {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /ui/project-sessions", projectSessions)
 	mux.HandleFunc("GET /ui/connections", savedConnections)
+	mux.HandleFunc("DELETE /ui/connections/{name}", deleteSavedConnection(remote))
 	mux.Handle("/ui/connections/{name}/v1/", remote)
 	mux.HandleFunc("GET /ui/connections/{name}/browser", connectionRead(false))
 	mux.HandleFunc("GET /ui/connections/{name}/project-sessions", connectionRead(true))

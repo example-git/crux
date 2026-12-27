@@ -9,8 +9,8 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/db"
 	"github.com/example-git/crux/internal/pathtranslate"
 	"github.com/example-git/crux/internal/ui/common"
@@ -53,7 +53,7 @@ func newPathTranslationTestDialog(t *testing.T) (*PathTranslation, *pathTranslat
 	return d, ws
 }
 
-func pathTranslationSend(d *PathTranslation, msg tea.Msg) {
+func pathTranslationSend(d *PathTranslation, msg tuiloop.Msg) {
 	action := d.HandleMsg(msg)
 	if command, ok := action.(ActionCmd); ok && command.Cmd != nil {
 		d.HandleMsg(command.Cmd())
@@ -61,7 +61,7 @@ func pathTranslationSend(d *PathTranslation, msg tea.Msg) {
 }
 
 func pathTranslationKey(d *PathTranslation, code rune) {
-	pathTranslationSend(d, tea.KeyPressMsg{Code: code})
+	pathTranslationSend(d, tuiloop.KeyPressMsg{Code: code})
 }
 
 func TestPathTranslationTwoMenusPersistFolderAndSettings(t *testing.T) {
@@ -70,42 +70,42 @@ func TestPathTranslationTwoMenusPersistFolderAndSettings(t *testing.T) {
 	leaf := filepath.Join(child, "empty")
 	require.NoError(t, os.MkdirAll(leaf, 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(ws.directory, "not-a-folder.txt"), nil, 0o600))
-	pathTranslationKey(d, tea.KeyEnter)
+	pathTranslationKey(d, tuiloop.KeyEnter)
 	require.True(t, d.policy.Settings.Enabled)
 	require.Equal(t, 1, ws.saves)
-	pathTranslationKey(d, tea.KeyDown)
-	pathTranslationKey(d, tea.KeyEnter)
+	pathTranslationKey(d, tuiloop.KeyDown)
+	pathTranslationKey(d, tuiloop.KeyEnter)
 	require.False(t, d.censorImages())
 	for range 1 {
-		pathTranslationKey(d, tea.KeyDown)
+		pathTranslationKey(d, tuiloop.KeyDown)
 	}
-	pathTranslationKey(d, tea.KeyEnter)
+	pathTranslationKey(d, tuiloop.KeyEnter)
 	require.NotNil(t, d.browser)
 	require.Equal(t, []string{child}, d.browser.paths)
-	pathTranslationKey(d, tea.KeyDown)
-	pathTranslationKey(d, tea.KeyDown)
-	pathTranslationKey(d, tea.KeyEnter)
+	pathTranslationKey(d, tuiloop.KeyDown)
+	pathTranslationKey(d, tuiloop.KeyDown)
+	pathTranslationKey(d, tuiloop.KeyEnter)
 	require.Equal(t, child, d.browser.directory)
 	require.Equal(t, []string{leaf}, d.browser.paths)
-	pathTranslationKey(d, tea.KeyDown)
-	pathTranslationKey(d, tea.KeyDown)
-	pathTranslationKey(d, tea.KeyRight)
+	pathTranslationKey(d, tuiloop.KeyDown)
+	pathTranslationKey(d, tuiloop.KeyDown)
+	pathTranslationKey(d, tuiloop.KeyRight)
 	require.Equal(t, leaf, d.browser.directory)
 	require.Empty(t, d.browser.paths)
-	screen := uv.NewScreenBuffer(80, 24)
+	screen := termbuf.NewScreenBuffer(80, 24)
 	d.Draw(screen, screen.Bounds())
 	view := ansi.Strip(screen.Render())
 	require.Contains(t, view, "Current folder: empty")
 	require.Contains(t, view, "No subfolders in this directory.")
 	require.Contains(t, view, "› [Add this folder]")
-	pathTranslationKey(d, tea.KeyEnter)
+	pathTranslationKey(d, tuiloop.KeyEnter)
 	require.Nil(t, d.browser)
 	require.Equal(t, []pathtranslate.Target{{Path: leaf, Recursive: true, CensorImages: false}}, d.policy.Settings.Targets)
-	pathTranslationKey(d, tea.KeyDown)
-	pathTranslationKey(d, tea.KeyEnter)
+	pathTranslationKey(d, tuiloop.KeyDown)
+	pathTranslationKey(d, tuiloop.KeyEnter)
 	require.Equal(t, 0, d.editing)
-	pathTranslationSend(d, tea.PasteMsg{Content: "My library 日本語"})
-	pathTranslationKey(d, tea.KeyEnter)
+	pathTranslationSend(d, tuiloop.PasteMsg{Content: "My library 日本語"})
+	pathTranslationKey(d, tuiloop.KeyEnter)
 	require.Equal(t, "My library 日本語", d.policy.Settings.Targets[0].Label)
 	require.Equal(t, -1, d.editing)
 	reopened, cmd := NewPathTranslation(d.com, "one")
@@ -122,7 +122,7 @@ func TestPathTranslationFolderMouseCancelEmptyAndRemoval(t *testing.T) {
 	d, ws := newPathTranslationTestDialog(t)
 	click := func(field int, browser bool) {
 		t.Helper()
-		screen := uv.NewScreenBuffer(100, 30)
+		screen := termbuf.NewScreenBuffer(100, 30)
 		d.Draw(screen, screen.Bounds())
 		hits := d.hits
 		if browser {
@@ -130,7 +130,7 @@ func TestPathTranslationFolderMouseCancelEmptyAndRemoval(t *testing.T) {
 		}
 		for _, hit := range hits {
 			if hit.field == field {
-				pathTranslationSend(d, tea.MouseClickMsg{X: hit.area.Min.X, Y: hit.area.Min.Y, Button: uv.MouseLeft})
+				pathTranslationSend(d, tuiloop.MouseClickMsg{X: hit.area.Min.X, Y: hit.area.Min.Y, Button: termbuf.MouseLeft})
 				return
 			}
 		}
@@ -138,7 +138,7 @@ func TestPathTranslationFolderMouseCancelEmptyAndRemoval(t *testing.T) {
 	}
 	click(pathTranslationAdd, false)
 	require.Empty(t, d.browser.paths)
-	pathTranslationKey(d, tea.KeyEscape)
+	pathTranslationKey(d, tuiloop.KeyEscape)
 	require.Nil(t, d.browser)
 	require.Zero(t, ws.saves)
 	click(pathTranslationAdd, false)
@@ -149,16 +149,16 @@ func TestPathTranslationFolderMouseCancelEmptyAndRemoval(t *testing.T) {
 	require.Len(t, d.policy.Settings.Targets, 1)
 	require.Equal(t, 1, ws.saves)
 	click(pathTranslationFolders, false)
-	pathTranslationSend(d, tea.PasteMsg{Content: "invalid/name"})
-	pathTranslationKey(d, tea.KeyEnter)
+	pathTranslationSend(d, tuiloop.PasteMsg{Content: "invalid/name"})
+	pathTranslationKey(d, tuiloop.KeyEnter)
 	require.Contains(t, d.lastError, "single name")
 	require.Equal(t, 0, d.editing)
-	pathTranslationKey(d, tea.KeyEscape)
+	pathTranslationKey(d, tuiloop.KeyEscape)
 	require.Empty(t, d.policy.Settings.Targets[0].Label)
 	click(pathTranslationFolders+1, false)
 	require.Empty(t, d.policy.Settings.Targets)
 	for _, size := range [][2]int{{100, 30}, {50, 20}, {20, 8}} {
-		screen := uv.NewScreenBuffer(size[0], size[1])
+		screen := termbuf.NewScreenBuffer(size[0], size[1])
 		d.Draw(screen, screen.Bounds())
 		for _, hit := range d.hits {
 			require.GreaterOrEqual(t, hit.area.Min.X, 0)
@@ -182,18 +182,18 @@ func TestPathTranslationLongFolderNamesAndAutomaticLabel(t *testing.T) {
 	require.Contains(t, pathTranslationDisplayPath(longPath, 35), "selected folder")
 	require.LessOrEqual(t, ansi.StringWidth(pathTranslationDisplayPath(longPath, 35)), 35)
 	for range 2 {
-		pathTranslationKey(d, tea.KeyDown)
+		pathTranslationKey(d, tuiloop.KeyDown)
 	}
-	pathTranslationKey(d, tea.KeyEnter)
-	pathTranslationKey(d, tea.KeyEnter)
-	pathTranslationKey(d, tea.KeyDown)
-	pathTranslationKey(d, tea.KeyEnter)
-	pathTranslationSend(d, tea.PasteMsg{Content: "Custom"})
-	pathTranslationKey(d, tea.KeyEnter)
-	pathTranslationKey(d, tea.KeyEnter)
-	pathTranslationSend(d, tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl})
-	pathTranslationSend(d, tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl})
-	pathTranslationKey(d, tea.KeyEnter)
+	pathTranslationKey(d, tuiloop.KeyEnter)
+	pathTranslationKey(d, tuiloop.KeyEnter)
+	pathTranslationKey(d, tuiloop.KeyDown)
+	pathTranslationKey(d, tuiloop.KeyEnter)
+	pathTranslationSend(d, tuiloop.PasteMsg{Content: "Custom"})
+	pathTranslationKey(d, tuiloop.KeyEnter)
+	pathTranslationKey(d, tuiloop.KeyEnter)
+	pathTranslationSend(d, tuiloop.KeyPressMsg{Code: 'a', Mod: tuiloop.ModCtrl})
+	pathTranslationSend(d, tuiloop.KeyPressMsg{Code: 'k', Mod: tuiloop.ModCtrl})
+	pathTranslationKey(d, tuiloop.KeyEnter)
 	require.Empty(t, d.policy.Settings.Targets[0].Label)
 	loaded, _, err := ws.store.Load(t.Context(), d.policy.Scope)
 	require.NoError(t, err)

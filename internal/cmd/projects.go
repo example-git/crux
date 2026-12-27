@@ -4,9 +4,9 @@ import (
 	"encoding/json"
 	"os"
 
-	"charm.land/lipgloss/v2"
-	"charm.land/lipgloss/v2/table"
 	"github.com/charmbracelet/x/term"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/termstyle/table"
 	"github.com/example-git/crux/internal/projects"
 	"github.com/spf13/cobra"
 )
@@ -51,16 +51,16 @@ crux projects --json
 		if term.IsTerminal(os.Stdout.Fd()) {
 			// We're in a TTY: make it fancy.
 			t := table.New().
-				Border(lipgloss.RoundedBorder()).
-				StyleFunc(func(row, col int) lipgloss.Style {
-					return lipgloss.NewStyle().Padding(0, 2)
+				Border(termstyle.RoundedBorder()).
+				StyleFunc(func(row, col int) termstyle.Style {
+					return termstyle.NewStyle().Padding(0, 2)
 				}).
 				Headers("Path", "Data Dir", "Last Accessed")
 
 			for _, p := range projectList {
 				t.Row(p.Path, p.DataDir, p.LastAccessed.Local().Format("2006-01-02 15:04"))
 			}
-			lipgloss.Println(t)
+			termstyle.Println(t)
 			return nil
 		}
 

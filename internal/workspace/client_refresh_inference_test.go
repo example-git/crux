@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 
 	"github.com/example-git/crux/internal/client"
 	"github.com/example-git/crux/internal/config"
@@ -429,7 +429,7 @@ func verifyOAuthRecoveryInference(t *testing.T, s *server.Server, remote *worksp
 	w.ConsumeEventsForTest(publicEvents, nil)
 	t.Cleanup(workspace.SetChannelBackoffForTest(5*time.Millisecond, 25*time.Millisecond))
 	done := make(chan struct{})
-	go func() { w.RunSubscriptionForTest(func(tea.Msg) {}); close(done) }()
+	go func() { w.RunSubscriptionForTest(func(tuiloop.Msg) {}); close(done) }()
 	receiver, err := s.Backend().GetWorkspace(created.ID)
 	require.NoError(t, err)
 	require.Eventually(t, func() bool { return receiver.ConnectedClients() == 1 }, 5*time.Second, 10*time.Millisecond)

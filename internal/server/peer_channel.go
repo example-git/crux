@@ -12,7 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/backend"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/proto"
@@ -638,7 +638,7 @@ func (peer *serverPeerChannel) completeRefresh(workspaceID string, request proto
 	return proto.PeerAcknowledgement{Status: proto.WorkspaceChannelStatusOK}
 }
 
-func (peer *serverPeerChannel) forwardEvents(ctx context.Context, workspaceID string, events <-chan pubsub.Event[tea.Msg]) {
+func (peer *serverPeerChannel) forwardEvents(ctx context.Context, workspaceID string, events <-chan pubsub.Event[tuiloop.Msg]) {
 	for {
 		select {
 		case <-ctx.Done():

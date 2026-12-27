@@ -12,7 +12,7 @@ module.exports = {
   ],
   icon: 'icon.png',
   npmRebuild: false,
-  mac: { target: ['dmg', 'zip'], category: 'public.app-category.developer-tools' },
+  mac: { target: ['dmg', 'zip'], category: 'public.app-category.developer-tools', type: 'development', identity: 'selfsigning' },
   win: { target: ['nsis'] },
   linux: { target: ['AppImage'], category: 'Development' },
 };

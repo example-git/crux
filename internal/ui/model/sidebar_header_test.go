@@ -7,10 +7,10 @@ import (
 	"testing"
 	"unicode"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/config"
 	oauthusage "github.com/example-git/crux/internal/oauth/usage"
 	"github.com/stretchr/testify/require"
@@ -64,9 +64,9 @@ func TestSidebarUsageRemainsVisibleBelowLogo(t *testing.T) {
 			}
 			logoHeight := 0
 			if m.sidebarDrawLogo != "" {
-				logoHeight = lipgloss.Height(m.sidebarDrawLogo)
+				logoHeight = termstyle.Height(m.sidebarDrawLogo)
 			}
-			click := tea.MouseClickMsg{X: m.layout.sidebar.Min.X + 2, Y: m.layout.sidebar.Min.Y + 1 + logoHeight, Button: uv.MouseLeft}
+			click := tuiloop.MouseClickMsg{X: m.layout.sidebar.Min.X + 2, Y: m.layout.sidebar.Min.Y + 1 + logoHeight, Button: termbuf.MouseLeft}
 			require.False(t, m.handleSidebarSectionClick(click), "quota rows are not collapsible headings")
 			require.False(t, m.handleSidebarLogoClick(click), "quota rows are outside the logo toggle")
 			for _, usage := range []*oauthusage.Usage{nil, {}} {
@@ -104,12 +104,12 @@ func TestSidebarAuthorityKeysBoldValuesNormal(t *testing.T) {
 			frame, err := p.Render(PreviewOptions{Example: "tool-bash", Model: "dummy-coder", Scenario: "working", Cols: 120, Rows: 100, Data: data})
 			require.NoError(t, err)
 			m := p.ui
-			screen := uv.NewScreenBuffer(frame.Cols, frame.Rows)
-			uv.NewStyledString(frame.Content).Draw(screen, screen.Bounds())
-			contentTop := m.layout.sidebar.Min.Y + 1 + lipgloss.Height(m.sidebarDrawLogo)
+			screen := termbuf.NewScreenBuffer(frame.Cols, frame.Rows)
+			termbuf.NewStyledString(frame.Content).Draw(screen, screen.Bounds())
+			contentTop := m.layout.sidebar.Min.Y + 1 + termstyle.Height(m.sidebarDrawLogo)
 			start := contentTop + m.sidebarSectionHeaders["authority"] + 2
 			end := contentTop + m.sidebarFilesHeaderLine
-			var actual []uv.Cell
+			var actual []termbuf.Cell
 			for y := start; y < end; y++ {
 				for x := m.layout.sidebar.Min.X + 2; x < m.layout.sidebar.Max.X-2; x++ {
 					cell := screen.CellAt(x, y)
@@ -136,7 +136,7 @@ func TestSidebarAuthorityKeysBoldValuesNormal(t *testing.T) {
 					}
 					require.Less(t, index, len(actual))
 					require.Equal(t, string(char), actual[index].Content)
-					require.Equal(t, part.bold, actual[index].Style.Attrs&uv.AttrBold != 0, "span %q character %d", part.text, index)
+					require.Equal(t, part.bold, actual[index].Style.Attrs&termbuf.AttrBold != 0, "span %q character %d", part.text, index)
 					index++
 				}
 			}

@@ -5,8 +5,8 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/providertemplates"
 	"github.com/example-git/crux/internal/ui/common"
@@ -32,12 +32,12 @@ func TestProviderStudioTabsFilterInstallAndTwoChoiceRemove(t *testing.T) {
 	studio.setupFilter.SetValue("openai")
 	studio.applySetupFilter()
 	require.NotEmpty(t, studio.setupView)
-	studio.HandleMsg(tea.KeyPressMsg{Code: 'n', Mod: tea.ModCtrl})
-	studio.HandleMsg(tea.KeyPressMsg{Code: 'n', ShiftedCode: 'N', Mod: tea.ModCtrl | tea.ModShift})
+	studio.HandleMsg(tuiloop.KeyPressMsg{Code: 'n', Mod: tuiloop.ModCtrl})
+	studio.HandleMsg(tuiloop.KeyPressMsg{Code: 'n', ShiftedCode: 'N', Mod: tuiloop.ModCtrl | tuiloop.ModShift})
 	require.Equal(t, 0, studio.setupCursor)
 
 	// Install the selected template via Enter -> async ActionCmd -> ActionProviderStudioReloaded.
-	action := studio.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter})
+	action := studio.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})
 	cmdAction, ok := action.(ActionCmd)
 	require.True(t, ok)
 	require.NotNil(t, cmdAction.Cmd)
@@ -63,13 +63,13 @@ func TestProviderStudioTabsFilterInstallAndTwoChoiceRemove(t *testing.T) {
 	}
 	require.GreaterOrEqual(t, foundIdx, 0)
 	studio.installedCursor = foundIdx
-	studio.HandleMsg(tea.KeyPressMsg{Code: 'x', Mod: tea.ModCtrl})
+	studio.HandleMsg(tuiloop.KeyPressMsg{Code: 'x', Mod: tuiloop.ModCtrl})
 	require.True(t, studio.confirmRemoveActive)
 	require.Equal(t, 0, studio.confirmRemoveChoice)
 
 	// Confirm dialog renders both removal options cleanly at narrow and wide terminal sizes.
 	for _, size := range [][2]int{{70, 24}, {140, 42}} {
-		scr := uv.NewScreenBuffer(size[0], size[1])
+		scr := termbuf.NewScreenBuffer(size[0], size[1])
 		studio.Draw(scr, scr.Bounds())
 		rendered := ansi.Strip(scr.Render())
 		require.Contains(t, rendered, "Provider Studio")
@@ -80,11 +80,11 @@ func TestProviderStudioTabsFilterInstallAndTwoChoiceRemove(t *testing.T) {
 	}
 
 	// Cancel confirmation via Esc, then test all 4 tabs render cleanly without panics.
-	studio.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEscape})
+	studio.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEscape})
 	require.False(t, studio.confirmRemoveActive)
 	for _, tab := range []studioTab{studioTabInstalled, studioTabQuickSetup, studioTabCustomBuilder, studioTabImportBundle} {
 		studio.setTab(tab)
-		scr := uv.NewScreenBuffer(120, 36)
+		scr := termbuf.NewScreenBuffer(120, 36)
 		studio.Draw(scr, scr.Bounds())
 		require.NotEmpty(t, ansi.Strip(scr.Render()))
 	}

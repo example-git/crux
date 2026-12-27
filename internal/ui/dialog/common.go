@@ -6,18 +6,18 @@ import (
 	"strings"
 	"unicode"
 
-	"charm.land/lipgloss/v2"
-	"github.com/example-git/crux/foundation/bubbles/help"
-	"github.com/example-git/crux/foundation/bubbles/key"
-	"github.com/example-git/crux/foundation/bubbles/textinput"
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
+	"github.com/example-git/crux/foundation/tuiwidgets/help"
+	"github.com/example-git/crux/foundation/tuiwidgets/key"
+	"github.com/example-git/crux/foundation/tuiwidgets/textinput"
 	"github.com/example-git/crux/internal/ui/common"
 	"github.com/example-git/crux/internal/ui/list"
 	"github.com/example-git/crux/internal/ui/styles"
 )
 
 // IsNextItemKey reports whether msg steps forward in a filterable list/search.
-func IsNextItemKey(msg tea.KeyPressMsg) bool {
+func IsNextItemKey(msg tuiloop.KeyPressMsg) bool {
 	switch msg.String() {
 	case "down", "ctrl+n":
 		return true
@@ -27,8 +27,8 @@ func IsNextItemKey(msg tea.KeyPressMsg) bool {
 }
 
 // IsPrevItemKey reports whether msg steps backward in a filterable list/search.
-func IsPrevItemKey(msg tea.KeyPressMsg) bool {
-	if msg.Mod.Contains(tea.ModCtrl|tea.ModShift) && (unicode.ToLower(msg.Code) == 'n' || unicode.ToLower(msg.BaseCode) == 'n') {
+func IsPrevItemKey(msg tuiloop.KeyPressMsg) bool {
+	if msg.Mod.Contains(tuiloop.ModCtrl|tuiloop.ModShift) && (unicode.ToLower(msg.Code) == 'n' || unicode.ToLower(msg.BaseCode) == 'n') {
 		return true
 	}
 	switch msg.String() {
@@ -48,7 +48,7 @@ func dialogInputTextWidth(t *styles.Styles, input textinput.Model, contentWidth 
 	const cursorPadding = 1
 	return max(0, contentWidth-
 		t.Dialog.InputPrompt.GetHorizontalFrameSize()-
-		lipgloss.Width(input.Prompt)-
+		termstyle.Width(input.Prompt)-
 		cursorPadding)
 }
 
@@ -99,7 +99,7 @@ func sizeDialogList(t *styles.Styles, l sizer, innerWidth, dialogHeight int) (li
 // and offset the current scroll position.
 func joinScrollbar(t *styles.Styles, view string, height, contentSize, viewportSize, offset int) string {
 	if sb := common.Scrollbar(t, height, contentSize, viewportSize, offset); sb != "" {
-		return lipgloss.JoinHorizontal(lipgloss.Top, view, sb)
+		return termstyle.JoinHorizontal(termstyle.Top, view, sb)
 	}
 	return view
 }
@@ -131,7 +131,7 @@ func applyInfoColumnVisibility(items []list.Item, rowWidth, maxPercent int) {
 	for _, it := range items {
 		if ic, ok := it.(infoColumnItem); ok {
 			if info := ic.InfoText(); info != "" {
-				widest = max(widest, lipgloss.Width(" "+info+" "))
+				widest = max(widest, termstyle.Width(" "+info+" "))
 			}
 		}
 	}
@@ -167,9 +167,9 @@ func ShortHelpLine(h *help.Model, bindings []key.Binding, width int) string {
 	for _, kb := range bindings {
 		if kb.Enabled() {
 			if fullWidth > 0 {
-				fullWidth += lipgloss.Width(sep)
+				fullWidth += termstyle.Width(sep)
 			}
-			fullWidth += lipgloss.Width(kb.Help().Key + " " + kb.Help().Desc)
+			fullWidth += termstyle.Width(kb.Help().Key + " " + kb.Help().Desc)
 		}
 	}
 	if fullWidth > width {
@@ -207,7 +207,7 @@ func ShortHelpLine(h *help.Model, bindings []key.Binding, width int) string {
 		}
 		seg += h.Styles.ShortKey.Inline(true).Render(kb.Help().Key) + " " +
 			h.Styles.ShortDesc.Inline(true).Render(kb.Help().Desc)
-		w := lipgloss.Width(seg)
+		w := termstyle.Width(seg)
 		if total+w > width {
 			// The next item doesn't fit; add an ellipsis if there's room.
 			// The separator belongs to this dropped item, so what we've
@@ -218,7 +218,7 @@ func ShortHelpLine(h *help.Model, bindings []key.Binding, width int) string {
 			if total > 0 {
 				tail = " " + ellipsis
 			}
-			if total+lipgloss.Width(tail) <= width {
+			if total+termstyle.Width(tail) <= width {
 				b.WriteString(tail)
 			}
 			break
@@ -230,7 +230,7 @@ func ShortHelpLine(h *help.Model, bindings []key.Binding, width int) string {
 }
 
 // InputCursor adjusts the cursor position for an input field within a dialog.
-func InputCursor(t *styles.Styles, cur *tea.Cursor) *tea.Cursor {
+func InputCursor(t *styles.Styles, cur *tuiloop.Cursor) *tuiloop.Cursor {
 	if cur != nil {
 		titleStyle := t.Dialog.Title
 		dialogStyle := t.Dialog.View
@@ -259,7 +259,7 @@ func InputCursor(t *styles.Styles, cur *tea.Cursor) *tea.Cursor {
 // adjustOnboardingInputCursor removes the dialog view frame offset from an
 // input cursor. Onboarding dialogs render without Dialog.View frame, while
 // InputCursor includes that frame offset for regular dialogs.
-func adjustOnboardingInputCursor(t *styles.Styles, cur *tea.Cursor) *tea.Cursor {
+func adjustOnboardingInputCursor(t *styles.Styles, cur *tuiloop.Cursor) *tuiloop.Cursor {
 	if cur == nil {
 		return nil
 	}
@@ -280,9 +280,9 @@ type RenderContext struct {
 	// Styles is the styles to use for rendering.
 	Styles *styles.Styles
 	// TitleStyle is the style of the dialog title by default it uses Styles.Dialog.Title
-	TitleStyle lipgloss.Style
+	TitleStyle termstyle.Style
 	// ViewStyle is the style of the dialog title by default it uses Styles.Dialog.View
-	ViewStyle lipgloss.Style
+	ViewStyle termstyle.Style
 	// TitleGradientFromColor is the color the title gradient starts by default
 	// its Styles.Dialog.TitleGradFromColor
 	TitleGradientFromColor color.Color
@@ -344,12 +344,12 @@ func (rc *RenderContext) Render() string {
 		contentWidth := rc.Width - dialogStyle.GetHorizontalFrameSize() -
 			titleStyle.GetHorizontalFrameSize()
 		titleInfo := rc.TitleInfo
-		titleInfoWidth := lipgloss.Width(titleInfo)
+		titleInfoWidth := termstyle.Width(titleInfo)
 		// Drop the title info entirely when it can't sit beside the title
 		// text with at least a one-cell gap. Title info is often styled
 		// (e.g. radio toggles with backgrounds and padding); truncating it
 		// mid-segment leaves broken colored fragments, so hide it instead.
-		if titleInfoWidth > 0 && lipgloss.Width(rc.Title)+1+titleInfoWidth > contentWidth {
+		if titleInfoWidth > 0 && termstyle.Width(rc.Title)+1+titleInfoWidth > contentWidth {
 			titleInfo = ""
 			titleInfoWidth = 0
 		}

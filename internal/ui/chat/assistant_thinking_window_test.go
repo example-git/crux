@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/internal/message"
 	"github.com/example-git/crux/internal/ui/styles"
 	"github.com/stretchr/testify/require"
@@ -67,7 +67,7 @@ func renderedThinkingHeight(t *testing.T, item *AssistantMessageItem, width int)
 	_ = item.RawRender(width)
 	require.NotEmpty(t, item.thinkingSec.out,
 		"thinking section must be populated after RawRender")
-	return lipgloss.Height(item.thinkingSec.out)
+	return termstyle.Height(item.thinkingSec.out)
 }
 
 // TestThinkingWindow_CollapsedCapPreserved guards that a 5000-line

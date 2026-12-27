@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/internal/ui/styles"
 	"github.com/stretchr/testify/require"
 )
@@ -47,8 +47,8 @@ func TestToolPanelAlignment(t *testing.T) {
 						}
 						output := item.Render(width)
 						requireSummaryWidth(t, output, width)
-						buffer := uv.NewScreenBuffer(width, lipgloss.Height(output))
-						uv.NewStyledString(output).Draw(&buffer, buffer.Bounds())
+						buffer := termbuf.NewScreenBuffer(width, termstyle.Height(output))
+						termbuf.NewStyledString(output).Draw(&buffer, buffer.Bounds())
 						wantLeft := MessageLeftPaddingTotal + inset
 						wantRight := MessageLeftPaddingTotal + min(width-MessageLeftPaddingTotal, maxTextWidth)
 						panelRows, footerRows := 0, 0
@@ -101,8 +101,8 @@ func TestThinkingSurfaceAlignsWithOuterMessageLayer(t *testing.T) {
 					item.clearCache()
 					output := item.Render(width)
 					requireSummaryWidth(t, output, width)
-					buffer := uv.NewScreenBuffer(width, lipgloss.Height(output))
-					uv.NewStyledString(output).Draw(&buffer, buffer.Bounds())
+					buffer := termbuf.NewScreenBuffer(width, termstyle.Height(output))
+					termbuf.NewStyledString(output).Draw(&buffer, buffer.Bounds())
 					wantFrameLeft := MessageLeftPaddingTotal + sty.Messages.ThinkingBox.GetPaddingLeft()
 					frameRows := 0
 					footerRows := 0

@@ -5,9 +5,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/exp/charmtone"
 	"github.com/charmbracelet/x/term"
+	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/internal/config"
 	"github.com/spf13/cobra"
 )
@@ -58,7 +58,7 @@ func collectDirs(cmd *cobra.Command) []string {
 }
 
 func printDirs(cmd *cobra.Command, dirs []string) {
-	labelStyle := lipgloss.NewStyle().Bold(true).Foreground(charmtone.Charple)
+	labelStyle := termstyle.NewStyle().Bold(true).Foreground(charmtone.Charple)
 
 	labels := make([]string, len(dirs))
 	longest := 0
@@ -71,12 +71,12 @@ func printDirs(cmd *cobra.Command, dirs []string) {
 	}
 
 	for i, d := range dirs {
-		lipgloss.Println(labelStyle.Render(labels[i]) +
+		termstyle.Println(labelStyle.Render(labels[i]) +
 			strings.Repeat(" ", longest-len(labels[i])) +
 			" " + d)
 	}
 
-	lipgloss.Println(lipgloss.NewStyle().Foreground(charmtone.Squid).Render("Configs merge from top to bottom"))
+	termstyle.Println(termstyle.NewStyle().Foreground(charmtone.Squid).Render("Configs merge from top to bottom"))
 }
 
 func dirLabel(i int) string {

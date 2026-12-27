@@ -5,12 +5,24 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 )
+
+// ServerResetSummary reports what [ResetServerState] cleared from the
+// connection store.
+type ServerResetSummary struct {
+	HadServerIdentity      bool
+	AuthorizedRemoved      int
+	RecordsCleared         int
+	RevocationsCleared     int
+	ConnectionsCleared     int
+	PendingPairingsCleared bool
+}
 
 // ProbeResult summarizes reachability and mTLS authorization status for a saved
 // remote connection.
@@ -51,6 +63,148 @@ func Remove(ctx context.Context, name string) error {
 		delete(data.Connections, name)
 		return nil
 	}, nil)
+}
+
+// RemoveMany deletes multiple saved client connections atomically without
+// modifying server identity or authorized client records.
+func RemoveMany(ctx context.Context, names []string) ([]string, error) {
+	if len(names) == 0 {
+		return nil, errors.New("at least one connection name is required")
+	}
+	seen := make(map[string]struct{}, len(names))
+	targets := make([]string, 0, len(names))
+	for _, raw := range names {
+		name := strings.TrimSpace(raw)
+		if name == "" {
+			return nil, errors.New("connection name cannot be empty")
+		}
+		if _, dup := seen[name]; dup {
+			continue
+		}
+		seen[name] = struct{}{}
+		targets = append(targets, name)
+	}
+	sort.Strings(targets)
+
+	path, err := filepath.Abs(storePath())
+	if err != nil {
+		return nil, err
+	}
+	err = updateStoreAt(ctx, path, func(data *store) error {
+		pending, _, err := readPendingPairings(path)
+		if err != nil {
+			return err
+		}
+		for _, name := range targets {
+			if _, exists := data.Connections[name]; !exists {
+				return fmt.Errorf("saved connection not found: %s", name)
+			}
+			for _, entry := range pending.Entries {
+				if pendingReservesName(entry, name) {
+					return &PairingPendingError{OperationID: entry.OperationID, Cause: fmt.Errorf("connection name %q is reserved by a pending identity", name)}
+				}
+			}
+		}
+		for _, name := range targets {
+			delete(data.Connections, name)
+		}
+		return nil
+	}, nil)
+	if err != nil {
+		return nil, err
+	}
+	return targets, nil
+}
+
+// RemoveAll deletes every saved client connection atomically without modifying
+// server identity or authorized client records.
+func RemoveAll(ctx context.Context) ([]string, error) {
+	path, err := filepath.Abs(storePath())
+	if err != nil {
+		return nil, err
+	}
+	var removed []string
+	err = updateStoreAt(ctx, path, func(data *store) error {
+		if len(data.Connections) == 0 {
+			return nil
+		}
+		pending, _, err := readPendingPairings(path)
+		if err != nil {
+			return err
+		}
+		targets := make([]string, 0, len(data.Connections))
+		for name := range data.Connections {
+			for _, entry := range pending.Entries {
+				if pendingReservesName(entry, name) {
+					return &PairingPendingError{OperationID: entry.OperationID, Cause: fmt.Errorf("connection name %q is reserved by a pending identity", name)}
+				}
+			}
+			targets = append(targets, name)
+		}
+		sort.Strings(targets)
+		data.Connections = map[string]Connection{}
+		removed = targets
+		return nil
+	}, nil)
+	if err != nil {
+		return nil, err
+	}
+	return removed, nil
+}
+
+// ResetServerState clears the server mTLS identity, authorized clients,
+// authorization records, and revocation history from connections.json. When
+// clearClientConnections is true, saved outbound client connections and any
+// pending pairing file are also removed.
+func ResetServerState(ctx context.Context, clearClientConnections bool) (ServerResetSummary, error) {
+	path, err := filepath.Abs(storePath())
+	if err != nil {
+		return ServerResetSummary{}, err
+	}
+	return resetServerStateAt(ctx, path, clearClientConnections)
+}
+
+func resetServerStateAt(ctx context.Context, path string, clearClientConnections bool) (ServerResetSummary, error) {
+	var summary ServerResetSummary
+	var commit authorizationCommit
+	if clearClientConnections {
+		commit = func(persist func() error) error {
+			if err := persist(); err != nil {
+				return err
+			}
+			pendingPath := pendingPairingPath(path)
+			if err := os.Remove(pendingPath); err != nil {
+				if !errors.Is(err, os.ErrNotExist) {
+					return fmt.Errorf("remove pending pairings: %w", err)
+				}
+			} else {
+				summary.PendingPairingsCleared = true
+			}
+			return nil
+		}
+	}
+	err := updateStoreAt(ctx, path, func(data *store) error {
+		summary = ServerResetSummary{
+			HadServerIdentity:  data.Server != nil,
+			AuthorizedRemoved:  len(data.AuthorizedClients),
+			RecordsCleared:     len(data.AuthorizationRecords),
+			RevocationsCleared: len(data.Revocations),
+		}
+		data.Server = nil
+		data.AuthorizedClients = map[string]string{}
+		data.AuthorizationRecords = nil
+		data.Revocations = nil
+		data.RevocationResolutions = nil
+		if clearClientConnections {
+			summary.ConnectionsCleared = len(data.Connections)
+			data.Connections = map[string]Connection{}
+		}
+		return nil
+	}, commit)
+	if err != nil {
+		return ServerResetSummary{}, err
+	}
+	return summary, nil
 }
 
 // Rename renames a saved client connection in connections.json.

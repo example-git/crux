@@ -7,10 +7,10 @@ import (
 	"slices"
 	"strings"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/example-git/crux/foundation/bubbles/key"
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
+	"github.com/example-git/crux/foundation/tuiwidgets/key"
 	"github.com/example-git/crux/internal/message"
 )
 
@@ -48,12 +48,12 @@ func (m *Attachments) Prepend(items ...message.Attachment) {
 	m.list = append(list, m.list...)
 }
 
-func (m *Attachments) Update(msg tea.Msg) bool {
+func (m *Attachments) Update(msg tuiloop.Msg) bool {
 	switch msg := msg.(type) {
 	case message.Attachment:
 		m.list = append(m.list, msg)
 		return true
-	case tea.KeyPressMsg:
+	case tuiloop.KeyPressMsg:
 		switch {
 		case key.Matches(msg, m.keyMap.DeleteMode):
 			if len(m.list) > 0 {
@@ -108,7 +108,7 @@ func (m *Attachments) Render(width int) string {
 // styles in place.
 func (m *Attachments) Renderer() *Renderer { return m.renderer }
 
-func NewRenderer(normalStyle, deletingStyle, imageStyle, textStyle, skillStyle, removeStyle lipgloss.Style) *Renderer {
+func NewRenderer(normalStyle, deletingStyle, imageStyle, textStyle, skillStyle, removeStyle termstyle.Style) *Renderer {
 	return &Renderer{
 		normalStyle:   normalStyle,
 		textStyle:     textStyle,
@@ -120,7 +120,7 @@ func NewRenderer(normalStyle, deletingStyle, imageStyle, textStyle, skillStyle, 
 }
 
 // SetStyles updates the renderer styles in place.
-func (r *Renderer) SetStyles(normalStyle, deletingStyle, imageStyle, textStyle, skillStyle, removeStyle lipgloss.Style) {
+func (r *Renderer) SetStyles(normalStyle, deletingStyle, imageStyle, textStyle, skillStyle, removeStyle termstyle.Style) {
 	r.normalStyle = normalStyle
 	r.textStyle = textStyle
 	r.imageStyle = imageStyle
@@ -130,7 +130,7 @@ func (r *Renderer) SetStyles(normalStyle, deletingStyle, imageStyle, textStyle, 
 }
 
 type Renderer struct {
-	normalStyle, textStyle, imageStyle, skillStyle, removeStyle, deletingStyle lipgloss.Style
+	normalStyle, textStyle, imageStyle, skillStyle, removeStyle, deletingStyle termstyle.Style
 	// bounds stores the X-coordinate ranges of each chip's remove
 	// button from the most recent Render call, for mouse hit-testing.
 	bounds []chipBounds
@@ -159,7 +159,7 @@ func (r *Renderer) Render(attachments []message.Attachment, deleting, showRemove
 	if showRemove {
 		removeReserve = removeStr
 	}
-	maxItemWidth := lipgloss.Width(r.imageStyle.String() + r.normalStyle.Render(strings.Repeat("x", maxFilename)) + removeReserve)
+	maxItemWidth := termstyle.Width(r.imageStyle.String() + r.normalStyle.Render(strings.Repeat("x", maxFilename)) + removeReserve)
 	fits := int(math.Floor(float64(width)/float64(maxItemWidth))) - 1
 
 	var offset int
@@ -188,17 +188,17 @@ func (r *Renderer) Render(attachments []message.Attachment, deleting, showRemove
 		nameStr := nameStyle.Render(filename)
 
 		chips = append(chips, iconStr, nameStr)
-		chipW := lipgloss.Width(iconStr) + lipgloss.Width(nameStr)
+		chipW := termstyle.Width(iconStr) + termstyle.Width(nameStr)
 
 		switch {
 		case deleting:
 			numStr := r.deletingStyle.Render(fmt.Sprintf("%d", i))
 			chips = append(chips, numStr)
-			offset += chipW + lipgloss.Width(numStr)
+			offset += chipW + termstyle.Width(numStr)
 		case showRemove:
 			chips = append(chips, removeStr)
 			removeStart := offset + chipW
-			removeW := lipgloss.Width(removeStr)
+			removeW := termstyle.Width(removeStr)
 			// If the button carries a trailing margin it is the gap between
 			// chips, not part of the button, so exclude it from the hit
 			// region. (Currently the button uses padding rather than a
@@ -214,12 +214,12 @@ func (r *Renderer) Render(attachments []message.Attachment, deleting, showRemove
 		}
 
 		if i == fits && len(attachments) > i {
-			chips = append(chips, lipgloss.NewStyle().Width(maxItemWidth).Render(fmt.Sprintf("%d more…", len(attachments)-fits)))
+			chips = append(chips, termstyle.NewStyle().Width(maxItemWidth).Render(fmt.Sprintf("%d more…", len(attachments)-fits)))
 			break
 		}
 	}
 
-	return lipgloss.JoinHorizontal(lipgloss.Left, chips...)
+	return termstyle.JoinHorizontal(termstyle.Left, chips...)
 }
 
 // HitTestRemove returns the index of the attachment whose remove button
@@ -233,7 +233,7 @@ func (r *Renderer) HitTestRemove(_ []message.Attachment, x int) int {
 	return -1
 }
 
-func (r *Renderer) icon(a message.Attachment) lipgloss.Style {
+func (r *Renderer) icon(a message.Attachment) termstyle.Style {
 	if a.IsImage() {
 		return r.imageStyle
 	}

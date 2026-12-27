@@ -12,11 +12,11 @@ import (
 	"strings"
 	"testing"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/ansi/kitty"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/stretchr/testify/require"
 )
 
@@ -43,7 +43,7 @@ func testRectPNGBytes(t *testing.T, w, h int) []byte {
 	return buf.Bytes()
 }
 
-func collectSequenceMsgs(cmd tea.Cmd) []tea.Msg {
+func collectSequenceMsgs(cmd tuiloop.Cmd) []tuiloop.Msg {
 	if cmd == nil {
 		return nil
 	}
@@ -52,15 +52,15 @@ func collectSequenceMsgs(cmd tea.Cmd) []tea.Msg {
 		return nil
 	}
 	rv := reflect.ValueOf(msg)
-	if rv.Kind() == reflect.Slice && rv.Type().Elem() == reflect.TypeFor[tea.Cmd]() {
-		var out []tea.Msg
+	if rv.Kind() == reflect.Slice && rv.Type().Elem() == reflect.TypeFor[tuiloop.Cmd]() {
+		var out []tuiloop.Msg
 		for i := range rv.Len() {
-			sub, _ := rv.Index(i).Interface().(tea.Cmd)
+			sub, _ := rv.Index(i).Interface().(tuiloop.Cmd)
 			out = append(out, collectSequenceMsgs(sub)...)
 		}
 		return out
 	}
-	return []tea.Msg{msg}
+	return []tuiloop.Msg{msg}
 }
 
 func TestCachePreviewBytesAndRenderInlinePreview(t *testing.T) {
@@ -112,7 +112,7 @@ func TestTransmitPreviewBase64KittyVirtualPlacementAndScreenBuffer(t *testing.T)
 	msgs := collectSequenceMsgs(cmd)
 	require.Len(t, msgs, 2)
 
-	rawMsg, ok := msgs[0].(tea.RawMsg)
+	rawMsg, ok := msgs[0].(tuiloop.RawMsg)
 	require.True(t, ok, "first message in sequence must be tea.RawMsg")
 	payload, ok := rawMsg.Msg.(string)
 	require.True(t, ok)
@@ -136,8 +136,8 @@ func TestTransmitPreviewBase64KittyVirtualPlacementAndScreenBuffer(t *testing.T)
 
 	// Verify both WcWidth and GraphemeWidth measure every placeholder cell as width 1
 	// and preserve the 24-bit foreground RGB image ID even after lipgloss panel wrapping.
-	panel := lipgloss.NewStyle().
-		Background(lipgloss.Color("#1e1e24")).
+	panel := termstyle.NewStyle().
+		Background(termstyle.Color("#1e1e24")).
 		Padding(0, 1).
 		Width(24).
 		Render(rendered)
@@ -148,9 +148,9 @@ func TestTransmitPreviewBase64KittyVirtualPlacementAndScreenBuffer(t *testing.T)
 	wantB := uint8(wantID & 0xff)
 
 	for _, method := range []ansi.Method{ansi.WcWidth, ansi.GraphemeWidth} {
-		buf := uv.NewScreenBuffer(24, 10)
+		buf := termbuf.NewScreenBuffer(24, 10)
 		buf.Method = method
-		uv.NewStyledString(panel).Draw(buf, buf.Bounds())
+		termbuf.NewStyledString(panel).Draw(buf, buf.Bounds())
 
 		for y := range 10 {
 			for x := range 10 {

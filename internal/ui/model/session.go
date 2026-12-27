@@ -9,9 +9,9 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/agent"
 	"github.com/example-git/crux/internal/agent/tools"
 	"github.com/example-git/crux/internal/diff"
@@ -78,7 +78,7 @@ type SessionFile struct {
 //
 // Presence is reported only after Update accepts this captured load. An old
 // completion cannot change presence or install history in another workspace.
-func (m *UI) loadSession(sessionID string) tea.Cmd {
+func (m *UI) loadSession(sessionID string) tuiloop.Cmd {
 	ws := m.com.Workspace
 	id := ws.AuthenticationWorkspaceID()
 	m.sessionLoadGeneration++
@@ -86,8 +86,8 @@ func (m *UI) loadSession(sessionID string) tea.Cmd {
 	return loadSessionCommand(ws, id, generation, sessionID)
 }
 
-func loadSessionCommand(ws workspace.Workspace, id string, generation uint64, sessionID string) tea.Cmd {
-	return func() tea.Msg {
+func loadSessionCommand(ws workspace.Workspace, id string, generation uint64, sessionID string) tuiloop.Cmd {
+	return func() tuiloop.Msg {
 		result := loadSessionMsg{source: ws, workspaceID: id, generation: generation}
 		ctx := workspace.ContextWithSessionWorkspace(context.Background(), id)
 		value, err := ws.GetSession(ctx, sessionID)
@@ -147,7 +147,7 @@ func loadNestedSessionMessages(ctx context.Context, ws workspace.Workspace, mess
 // viewing. Errors are logged at debug only; the call is a hint
 // for server-side presence tracking, not correctness-critical
 // state.
-func (m *UI) reportCurrentSession(sessionID string) tea.Cmd {
+func (m *UI) reportCurrentSession(sessionID string) tuiloop.Cmd {
 	ws := m.com.Workspace
 	id := ws.AuthenticationWorkspaceID()
 	if m.sessionPresenceGeneration == nil {
@@ -156,7 +156,7 @@ func (m *UI) reportCurrentSession(sessionID string) tea.Cmd {
 	current := m.sessionPresenceGeneration
 	generation := current.Add(1)
 	ctx := workspace.ContextWithSessionSelection(context.Background(), id, current, generation)
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		if current.Load() != generation {
 			return nil
 		}
@@ -220,7 +220,7 @@ func loadSessionFiles(ctx context.Context, ws workspace.Workspace, sessionID str
 // handleFileEvent processes file change events and updates the session file
 // list incrementally for the changed file path when possible, falling back to
 // a full reload only for unseen non-initial versions.
-func (m *UI) handleFileEvent(file history.File) tea.Cmd {
+func (m *UI) handleFileEvent(file history.File) tuiloop.Cmd {
 	if m.session == nil || file.SessionID != m.session.ID {
 		return nil
 	}
@@ -240,7 +240,7 @@ func (m *UI) handleFileEvent(file history.File) tea.Cmd {
 	}
 	if existingIdx >= 0 || file.Version == history.InitialVersion {
 		snapshot := slices.Clone(m.sessionFiles)
-		return func() tea.Msg {
+		return func() tuiloop.Msg {
 			if existingIdx >= 0 {
 				entry := snapshot[existingIdx]
 				if file.Version < entry.FirstVersion.Version {
@@ -280,7 +280,7 @@ func (m *UI) handleFileEvent(file history.File) tea.Cmd {
 		}
 	}
 
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		ctx := workspace.ContextWithSessionWorkspace(context.Background(), id)
 		sessionFiles, err := loadSessionFiles(ctx, ws, sessionID)
 		return sessionFilesUpdatesMsg{
@@ -306,7 +306,7 @@ func (m *UI) filesInfo(cwd string, width, maxItems int, isSection bool) string {
 		}
 		title = common.Section(t, fmt.Sprintf("%s Modified Files", indicator), width, fmt.Sprintf("%d", fileChangeCount(m.sessionFiles)))
 		if m.sidebarFilesCollapsed {
-			return lipgloss.NewStyle().Width(width).Render(title)
+			return termstyle.NewStyle().Width(width).Render(title)
 		}
 	}
 	list := t.Files.EmptyMessage.Render("None")
@@ -325,7 +325,7 @@ func (m *UI) filesInfo(cwd string, width, maxItems int, isSection bool) string {
 		list = fileListWithSelection(t, cwd, filesWithChanges, width, maxItems, selectedIdx)
 	}
 
-	return lipgloss.NewStyle().Width(width).Render(fmt.Sprintf("%s\n\n%s", title, list))
+	return termstyle.NewStyle().Width(width).Render(fmt.Sprintf("%s\n\n%s", title, list))
 }
 
 // fileList renders a list of files with their diff statistics, truncating to
@@ -374,7 +374,7 @@ func fileListWithSelection(t *styles.Styles, cwd string, filesWithChanges []Sess
 		if extraContent != "" {
 			suffix = " " + extraContent
 		}
-		maxPathWidth := max(width-lipgloss.Width(prefix)-lipgloss.Width(suffix), 0)
+		maxPathWidth := max(width-termstyle.Width(prefix)-termstyle.Width(suffix), 0)
 		filePath = ansi.Truncate(filePath, maxPathWidth, "…")
 
 		pathStyle := t.Files.Path
@@ -395,16 +395,16 @@ func fileListWithSelection(t *styles.Styles, cwd string, filesWithChanges []Sess
 		renderedFiles = append(renderedFiles, t.Files.TruncationHint.Render(fmt.Sprintf("…and %d more", remaining)))
 	}
 
-	return lipgloss.JoinVertical(lipgloss.Left, renderedFiles...)
+	return termstyle.JoinVertical(termstyle.Left, renderedFiles...)
 }
 
 // startLSPs starts LSP servers for the given file paths.
-func (m *UI) startLSPs(paths []string) tea.Cmd {
+func (m *UI) startLSPs(paths []string) tuiloop.Cmd {
 	if len(paths) == 0 {
 		return nil
 	}
 
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		ctx := context.Background()
 		for _, path := range paths {
 			m.com.Workspace.LSPStart(ctx, path)

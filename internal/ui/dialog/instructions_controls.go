@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/proto"
 	"github.com/example-git/crux/internal/providerregistry"
@@ -33,7 +33,7 @@ type ActionInstructionControlsLoaded struct {
 
 // LoadRuntimeControls starts a read without doing I/O on the UI thread. Every
 // row, including host controls, comes from the workspace's accepted state.
-func (d *Instructions) LoadRuntimeControls() tea.Cmd {
+func (d *Instructions) LoadRuntimeControls() tuiloop.Cmd {
 	var targets []config.RuntimeControlTarget
 	for index := range d.items {
 		item := &d.items[index]
@@ -59,7 +59,7 @@ func (d *Instructions) LoadRuntimeControls() tea.Cmd {
 		},
 	}
 	ws := d.com.Workspace
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		for _, target := range targets {
 			result := instructionControlResult{target: target}
 			result.err = message.operation.validateSelection(ws)
@@ -120,7 +120,7 @@ func (d *Instructions) CompleteRuntimeControls(msg ActionInstructionControlsLoad
 // RefreshRuntimeControlsAfter refreshes sibling effective values when a global
 // override changed. The successful row keeps its acknowledged value while read
 // work is pending.
-func (d *Instructions) RefreshRuntimeControlsAfter(msg ActionInstructionMutationCompleted) tea.Cmd {
+func (d *Instructions) RefreshRuntimeControlsAfter(msg ActionInstructionMutationCompleted) tuiloop.Cmd {
 	if msg.Operation.mutation.kind != instrMetadataValue {
 		return nil
 	}

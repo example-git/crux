@@ -3,8 +3,8 @@ package dialog
 import (
 	"testing"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/stats"
 	"github.com/example-git/crux/internal/storagecleanup"
@@ -95,23 +95,23 @@ func TestSettingsTabSwitchingAndDraw(t *testing.T) {
 		},
 	})
 
-	area := uv.Rect(0, 0, 120, 40)
+	area := termbuf.Rect(0, 0, 120, 40)
 	for i, keyStr := range []string{"1", "2", "3", "4", "5", "6"} {
-		dlg.HandleMsg(tea.KeyPressMsg{Code: rune(keyStr[0]), Text: keyStr})
+		dlg.HandleMsg(tuiloop.KeyPressMsg{Code: rune(keyStr[0]), Text: keyStr})
 		require.Equal(t, SettingsTab(i), dlg.tab)
-		scr := uv.NewScreenBuffer(120, 40)
+		scr := termbuf.NewScreenBuffer(120, 40)
 		cur := dlg.Draw(scr, area)
 		require.Nil(t, cur)
 	}
 	require.True(t, dlg.FullScreen())
 
 	// Clicking tab headers switches tabs and PointerAt marks tab targets.
-	scr := uv.NewScreenBuffer(160, 50)
-	dlg.Draw(scr, uv.Rect(0, 0, 160, 50))
+	scr := termbuf.NewScreenBuffer(160, 50)
+	dlg.Draw(scr, termbuf.Rect(0, 0, 160, 50))
 	require.Len(t, dlg.tabSpans, 6)
 	target := dlg.tabSpans[int(SettingsTabTools)]
 	require.True(t, dlg.PointerAt(target.Min.X, target.Min.Y))
-	dlg.HandleMsg(tea.MouseClickMsg{X: target.Min.X, Y: target.Min.Y, Button: uv.MouseLeft})
+	dlg.HandleMsg(tuiloop.MouseClickMsg{X: target.Min.X, Y: target.Min.Y, Button: termbuf.MouseLeft})
 	require.Equal(t, SettingsTabTools, dlg.tab)
 }
 
@@ -120,7 +120,7 @@ func TestSettingsSavesToGlobalScope(t *testing.T) {
 	dlg, ws := newSettingsTestDialog(t, SettingsTabGeneral)
 
 	// Row 0: Delivery mode toggle -> writes to ScopeGlobal and returns sync action.
-	act := dlg.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter})
+	act := dlg.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})
 	syncAct, ok := act.(ActionSettingsSyncUI)
 	require.True(t, ok)
 	require.Equal(t, "steer", syncAct.DeliveryMode)
@@ -129,14 +129,14 @@ func TestSettingsSavesToGlobalScope(t *testing.T) {
 	require.Equal(t, "options.tui.delivery_mode", ws.writes[0].field)
 
 	// Row 1: Default execution mode cycle -> writes options.execution_mode.
-	dlg.HandleMsg(tea.KeyPressMsg{Code: tea.KeyDown})
-	dlg.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter})
+	dlg.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyDown})
+	dlg.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})
 	require.Equal(t, "options.execution_mode", ws.writes[len(ws.writes)-1].field)
 	require.Equal(t, config.ExecutionModeLocalDaemon, ws.writes[len(ws.writes)-1].value)
 
 	// Row 2: Compact mode toggle -> writes to ScopeGlobal via SetCompactMode.
-	dlg.HandleMsg(tea.KeyPressMsg{Code: tea.KeyDown})
-	act = dlg.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter})
+	dlg.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyDown})
+	act = dlg.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})
 	syncAct, ok = act.(ActionSettingsSyncUI)
 	require.True(t, ok)
 	require.NotNil(t, syncAct.CompactMode)
@@ -146,8 +146,8 @@ func TestSettingsSavesToGlobalScope(t *testing.T) {
 	require.True(t, ws.compactCalls[0].value)
 
 	// Row 3: Adaptive terminal theme toggle -> writes to ScopeGlobal and returns sync action.
-	dlg.HandleMsg(tea.KeyPressMsg{Code: tea.KeyDown})
-	act = dlg.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter})
+	dlg.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyDown})
+	act = dlg.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})
 	syncAct, ok = act.(ActionSettingsSyncUI)
 	require.True(t, ok)
 	require.NotNil(t, syncAct.AdaptiveTheme)
@@ -158,9 +158,9 @@ func TestSettingsSavesToGlobalScope(t *testing.T) {
 	require.Equal(t, true, lastWrite.value)
 
 	// Switch to Summarization tab (3) and toggle Auto-summarization -> ScopeGlobal.
-	dlg.HandleMsg(tea.KeyPressMsg{Code: '3', Text: "3"})
+	dlg.HandleMsg(tuiloop.KeyPressMsg{Code: '3', Text: "3"})
 	require.Equal(t, SettingsTabSummarization, dlg.tab)
-	dlg.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter})
+	dlg.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})
 	require.GreaterOrEqual(t, len(ws.writes), 2)
 	last := ws.writes[len(ws.writes)-1]
 	require.Equal(t, config.ScopeGlobal, last.scope)
@@ -168,18 +168,18 @@ func TestSettingsSavesToGlobalScope(t *testing.T) {
 	require.Equal(t, true, last.value)
 
 	// Switch to Storage tab (4) and toggle Auto-cleanup -> ScopeGlobal.
-	dlg.HandleMsg(tea.KeyPressMsg{Code: '4', Text: "4"})
+	dlg.HandleMsg(tuiloop.KeyPressMsg{Code: '4', Text: "4"})
 	require.Equal(t, SettingsTabStorage, dlg.tab)
-	dlg.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter})
+	dlg.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})
 	last = ws.writes[len(ws.writes)-1]
 	require.Equal(t, config.ScopeGlobal, last.scope)
 	require.Equal(t, "options.storage_cleanup.enabled", last.field)
 	require.Equal(t, false, last.value)
 
 	// Switch to Panels tab (6) and open first panel (ServerConnections).
-	dlg.HandleMsg(tea.KeyPressMsg{Code: '6', Text: "6"})
+	dlg.HandleMsg(tuiloop.KeyPressMsg{Code: '6', Text: "6"})
 	require.Equal(t, SettingsTabPanels, dlg.tab)
-	act = dlg.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter})
+	act = dlg.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})
 	openAct, ok := act.(ActionSettingsOpenPanel)
 	require.True(t, ok)
 	require.Equal(t, ServerConnectionsID, openAct.DialogID)
@@ -201,7 +201,7 @@ func TestSettingsToolsToggleGroupsAndIndividualExpand(t *testing.T) {
 	}
 	require.GreaterOrEqual(t, editIdx, 0)
 	dlg.toolsCursor = editIdx
-	dlg.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter})
+	dlg.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})
 	require.NotEmpty(t, ws.writes)
 	w := ws.writes[len(ws.writes)-1]
 	require.Equal(t, config.ScopeWorkspace, w.scope)
@@ -220,7 +220,7 @@ func TestSettingsToolsToggleGroupsAndIndividualExpand(t *testing.T) {
 	require.Equal(t, toolStateOn, dlg.toolsRows[writeIdx].state)
 	require.Equal(t, "@edit", dlg.toolsRows[writeIdx].inheritedVia)
 	dlg.toolsCursor = writeIdx
-	dlg.HandleMsg(tea.KeyPressMsg{Code: ' ', Text: " "})
+	dlg.HandleMsg(tuiloop.KeyPressMsg{Code: ' ', Text: " "})
 	w = ws.writes[len(ws.writes)-1]
 	require.Equal(t, "options.blocked_tools", w.field)
 	got := w.value.([]string)
@@ -230,8 +230,8 @@ func TestSettingsToolsToggleGroupsAndIndividualExpand(t *testing.T) {
 	require.Contains(t, got, "multiedit")
 
 	// Switch to Whitelist + Global scope and toggle @web.
-	dlg.HandleMsg(tea.KeyPressMsg{Code: 'w', Text: "w"})
-	dlg.HandleMsg(tea.KeyPressMsg{Code: 'g', Text: "g"})
+	dlg.HandleMsg(tuiloop.KeyPressMsg{Code: 'w', Text: "w"})
+	dlg.HandleMsg(tuiloop.KeyPressMsg{Code: 'g', Text: "g"})
 	webIdx := -1
 	for i, r := range dlg.toolsRows {
 		if r.kind == toolRowGroup && r.id == "@web" {
@@ -241,16 +241,16 @@ func TestSettingsToolsToggleGroupsAndIndividualExpand(t *testing.T) {
 	}
 	require.GreaterOrEqual(t, webIdx, 0)
 	dlg.toolsCursor = webIdx
-	dlg.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter})
+	dlg.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})
 	w = ws.writes[len(ws.writes)-1]
 	require.Equal(t, config.ScopeGlobal, w.scope)
 	require.Equal(t, "options.enabled_tools", w.field)
 	require.Equal(t, []string{"@web"}, w.value)
 
 	// Clicking row 10 in General opens Tools tab in Whitelist mode.
-	dlg.HandleMsg(tea.KeyPressMsg{Code: '1', Text: "1"})
+	dlg.HandleMsg(tuiloop.KeyPressMsg{Code: '1', Text: "1"})
 	dlg.genCursor = 10
-	dlg.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter})
+	dlg.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})
 	require.Equal(t, SettingsTabTools, dlg.tab)
 	require.Equal(t, toolPolicyWhitelist, dlg.toolsMode)
 }
@@ -259,8 +259,8 @@ func TestSettingsRightPaneWordWrapsWithoutTruncation(t *testing.T) {
 	t.Parallel()
 	dlg, _ := newSettingsTestDialog(t, SettingsTabGeneral)
 	dlg.genCursor = 10
-	scr := uv.NewScreenBuffer(80, 28)
-	dlg.Draw(scr, uv.Rect(0, 0, 80, 28))
+	scr := termbuf.NewScreenBuffer(80, 28)
+	dlg.Draw(scr, termbuf.Rect(0, 0, 80, 28))
 	rendered := scr.Render()
 	require.Contains(t, rendered, "Project Allowed Tools")
 	require.Contains(t, rendered, "toggle")
@@ -270,8 +270,8 @@ func TestSettingsRightPaneWordWrapsWithoutTruncation(t *testing.T) {
 func TestSettingsToolsClickablePillsAndRows(t *testing.T) {
 	t.Parallel()
 	dlg, ws := newSettingsTestDialog(t, SettingsTabTools)
-	scr := uv.NewScreenBuffer(140, 40)
-	dlg.Draw(scr, uv.Rect(0, 0, 140, 40))
+	scr := termbuf.NewScreenBuffer(140, 40)
+	dlg.Draw(scr, termbuf.Rect(0, 0, 140, 40))
 
 	require.Len(t, dlg.toolsModeSpans, 3)
 	require.Len(t, dlg.toolsScopeSpans, 2)
@@ -280,19 +280,19 @@ func TestSettingsToolsClickablePillsAndRows(t *testing.T) {
 	// Click Whitelist pill.
 	wl := dlg.toolsModeSpans[1]
 	require.True(t, dlg.PointerAt(wl.Min.X, wl.Min.Y))
-	dlg.HandleMsg(tea.MouseClickMsg{X: wl.Min.X, Y: wl.Min.Y, Button: uv.MouseLeft})
+	dlg.HandleMsg(tuiloop.MouseClickMsg{X: wl.Min.X, Y: wl.Min.Y, Button: termbuf.MouseLeft})
 	require.Equal(t, toolPolicyWhitelist, dlg.toolsMode)
 
 	// Click Global scope pill.
 	gl := dlg.toolsScopeSpans[1]
 	require.True(t, dlg.PointerAt(gl.Min.X, gl.Min.Y))
-	dlg.HandleMsg(tea.MouseClickMsg{X: gl.Min.X, Y: gl.Min.Y, Button: uv.MouseLeft})
+	dlg.HandleMsg(tuiloop.MouseClickMsg{X: gl.Min.X, Y: gl.Min.Y, Button: termbuf.MouseLeft})
 	require.Equal(t, config.ScopeGlobal, dlg.toolsScope)
 
 	// Click first selectable tool row.
 	rowSpan := dlg.toolsRowSpans[0]
 	require.True(t, dlg.PointerAt(rowSpan.rect.Min.X, rowSpan.rect.Min.Y))
-	dlg.HandleMsg(tea.MouseClickMsg{X: rowSpan.rect.Min.X, Y: rowSpan.rect.Min.Y, Button: uv.MouseLeft})
+	dlg.HandleMsg(tuiloop.MouseClickMsg{X: rowSpan.rect.Min.X, Y: rowSpan.rect.Min.Y, Button: termbuf.MouseLeft})
 	require.NotEmpty(t, ws.writes)
 	last := ws.writes[len(ws.writes)-1]
 	require.Equal(t, config.ScopeGlobal, last.scope)
@@ -306,43 +306,43 @@ func TestProviderStudioFullScreenClickableTabs(t *testing.T) {
 	studio := NewProviderStudio(&common.Common{Workspace: ws, Styles: &theme}, false)
 	require.True(t, studio.FullScreen())
 
-	scr := uv.NewScreenBuffer(140, 40)
-	studio.Draw(scr, uv.Rect(0, 0, 140, 40))
+	scr := termbuf.NewScreenBuffer(140, 40)
+	studio.Draw(scr, termbuf.Rect(0, 0, 140, 40))
 	require.Len(t, studio.tabSpans, len(studioTabLabels))
 
 	target := studio.tabSpans[int(studioTabQuickSetup)]
 	require.True(t, studio.PointerAt(target.Min.X, target.Min.Y))
-	studio.HandleMsg(tea.MouseClickMsg{X: target.Min.X, Y: target.Min.Y, Button: uv.MouseLeft})
+	studio.HandleMsg(tuiloop.MouseClickMsg{X: target.Min.X, Y: target.Min.Y, Button: termbuf.MouseLeft})
 	require.Equal(t, studioTabQuickSetup, studio.tab)
 }
 
 func TestSettingsStartupActivePillAndMouseRows(t *testing.T) {
 	t.Parallel()
 	dlg, ws := newSettingsTestDialog(t, SettingsTabTools)
-	scr := uv.NewScreenBuffer(140, 40)
-	dlg.Draw(scr, uv.Rect(0, 0, 140, 40))
+	scr := termbuf.NewScreenBuffer(140, 40)
+	dlg.Draw(scr, termbuf.Rect(0, 0, 140, 40))
 	require.Len(t, dlg.toolsModeSpans, 3)
 
 	// Switch to 3rd pill (Startup Active) and verify 'a' sets ["*"] and 'r' resets to baseline.
 	st := dlg.toolsModeSpans[2]
-	dlg.HandleMsg(tea.MouseClickMsg{X: st.Min.X, Y: st.Min.Y, Button: uv.MouseLeft})
+	dlg.HandleMsg(tuiloop.MouseClickMsg{X: st.Min.X, Y: st.Min.Y, Button: termbuf.MouseLeft})
 	require.Equal(t, toolPolicyStartup, dlg.toolsMode)
-	dlg.HandleMsg(tea.KeyPressMsg{Code: 'a', Text: "a"})
+	dlg.HandleMsg(tuiloop.KeyPressMsg{Code: 'a', Text: "a"})
 	w := ws.writes[len(ws.writes)-1]
 	require.Equal(t, "options.default_active_tools", w.field)
 	require.Equal(t, []string{"*"}, w.value)
-	dlg.HandleMsg(tea.KeyPressMsg{Code: 'r', Text: "r"})
+	dlg.HandleMsg(tuiloop.KeyPressMsg{Code: 'r', Text: "r"})
 	w = ws.writes[len(ws.writes)-1]
 	require.Equal(t, "options.default_active_tools", w.field)
 	require.Equal(t, []string{}, w.value)
 
 	// Click row 0 on General tab to toggle delivery mode.
-	dlg.HandleMsg(tea.KeyPressMsg{Code: '1', Text: "1"})
-	dlg.Draw(scr, uv.Rect(0, 0, 140, 40))
+	dlg.HandleMsg(tuiloop.KeyPressMsg{Code: '1', Text: "1"})
+	dlg.Draw(scr, termbuf.Rect(0, 0, 140, 40))
 	require.NotEmpty(t, dlg.bodyRowSpans)
 	r0 := dlg.bodyRowSpans[0]
 	require.True(t, dlg.PointerAt(r0.rect.Min.X, r0.rect.Min.Y))
-	act := dlg.HandleMsg(tea.MouseClickMsg{X: r0.rect.Min.X, Y: r0.rect.Min.Y, Button: uv.MouseLeft})
+	act := dlg.HandleMsg(tuiloop.MouseClickMsg{X: r0.rect.Min.X, Y: r0.rect.Min.Y, Button: termbuf.MouseLeft})
 	syncAct, ok := act.(ActionSettingsSyncUI)
 	require.True(t, ok)
 	require.Equal(t, "steer", syncAct.DeliveryMode)

@@ -12,7 +12,7 @@ credentials entirely on the client.
 
 ## Pair a client
 
-On the server:
+First-time setup on the server host:
 
 ```sh
 crux server setup \
@@ -21,24 +21,41 @@ crux server setup \
   --workspace-root /srv/projects
 ```
 
-Setup prints a `crux connections pair NAME SETUP_CODE` command for the client.
-Use a reachable advertised host and port; a wildcard listen address cannot be
-advertised. The default enrollment lifetime is ten minutes, configurable with
-`--enrollment-ttl`. Enrollment uses a separate temporary listener, not a route
-on the normal daemon API.
+In an interactive terminal you can run `crux server setup` without `--advertise`
+and pick from detected non-loopback interfaces. Non-interactive wildcard binds
+require `--advertise tcp://HOST:PORT`. The default enrollment lifetime is ten
+minutes (`--enrollment-ttl`). Enrollment uses a separate temporary listener, not
+a route on the normal daemon API.
+
+Setup prints a one-time command for the client:
+
+```sh
+crux connect NAME --pair SETUP_CODE
+# (equivalent: crux connections pair NAME SETUP_CODE)
+```
+
+To add another client to an already-running server with zero downtime:
+
+```sh
+crux server pair
+```
+
+(Or open `alt+c` → **4 Pair Incoming Clients** → `g` inside Crux.) If
+`crux server setup` detects the OS user service is already active, it switches
+to live `crux server pair` automatically.
 
 The client verifies the pinned server certificate and saves a private pending
-identity before submitting its public certificate. On the server terminal,
-review the candidate name, client fingerprint, server fingerprint, endpoint and
-expiry. Enter `y` or `yes` to approve that exact candidate. A setup code alone
-does not bypass this local approval. Denial, cancellation, expiry or exhausted
-failure budgets prevent a later authorization commit.
+identity before submitting its public certificate. Single-use setup tokens
+authorize automatically by default; pass `--require-confirm` on `setup` or
+`pair` to require interactive `[y/N]` approval showing candidate name, client
+fingerprint, server fingerprint, endpoint, and expiry. Denial, cancellation,
+expiry, or exhausted failure budgets prevent authorization commit.
 
 After authorization, the client promotes the retained identity to its saved
-connection and checks that the same pinned server currently authorizes it. On
-Linux, setup normally installs and starts the user service. `--foreground` runs
-in the current terminal; unsupported service-management platforms also use the
-foreground server.
+connection and verifies the pinned server currently authorizes it. On macOS
+(`launchd`) and Linux (`systemd`, `OpenRC`, `runit`), `setup` normally installs
+and starts the user service automatically; `--foreground` runs in the current
+terminal instead.
 
 If authorization succeeded but service installation failed, retain the saved or
 pending identity. The setup error includes the daemon-install recovery command.
@@ -101,17 +118,28 @@ Private client and server identity keys stay on the machine that creates them.
 Losing a client key requires a newly approved identity and explicit revocation
 of the old principal. Replacing the server identity invalidates existing pins
 and requires an explicit new pairing. Provider/account backups and pairing
+
+### Quick delete & host reset
+
+- **Client saved servers (`alt+c` → 1 Remote Servers):** press `del`/`backspace`/`x` to remove with confirmation, `X`/`ctrl+d` for instant delete, `C` to prune offline servers, or click `[✕]` on a row. From the CLI, `crux connections remove [name...]` accepts multiple names plus `--offline` and `--all`.
+- **Reset server or full config:** run `crux server reset` (stops/uninstalls the OS service and clears the server mTLS identity, authorized clients, and revocation history while preserving outbound client connections), or `crux server reset --all-config` to also clear saved connections and back up/reset global `crux.json`/`cruxrc` under `~/.ai-cli/backups/`. In the TUI, press `X` on **3 Server Service** or **4 Pair Incoming Clients**, or use **Settings (`1 General`) → Reset User Config**.
 identity backups serve different purposes.
 
 ## Connect and select authority
 
 ```sh
-crux --connection NAME
+crux connect NAME        # or: crux --connection NAME
+crux connect             # open the full-screen Server & Connections hub (alt+c in TUI)
+crux --local             # force local in-process mode
 ```
 
-Without an explicit workspace flag, the client opens the remote workspace menu.
-It lists the authenticated principal's workspaces and provides a bounded
-directory browser. `--cwd`, `--data-dir`, `--session`, `--continue`, `--yolo` or
+Without an explicit workspace flag, the client opens the full-screen remote
+workspace screen. It lists active and idle workspaces alongside a scrollable
+directory browser (`1`/`2` or `Tab` switches tabs, `Enter` or click opens a
+workspace or directory, `Backspace` moves to parent, `←`/`→` switches
+configured roots, `/` filters, `o` opens the current directory, `n` creates or
+clones a project, `d` closes an idle workspace, mouse wheel / `PgUp`/`PgDn`
+scroll). `--cwd`, `--data-dir`, `--session`, `--continue`, `--yolo`, or
 `--channels` selects the direct workspace flow instead.
 
 New workspaces created through a saved connection use client-owned provider

@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/agent"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/history"
@@ -88,7 +88,7 @@ func newAuthoritySessionUI(t *testing.T, id string) (*UI, *authoritySessionWorks
 	return ui, ws
 }
 
-func authoritySessionLoad(t *testing.T, ws *authoritySessionWorkspace, command tea.Cmd) loadSessionMsg {
+func authoritySessionLoad(t *testing.T, ws *authoritySessionWorkspace, command tuiloop.Cmd) loadSessionMsg {
 	t.Helper()
 	ws.io = true
 	defer func() { ws.io = false }()

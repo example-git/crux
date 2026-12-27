@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"github.com/charmbracelet/x/ansi"
-	"github.com/example-git/crux/foundation/bubbles/textarea"
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
+	"github.com/example-git/crux/foundation/tuiwidgets/textarea"
 	"github.com/stretchr/testify/require"
 
 	"github.com/example-git/crux/internal/agent"
@@ -213,12 +213,12 @@ func warmCaches(m *UI, busy bool) {
 // runCmds executes a command tree the way the Bubble Tea runtime would,
 // feeding cache-refresh messages back into Update. Other leaf commands are
 // executed (for their side effects on the stub) but their messages dropped.
-func runCmds(m *UI, cmd tea.Cmd) {
+func runCmds(m *UI, cmd tuiloop.Cmd) {
 	if cmd == nil {
 		return
 	}
 	switch msg := cmd().(type) {
-	case tea.BatchMsg:
+	case tuiloop.BatchMsg:
 		for _, c := range msg {
 			runCmds(m, c)
 		}
@@ -236,7 +236,7 @@ type recordingNotificationBackend struct {
 	notifications []notification.Notification
 }
 
-func (b *recordingNotificationBackend) Send(value notification.Notification) tea.Cmd {
+func (b *recordingNotificationBackend) Send(value notification.Notification) tuiloop.Cmd {
 	b.notifications = append(b.notifications, value)
 	return nil
 }
@@ -250,14 +250,14 @@ func TestControlArrowDownFromPopulatedEditorOpensTasksWhenPresent(t *testing.T) 
 	model.textarea.SetValue("draft prompt")
 	model.promptHistory.index = -1
 
-	command := model.handleKeyPressMsg(tea.KeyPressMsg{Code: tea.KeyDown, Mod: tea.ModCtrl})
+	command := model.handleKeyPressMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyDown, Mod: tuiloop.ModCtrl})
 	require.NotNil(t, command)
 	require.Zero(t, workspace.taskListCalls)
 	var availability tasksAvailabilityMsg
 	switch message := command().(type) {
 	case tasksAvailabilityMsg:
 		availability = message
-	case tea.BatchMsg:
+	case tuiloop.BatchMsg:
 		for _, child := range message {
 			if childMessage, matches := child().(tasksAvailabilityMsg); matches {
 				availability = childMessage
@@ -284,7 +284,7 @@ func TestArrowDownPreservesHistoryNavigationWithoutCheckingTasks(t *testing.T) {
 	require.Equal(t, "previous prompt", model.textarea.Value())
 	model.textarea.MoveToEnd()
 
-	model.handleKeyPressMsg(tea.KeyPressMsg{Code: tea.KeyDown})
+	model.handleKeyPressMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyDown})
 
 	require.Zero(t, workspace.taskListCalls)
 	require.Equal(t, "", model.textarea.Value())
@@ -308,7 +308,7 @@ func TestArrowDownDoesNotOpenTasksWhileQuestionIsActive(t *testing.T) {
 	})
 	model.activeInline.SetFocused(true)
 
-	model.handleKeyPressMsg(tea.KeyPressMsg{Code: tea.KeyDown})
+	model.handleKeyPressMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyDown})
 
 	require.Zero(t, workspace.taskListCalls)
 	require.False(t, model.dialog.ContainsDialog(dialog.TasksID))
@@ -330,13 +330,13 @@ func TestControlArrowDownOpensTasksWhileQuestionIsActive(t *testing.T) {
 	})
 	model.activeInline.SetFocused(true)
 
-	command := model.handleKeyPressMsg(tea.KeyPressMsg{Code: tea.KeyDown, Mod: tea.ModCtrl})
+	command := model.handleKeyPressMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyDown, Mod: tuiloop.ModCtrl})
 	require.NotNil(t, command)
 	var availability tasksAvailabilityMsg
 	switch message := command().(type) {
 	case tasksAvailabilityMsg:
 		availability = message
-	case tea.BatchMsg:
+	case tuiloop.BatchMsg:
 		for _, child := range message {
 			if childMessage, matches := child().(tasksAvailabilityMsg); matches {
 				availability = childMessage
@@ -363,17 +363,17 @@ func TestControlArrowDownOpensTasksWhileAutocompleteIsActive(t *testing.T) {
 	)
 	model.completionsOpen = true
 
-	model.handleKeyPressMsg(tea.KeyPressMsg{Code: tea.KeyDown})
+	model.handleKeyPressMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyDown})
 	require.Zero(t, workspace.taskListCalls)
 	require.True(t, model.completionsOpen)
 
-	command := model.handleKeyPressMsg(tea.KeyPressMsg{Code: tea.KeyDown, Mod: tea.ModCtrl})
+	command := model.handleKeyPressMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyDown, Mod: tuiloop.ModCtrl})
 	require.NotNil(t, command)
 	var availability tasksAvailabilityMsg
 	switch message := command().(type) {
 	case tasksAvailabilityMsg:
 		availability = message
-	case tea.BatchMsg:
+	case tuiloop.BatchMsg:
 		for _, child := range message {
 			if childMessage, matches := child().(tasksAvailabilityMsg); matches {
 				availability = childMessage
@@ -406,8 +406,8 @@ func TestArrowDownDoesNotOpenTasksWhileDialogIsOpen(t *testing.T) {
 			model := newBusyUI(workspace)
 			test.open(model)
 
-			model.handleKeyPressMsg(tea.KeyPressMsg{Code: tea.KeyDown})
-			model.handleKeyPressMsg(tea.KeyPressMsg{Code: tea.KeyDown, Mod: tea.ModCtrl})
+			model.handleKeyPressMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyDown})
+			model.handleKeyPressMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyDown, Mod: tuiloop.ModCtrl})
 
 			require.Zero(t, workspace.taskListCalls)
 		})
@@ -881,7 +881,7 @@ func TestEscapeCancelsAgentWithoutClearingDraft(t *testing.T) {
 	m.textarea.SetValue("keep this draft")
 	ws.resetCounters()
 
-	m.handleKeyPressMsg(tea.KeyPressMsg{Code: tea.KeyEscape})
+	m.handleKeyPressMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEscape})
 	require.Equal(t, 1, ws.cancelCalls)
 	require.Equal(t, "keep this draft", m.textarea.Value())
 	require.Zero(t, ws.clearQueueCalls)
@@ -1299,7 +1299,7 @@ func TestPlanModeUsesDistinctEditorPromptAndPreservesBangPrecedence(t *testing.T
 func TestShiftTabTogglesPlanModeBothWays(t *testing.T) {
 	ws := &countingWorkspace{ready: true}
 	m := newBusyUI(ws)
-	shiftTab := tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}
+	shiftTab := tuiloop.KeyPressMsg{Code: tuiloop.KeyTab, Mod: tuiloop.ModShift}
 
 	runCmds(m, m.handleKeyPressMsg(shiftTab))
 	require.Equal(t, 1, ws.modeCalls)
@@ -1326,7 +1326,7 @@ func TestShiftTabResetsEveryPlanStage(t *testing.T) {
 				}},
 			})
 			m.activeInline.SetFocused(true)
-			shiftTab := tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}
+			shiftTab := tuiloop.KeyPressMsg{Code: tuiloop.KeyTab, Mod: tuiloop.ModShift}
 
 			runCmds(m, m.handleKeyPressMsg(shiftTab))
 			require.Equal(t, 1, ws.modeCalls)

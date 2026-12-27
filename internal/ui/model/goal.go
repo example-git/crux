@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/session"
 	"github.com/example-git/crux/internal/workspace"
@@ -69,8 +69,8 @@ func parseGoalCommand(input string) (goalCommand, bool, error) {
 	return goalCommand{kind: goalCommandSet, objective: arguments}, true, nil
 }
 
-func runGoalCommand(workspace workspace.Workspace, current *session.Session, command goalCommand) tea.Cmd {
-	return func() tea.Msg {
+func runGoalCommand(workspace workspace.Workspace, current *session.Session, command goalCommand) tuiloop.Cmd {
+	return func() tuiloop.Msg {
 		ctx := context.Background()
 		var selected session.Session
 		created := false

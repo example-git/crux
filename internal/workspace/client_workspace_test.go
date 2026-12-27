@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/agent/notify"
 	"github.com/example-git/crux/internal/client"
 	"github.com/example-git/crux/internal/commands"
@@ -759,7 +759,7 @@ func TestClientWorkspaceReconnectRefreshesMissedConfiguration(t *testing.T) {
 	messages := make(chan ConnectionEvent, 10)
 	done := make(chan struct{})
 	go func() {
-		workspace.SubscribeEvents(func(message tea.Msg) {
+		workspace.SubscribeEvents(func(message tuiloop.Msg) {
 			if event, ok := message.(ConnectionEvent); ok {
 				messages <- event
 			}
@@ -814,7 +814,7 @@ func TestClientWorkspace_ReconnectsOnStreamDrop(t *testing.T) {
 
 	done := make(chan struct{})
 	go func() {
-		ws.runSubscription(func(tea.Msg) {})
+		ws.runSubscription(func(tuiloop.Msg) {})
 		close(done)
 	}()
 
@@ -852,7 +852,7 @@ func TestClientWorkspace_SubscriptionStopsWhenServerDown(t *testing.T) {
 
 	done := make(chan struct{})
 	go func() {
-		ws.runSubscription(func(tea.Msg) {})
+		ws.runSubscription(func(tuiloop.Msg) {})
 		close(done)
 	}()
 
@@ -1103,7 +1103,7 @@ type connectionRecorder struct {
 	events []ConnectionEvent
 }
 
-func (r *connectionRecorder) send(msg tea.Msg) {
+func (r *connectionRecorder) send(msg tuiloop.Msg) {
 	ev, ok := msg.(ConnectionEvent)
 	if !ok {
 		return
@@ -1282,7 +1282,7 @@ func TestClientWorkspace_ShutdownRetiresAfterLostCreateResponse(t *testing.T) {
 	ws := NewClientWorkspace(c, proto.Workspace{ID: "ws-1", Path: "/tmp/recover"})
 	done := make(chan struct{})
 	go func() {
-		ws.runSubscription(func(tea.Msg) {})
+		ws.runSubscription(func(tuiloop.Msg) {})
 		close(done)
 	}()
 
@@ -1434,7 +1434,7 @@ func TestClientWorkspace_ShutdownWaitsForInFlightRecovery(t *testing.T) {
 	ws := NewClientWorkspace(c, proto.Workspace{ID: "ws-1", Path: "/tmp/quit-mid-recovery"})
 	done := make(chan struct{})
 	go func() {
-		ws.runSubscription(func(tea.Msg) {})
+		ws.runSubscription(func(tuiloop.Msg) {})
 		close(done)
 	}()
 

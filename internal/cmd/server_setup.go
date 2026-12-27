@@ -33,7 +33,23 @@ var (
 var serverSetupCmd = &cobra.Command{
 	Use:   "setup",
 	Short: "Set up and pair a new authenticated Crux server",
-	Args:  cobra.NoArgs,
+	Long: `First-time host onboarding for authenticated mTLS remote access.
+
+Creates the server Ed25519 identity, opens a temporary enrollment listener, prints a
+one-time 'crux connect <name> --pair <code>' command, and installs/starts the OS user
+service (launchd on macOS; systemd/openrc/runit on Linux). Use --foreground to run in
+the current terminal instead.
+
+When --advertise is omitted in an interactive terminal, Crux prompts from detected
+non-loopback interfaces. Single-use setup tokens authorize automatically by default;
+pass --require-confirm to require interactive [y/N] approval on the server. If the user
+service is already running, setup automatically switches to zero-downtime 'crux server pair'.`,
+	Example: `  # Interactive setup (auto-detects advertise interface and installs service)
+  crux server setup
+
+  # Non-interactive setup with explicit advertise address and workspace root
+  crux server setup --host tcp://0.0.0.0:9090 --advertise tcp://192.0.2.10:9090 --workspace-root /srv/projects`,
+	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		hostURL, err := server.ParseHostURL(serverSetupHost)
 		if err != nil {

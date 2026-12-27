@@ -214,41 +214,51 @@ Crux uses `CRUX_*` environment variables and isolated Crux configuration, data, 
 
 Remote Crux servers use TLS 1.3 mutual authentication with independently generated Ed25519 client and server identities. Private keys never leave the machine that creates them.
 
-For first-time setup, run this on the server:
+### Quick start
 
-```sh
-crux server setup \
-  --host tcp://0.0.0.0:9090 \
-  --advertise tcp://server.example:9090 \
-  --workspace-root /srv/projects
-```
+1. **On the server host (first time):**
 
-The command creates the server identity, opens a temporary registration-only TLS listener, and prints one `crux connections pair NAME SETUP_CODE` command for the client. The setup code contains a short-lived single-use token and the server-certificate fingerprint. The client creates its private identity locally, pins the registration listener to that fingerprint, and sends only its public certificate. Before authorization is saved, the server terminal displays the exact client name and fingerprint, server fingerprint, endpoint and expiry for local approval. After one successful approved registration, the listener closes. Linux setup installs and starts a user service automatically; `--foreground` keeps it in the current terminal instead. On platforms without supported service management, setup continues as a foreground server.
+   ```sh
+   crux server setup
+   ```
 
-A wildcard listener cannot be advertised to clients, so `--advertise tcp://HOST:PORT` is required with `0.0.0.0` or `[::]`. The advertised port must be the port clients can reach. If setup is interrupted before registration, rerun it to produce a new one-time code. If registration completed but service installation failed, recover with `crux server daemon install --host tcp://0.0.0.0:PORT --workspace-root /srv/projects`; the identities and authorization are retained.
+   Creates the server identity, prompts for a detected non-loopback advertise interface if `--advertise` is omitted, prints a one-time `crux connect <name> --pair <setup-code>` command, and installs/starts the OS user service (`launchd` on macOS; `systemd`, `OpenRC`, or `runit` on Linux). Pass `--foreground` to run in the current terminal instead, or `--workspace-root /srv/projects` (repeatable) to expose additional browse roots. For non-interactive wildcard binds (`0.0.0.0` / `[::]`), pass `--advertise tcp://HOST:PORT` explicitly.
 
-The explicit offline fallback remains available:
+2. **On the client machine:**
 
-1. On the server, run `crux connections server-init` and give its public pairing code to the client user.
-2. On the client, run `crux connections add NAME tcp://HOST:PORT SERVER_CODE` and give the resulting public client code to the server user.
-3. On the server, run `crux connections authorize NAME CLIENT_CODE`.
-4. Start the server with `crux server --host tcp://0.0.0.0:PORT --workspace-root /srv/projects`.
+   ```sh
+   crux connect box --pair SETUP_CODE
+   ```
 
-Use `crux connections authorized` to inspect public authorization records and `crux connections revoke NAME` to revoke one. Running daemons enforce authorization changes without restart. Revocation reports durable removal separately from acknowledged cancellation and worker drain; use the printed `--operation` retry if live cleanup is not fully acknowledged.
+   Or press `alt+c` inside Crux, switch to **1 Remote Servers**, press `p`, and paste the setup code. The client pins the server certificate fingerprint, generates its own local private key, and opens the server's workspace browser once authorized. Single-use setup tokens authorize automatically by default; pass `--require-confirm` on the server to require interactive `[y/N]` approval.
 
-If pairing loses its reply or cannot finish the local save, use `crux connections pending` and `crux connections recover OPERATION_ID` to recover the exact retained key after authorization by the pinned server. An explicit alternate local name resolves a name conflict. `forget-pending --confirm-key-loss` deletes only the pending local identity and does not revoke a possible server grant.
+3. **Connect anytime / add more clients:**
 
-Connect with `crux --connection NAME`. A parameterless saved connection opens the remote workspace menu. It shows active and idle workspaces alongside a bounded server-side directory browser. Enter opens a workspace or directory, Backspace/Left moves to the parent, `[` and `]` switch configured roots, `/` filters the current listing, `o` opens the current directory as a workspace, and `r` refreshes the active pane. Gracefully exiting a workspace returns to the menu. Explicit `--cwd`, `--data-dir`, `--session`, `--continue`, `--yolo`, or `--channels` values bypass the menu and open the requested workspace directly.
+   - **Browse & open remote workspaces:** `crux connect box` (or `crux --connection box`, or `alt+c` → **2 Workspaces**).
+   - **Open a remote directory directly:** `crux connect box --cwd /srv/projects/api`.
+   - **Add another client without downtime:** run `crux server pair` on the host (or open `alt+c` → **4 Pair Incoming Clients** → `g`). If `crux server setup` detects the user service is already running, it switches to live `crux server pair` automatically.
+   - **Force local mode:** `crux --local`.
 
-The browser starts at the server user's home directory. Repeatable `--workspace-root PATH` options add explicitly permitted roots. Requested paths are resolved before access, must remain within one of those roots, and directory-entry symlinks are not followed. These roots constrain directory browsing and workspace creation. Agent tools execute with the daemon user's permissions; this setting is not a filesystem sandbox for unrestricted tools.
+Inside the full-screen remote workspace screen (`crux connect <name>`): press `1`/`2` or `Tab` (or click a tab) to switch between **Active & Idle Workspaces** and **Browse & Create Project**; `Enter` or click opens a workspace or enters a directory; `Backspace` goes to the parent; `←`/`→` cycles configured `--workspace-root` roots; `/` filters; `o` opens the current directory; `n` creates or clones a project; `d` closes an idle workspace; and mouse wheel / `PgUp`/`PgDn` scroll. Explicit `--cwd`, `--data-dir`, `--session`, `--continue`, `--yolo`, or `--channels` flags bypass the browser and attach directly.
 
-Saved connections and private identities are stored in the private Crux global data directory. Plain unauthenticated TCP is restricted to loopback use. A saved connection negotiates a client-owned runtime before transmitting private state: selected declarative provider/preset bundles, required assets, models, configuration and exact account/credential bindings. The server executes them without requiring duplicate bundle installation. Same-ID server definitions do not replace client definitions, and unavailable client authority never silently falls back to server providers or accounts.
+If setup is interrupted before registration, rerun it to generate a new one-time code. If registration succeeded but service installation failed, run `crux server daemon install --host tcp://0.0.0.0:PORT --workspace-root /srv/projects`; identities and authorizations are retained.
 
-The full client environment is not forwarded; required resolved values and declared credential inputs can be part of the private runtime. Forwarded state stays in workspace memory, outside public discovery and logged private-request traffic bodies, and is not saved into server provider/configuration/account stores. The server necessarily sees credentials while executing requests. Explicit client updates publish complete acknowledged revisions, while in-flight work keeps its captured authority. The UI displays the accepted provider source and revision.
+### Manual pairing, inspection, and recovery
 
-See [Remote workspaces and pairing](docs/remote-workspaces.md) for account changes, refresh/recovery, certificate-scoped history, disconnect grace, live revocation, pairing-key recovery and the single-owner deployment limits.
+For offline pairing without an enrollment listener:
 
-Linux service management supports systemd user services, OpenRC user services, and runit:
+1. Server: `crux connections server-init` (prints the server public pairing code).
+2. Client: `crux connections add NAME tcp://HOST:PORT SERVER_CODE` (prints the client public code).
+3. Server: `crux connections authorize NAME CLIENT_CODE`.
+4. Server: `crux server --host tcp://0.0.0.0:PORT --workspace-root /srv/projects`.
+
+Run `crux connections --help` for the grouped CLI reference:
+
+- **Client:** `crux connections pair`, `crux connections test`, `crux connections rename`, `crux connections remove [NAME...] [--offline|--all]`
+- **Server:** `crux connections authorized`, `crux connections revoke NAME` (enforced live with zero restart; use the printed `--operation` retry if drain acknowledgement is incomplete), `crux connections revocations`, `crux server reset [--all-config]` (in `alt+c`, press `del`/`x` to remove with confirm, `X`/`ctrl+d` for instant delete, `C` to prune offline, click `[✕]`, or press `X` on **3 Server Service** / **4 Pair Incoming Clients** to reset the server)
+- **Recovery:** `crux connections pending`, `crux connections recover OPERATION_ID`, `crux connections forget-pending OPERATION_ID --confirm-key-loss`
+
+### Server service management (macOS & Linux)
 
 ```sh
 crux server daemon status
@@ -257,9 +267,17 @@ crux server daemon stop
 crux server daemon restart
 crux server daemon logs --lines 100
 crux server daemon uninstall
+crux server reset              # uninstall service & reset server mTLS identity/clients
+crux server reset --all-config # also back up and reset global user config & saved connections
 ```
 
-Service metadata is stored privately so lifecycle commands only operate on the Crux-managed service path. Uninstall removes the service but retains server identities, saved connections, and authorized clients. The standalone `crux server daemon install` command remains available after manual pairing. Service management is rejected on unsupported platforms.
+macOS uses `launchd`; Linux supports `systemd`, `OpenRC`, and `runit`. Uninstall removes the service while retaining server identities, saved connections, and authorized clients; `crux server reset` clears server identity and client authorizations so you can run `crux server setup` fresh (`--all-config` also backs up `crux.json`/`cruxrc` to `~/.ai-cli/backups/` before resetting).
+
+### Security & authority summary
+
+The directory browser starts at the server user's home directory; repeatable `--workspace-root PATH` flags add permitted roots (symlinks are not followed). These roots constrain browsing and project creation, not unrestricted agent tools running as the daemon user.
+
+Saved connections and private keys live in the private Crux global data directory. Plain unauthenticated TCP is restricted to loopback. A saved connection negotiates a client-owned runtime before transmitting private state (selected declarative bundles, assets, models, config, and credential bindings), keeping forwarded state in workspace memory without persisting credentials into server stores. See [Remote workspaces and pairing](docs/remote-workspaces.md) for full details on authority, refresh/recovery, disconnect grace, live revocation, and deployment limits.
 
 ## Network diagnostics
 

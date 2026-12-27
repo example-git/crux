@@ -6,8 +6,8 @@ import (
 	"image/color"
 	"strings"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/internal/ui/styles"
 )
 
@@ -37,9 +37,9 @@ type Opts struct {
 //
 // The compact argument determines whether it renders compact for the sidebar
 // or wider for the main pane.
-func Render(base lipgloss.Style, version string, compact bool, o Opts) string {
+func Render(base termstyle.Style, version string, compact bool, o Opts) string {
 	fg := func(c color.Color, s string) string {
-		return lipgloss.NewStyle().Foreground(c).Render(s)
+		return termstyle.NewStyle().Foreground(c).Render(s)
 	}
 
 	// Title.
@@ -80,7 +80,7 @@ func Render(base lipgloss.Style, version string, compact bool, o Opts) string {
 	if plainTitle != "" {
 		wordmark = plainTitle
 	}
-	wordmarkWidth := lipgloss.Width(wordmark)
+	wordmarkWidth := termstyle.Width(wordmark)
 	centerSidebarContent := compact && (o.Title == "" || plainTitle != "" || o.Sidebar)
 	contentWidth := wordmarkWidth
 	if centerSidebarContent {
@@ -89,17 +89,17 @@ func Render(base lipgloss.Style, version string, compact bool, o Opts) string {
 	b := new(strings.Builder)
 	for r := range strings.SplitSeq(wordmark, "\n") {
 		if centerSidebarContent {
-			r = lipgloss.PlaceHorizontal(contentWidth, lipgloss.Center, r)
+			r = termstyle.PlaceHorizontal(contentWidth, termstyle.Center, r)
 		}
 		fmt.Fprintln(b, styles.ApplyForegroundGrad(base, r, o.TitleColorA, o.TitleColorB))
 	}
 	wordmark = b.String()
 
 	version = ansi.Truncate(version, contentWidth, "…") // truncate version if too long.
-	gap := max(0, wordmarkWidth-lipgloss.Width(version))
+	gap := max(0, wordmarkWidth-termstyle.Width(version))
 	metaRow := strings.Repeat(" ", gap) + fg(o.VersionColor, version)
 	if centerSidebarContent {
-		metaRow = lipgloss.PlaceHorizontal(contentWidth, lipgloss.Center, fg(o.VersionColor, version))
+		metaRow = termstyle.PlaceHorizontal(contentWidth, termstyle.Center, fg(o.VersionColor, version))
 	}
 
 	// Join the meta row and big title.
@@ -113,7 +113,7 @@ func Render(base lipgloss.Style, version string, compact bool, o Opts) string {
 		return strings.Join([]string{field, field, wordmark, field, ""}, "\n")
 	}
 
-	fieldHeight := lipgloss.Height(wordmark)
+	fieldHeight := termstyle.Height(wordmark)
 
 	// Left field.
 	leftWidth := 6
@@ -142,7 +142,7 @@ func Render(base lipgloss.Style, version string, compact bool, o Opts) string {
 
 	// Return the wide version.
 	const hGap = " "
-	logo := lipgloss.JoinHorizontal(lipgloss.Top, leftField.String(), hGap, wordmark, hGap, rightField.String())
+	logo := termstyle.JoinHorizontal(termstyle.Top, leftField.String(), hGap, wordmark, hGap, rightField.String())
 	if o.Width > 0 {
 		// Truncate the logo to the specified width.
 		lines := strings.Split(logo, "\n")
@@ -177,9 +177,9 @@ func SmallRender(t *styles.Styles, width int, o Opts) string {
 		if remaining > 0 {
 			return t.Logo.SmallDiagonals.Render(strings.Repeat("╱", remaining/2)) + " " + title + " " + t.Logo.SmallDiagonals.Render(strings.Repeat("╱", remaining-remaining/2))
 		}
-		return lipgloss.PlaceHorizontal(width, lipgloss.Center, title)
+		return termstyle.PlaceHorizontal(width, termstyle.Center, title)
 	}
-	remainingWidth := width - lipgloss.Width(title) - 1 // 1 for the space after the name
+	remainingWidth := width - termstyle.Width(title) - 1 // 1 for the space after the name
 	if remainingWidth > 0 {
 		lines := strings.Repeat("╱", remainingWidth)
 		title = fmt.Sprintf("%s %s", title, t.Logo.SmallDiagonals.Render(lines))

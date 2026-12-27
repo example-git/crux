@@ -3,7 +3,7 @@ package anim
 import (
 	"testing"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/stretchr/testify/require"
 )
 
@@ -13,7 +13,7 @@ func TestClockCoalescesAnimationsAndStops(t *testing.T) {
 	second := New(Settings{ID: "second", Size: 5})
 	require.NotNil(t, clock.Add(first.Start()().(StepMsg)))
 	require.Nil(t, clock.Add(second.Start()().(StepMsg)))
-	advance := func(step StepMsg) tea.Cmd {
+	advance := func(step StepMsg) tuiloop.Cmd {
 		if step.ID == "first" {
 			return first.Animate(step)
 		}
@@ -42,7 +42,7 @@ func TestClockKeepsNewestGenerationAndPauses(t *testing.T) {
 	require.Equal(t, current, clock.pending[current.ID])
 	require.NotNil(t, clock.Next(FrameMsg{generation: clock.generation}))
 	require.Zero(t, animation.framesSinceStart.Load())
-	require.Nil(t, clock.Advance(FrameMsg{generation: clock.generation}, func(StepMsg) tea.Cmd { return nil }))
+	require.Nil(t, clock.Advance(FrameMsg{generation: clock.generation}, func(StepMsg) tuiloop.Cmd { return nil }))
 	require.Empty(t, clock.pending)
 }
 

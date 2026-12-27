@@ -3,17 +3,19 @@ package dialog
 import (
 	"context"
 	"fmt"
+	"image"
 	"strings"
 	"unicode/utf8"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/example-git/crux/foundation/bubbles/help"
-	"github.com/example-git/crux/foundation/bubbles/key"
-	"github.com/example-git/crux/foundation/bubbles/textinput"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
+	"github.com/example-git/crux/foundation/tuiwidgets/help"
+	"github.com/example-git/crux/foundation/tuiwidgets/key"
+	"github.com/example-git/crux/foundation/tuiwidgets/textinput"
 	"github.com/example-git/crux/internal/proto"
+	"github.com/example-git/crux/internal/ui/common"
 	"github.com/example-git/crux/internal/ui/styles"
 )
 
@@ -113,12 +115,20 @@ type ServerMenu struct {
 	workspaces       []proto.Workspace
 	browser          proto.BrowserListing
 	workspaceCursor  int
+	workspaceScroll  int
 	browserCursor    int
+	browserScroll    int
+	lastListHeight   int
 	workspaceLoading bool
 	browserLoading   bool
 	workspaceError   string
 	browserError     string
 	statusText       string
+
+	tabSpans   []termbuf.Rectangle
+	hoveredTab int
+	rowSpans   []toolRowSpan
+	hoveredRow int
 
 	confirmID   string
 	confirmPath string
@@ -154,11 +164,37 @@ type serverMenuKeyMap struct {
 	Close   key.Binding
 }
 
-var _ Dialog = (*ServerMenu)(nil)
+var (
+	_ Dialog              = (*ServerMenu)(nil)
+	_ FullScreenDialog    = (*ServerMenu)(nil)
+	_ PointerTargetDialog = (*ServerMenu)(nil)
+)
 
-// NewServerMenu builds the server workspace menu dialog and returns the
+var serverMenuTabLabels = []string{
+	"1 Active & Idle Workspaces",
+	"2 Browse & Create Project",
+}
+
+// FullScreen implements [FullScreenDialog].
+func (*ServerMenu) FullScreen() bool { return true }
+
+// PointerAt implements [PointerTargetDialog].
+func (d *ServerMenu) PointerAt(x, y int) bool {
+	if hitFullScreenTab(d.tabSpans, x, y) >= 0 {
+		return true
+	}
+	pt := image.Pt(x, y)
+	for _, s := range d.rowSpans {
+		if !s.rect.Empty() && pt.In(s.rect) {
+			return true
+		}
+	}
+	return false
+}
+
+// NewServerMenu builds the full-screen server workspace menu and returns the
 // command that kicks off the initial workspace/browser loads.
-func NewServerMenu(ctx context.Context, client ServerMenuClient, connectionName, connectionAddr string) (*ServerMenu, tea.Cmd) {
+func NewServerMenu(ctx context.Context, client ServerMenuClient, connectionName, connectionAddr string) (*ServerMenu, tuiloop.Cmd) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -170,15 +206,18 @@ func NewServerMenu(ctx context.Context, client ServerMenuClient, connectionName,
 		connectionName:    connectionName,
 		connectionAddr:    connectionAddr,
 		browserSelections: make(map[string]string),
+		hoveredTab:        -1,
+		hoveredRow:        -1,
+		lastListHeight:    12,
 	}
 	d.help = help.New()
 	d.help.Styles = d.styles.DialogHelpStyles()
 	d.keyMap = serverMenuKeyMap{
-		Up:      key.NewBinding(key.WithKeys("up", "k"), key.WithHelp("↑/k", "up")),
-		Down:    key.NewBinding(key.WithKeys("down", "j"), key.WithHelp("↓/j", "down")),
-		LeftMod: key.NewBinding(key.WithKeys("left", "right"), key.WithHelp("←/→", "change")),
-		Enter:   key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "select")),
-		Tab:     key.NewBinding(key.WithKeys("tab", "shift+tab"), key.WithHelp("tab", "switch pane")),
+		Up:      key.NewBinding(key.WithKeys("up", "k"), key.WithHelp("↑/↓", "navigate")),
+		Down:    key.NewBinding(key.WithKeys("down", "j"), key.WithHelp("pgup/dn", "page")),
+		LeftMod: key.NewBinding(key.WithKeys("left", "right"), key.WithHelp("←/→", "roots")),
+		Enter:   key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "open")),
+		Tab:     key.NewBinding(key.WithKeys("tab", "shift+tab"), key.WithHelp("tab/1-2", "tabs")),
 		Open:    key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "open dir")),
 		New:     key.NewBinding(key.WithKeys("n"), key.WithHelp("n", "new project")),
 		Filter:  key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "filter")),
@@ -190,7 +229,72 @@ func NewServerMenu(ctx context.Context, client ServerMenuClient, connectionName,
 	d.projectURL = d.newProjectInput("https://example.com/user/repo.git")
 	d.workspaceLoading = true
 	d.browserLoading = true
-	return d, tea.Batch(d.loadWorkspaces(""), d.loadBrowser("", ""))
+	return d, tuiloop.Batch(d.loadWorkspaces(""), d.loadBrowser("", ""))
+}
+
+// NewPreviewServerMenu builds a populated [ServerMenu] with no live network
+// client for the embedded TUI visual audit tool (`crux demo`).
+func NewPreviewServerMenu(sty *styles.Styles, browseTab bool) *ServerMenu {
+	t := styles.ThemeForProvider("")
+	if sty != nil {
+		t = *sty
+	}
+	workspaces := make([]proto.Workspace, 0, 20)
+	for i := range 20 {
+		clients := 0
+		if i%3 == 0 {
+			clients = 1
+		}
+		workspaces = append(workspaces, proto.Workspace{
+			ID:               fmt.Sprintf("ws-preview-%02d", i+1),
+			Path:             fmt.Sprintf("/srv/projects/service-%02d", i+1),
+			ConnectedClients: clients,
+		})
+	}
+	entries := make([]proto.BrowserEntry, 0, 30)
+	for i := range 30 {
+		name := fmt.Sprintf("repo-%02d", i+1)
+		entries = append(entries, proto.BrowserEntry{
+			Name:      name,
+			Path:      "/srv/projects/" + name,
+			Directory: true,
+		})
+	}
+	mode := serverMenuWorkspaces
+	if browseTab {
+		mode = serverMenuBrowser
+	}
+	d := &ServerMenu{
+		ctx:               context.Background(),
+		styles:            &t,
+		connectionName:    "prod-gpu",
+		connectionAddr:    "tcp://10.0.0.12:9090",
+		mode:              mode,
+		workspaces:        workspaces,
+		browser:           proto.BrowserListing{Roots: []string{"/srv/projects", "/opt/services"}, Path: "/srv/projects", Parent: "/srv", Entries: entries},
+		browserSelections: make(map[string]string),
+		hoveredTab:        -1,
+		hoveredRow:        -1,
+		lastListHeight:    12,
+	}
+	d.help = help.New()
+	d.help.Styles = d.styles.DialogHelpStyles()
+	d.keyMap = serverMenuKeyMap{
+		Up:      key.NewBinding(key.WithKeys("up", "k"), key.WithHelp("↑/↓", "navigate")),
+		Down:    key.NewBinding(key.WithKeys("down", "j"), key.WithHelp("pgup/dn", "page")),
+		LeftMod: key.NewBinding(key.WithKeys("left", "right"), key.WithHelp("←/→", "roots")),
+		Enter:   key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "open")),
+		Tab:     key.NewBinding(key.WithKeys("tab", "shift+tab"), key.WithHelp("tab/1-2", "tabs")),
+		Open:    key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "open dir")),
+		New:     key.NewBinding(key.WithKeys("n"), key.WithHelp("n", "new project")),
+		Filter:  key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "filter")),
+		Refresh: key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "refresh")),
+		Delete:  key.NewBinding(key.WithKeys("d"), key.WithHelp("d", "close idle")),
+		Close:   CloseKey,
+	}
+	d.projectName = d.newProjectInput("my-project")
+	d.projectURL = d.newProjectInput("https://example.com/user/repo.git")
+	return d
 }
 
 // SetStatusError displays a status-line error, for example one carried over
@@ -235,27 +339,27 @@ type serverMenuProjectCreatedMsg struct {
 	err  error
 }
 
-func (d *ServerMenu) loadWorkspaces(selectedID string) tea.Cmd {
-	return func() tea.Msg {
+func (d *ServerMenu) loadWorkspaces(selectedID string) tuiloop.Cmd {
+	return func() tuiloop.Msg {
 		workspaces, err := d.client.RefreshWorkspaces(d.ctx)
 		return serverMenuWorkspacesMsg{workspaces: workspaces, selectedID: selectedID, err: err}
 	}
 }
 
-func (d *ServerMenu) loadBrowser(path, selectedPath string) tea.Cmd {
-	return func() tea.Msg {
+func (d *ServerMenu) loadBrowser(path, selectedPath string) tuiloop.Cmd {
+	return func() tuiloop.Msg {
 		listing, err := d.client.Browse(d.ctx, path)
 		return serverMenuBrowserMsg{listing: listing, selectedPath: selectedPath, err: err}
 	}
 }
 
-func (d *ServerMenu) closeWorkspace(id string) tea.Cmd {
-	return func() tea.Msg {
+func (d *ServerMenu) closeWorkspace(id string) tuiloop.Cmd {
+	return func() tuiloop.Msg {
 		return serverMenuClosedMsg{err: d.client.CloseIdleWorkspace(d.ctx, id)}
 	}
 }
 
-func (d *ServerMenu) createProject() tea.Cmd {
+func (d *ServerMenu) createProject() tuiloop.Cmd {
 	root := d.activeRoot()
 	if root == "" {
 		root = d.browser.Path
@@ -266,7 +370,7 @@ func (d *ServerMenu) createProject() tea.Cmd {
 		Mode:         d.projectMode.wire(),
 		CloneURL:     strings.TrimSpace(d.projectURL.Value()),
 	}
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		path, err := d.client.CreateProject(d.ctx, request, func(line string) {
 			// Best-effort progress; dropped if the dialog has moved on.
 			d.projectLines = append(d.projectLines, line)
@@ -276,8 +380,57 @@ func (d *ServerMenu) createProject() tea.Cmd {
 }
 
 // HandleMsg implements [Dialog].
-func (d *ServerMenu) HandleMsg(msg tea.Msg) Action {
+func (d *ServerMenu) HandleMsg(msg tuiloop.Msg) Action {
+	if delta, ok := wheelDeltaLines(msg); ok {
+		if d.confirmID != "" || d.mode == serverMenuNewProject {
+			return nil
+		}
+		if d.mode == serverMenuWorkspaces {
+			d.workspaceScroll, d.workspaceCursor = applyWheelScroll(d.workspaceScroll, d.workspaceCursor, delta, max(1, d.lastListHeight), len(d.workspaces))
+		} else {
+			entries := d.filteredEntries()
+			d.browserScroll, d.browserCursor = applyWheelScroll(d.browserScroll, d.browserCursor, delta, max(1, d.lastListHeight), len(entries))
+		}
+		return nil
+	}
 	switch msg := msg.(type) {
+	case tuiloop.MouseMotionMsg:
+		d.hoveredTab = hitFullScreenTab(d.tabSpans, msg.X, msg.Y)
+		d.hoveredRow = -1
+		pt := image.Pt(msg.X, msg.Y)
+		for _, s := range d.rowSpans {
+			if !s.rect.Empty() && pt.In(s.rect) {
+				d.hoveredRow = s.rowIdx
+				break
+			}
+		}
+		return nil
+	case tuiloop.MouseClickMsg:
+		if msg.Button == termbuf.MouseLeft && d.confirmID == "" && !d.filtering {
+			if idx := hitFullScreenTab(d.tabSpans, msg.X, msg.Y); idx >= 0 && idx < len(serverMenuTabLabels) {
+				d.projectError = ""
+				if idx == 0 {
+					d.mode = serverMenuWorkspaces
+				} else {
+					d.mode = serverMenuBrowser
+				}
+				return nil
+			}
+			if d.mode != serverMenuNewProject {
+				pt := image.Pt(msg.X, msg.Y)
+				for _, s := range d.rowSpans {
+					if !s.rect.Empty() && pt.In(s.rect) {
+						if d.mode == serverMenuWorkspaces {
+							d.workspaceCursor = s.rowIdx
+						} else {
+							d.browserCursor = s.rowIdx
+						}
+						return d.handleEnter()
+					}
+				}
+			}
+		}
+		return nil
 	case serverMenuWorkspacesMsg:
 		d.workspaceLoading = false
 		if msg.err != nil {
@@ -286,6 +439,7 @@ func (d *ServerMenu) HandleMsg(msg tea.Msg) Action {
 			d.workspaceError = ""
 			d.workspaces = msg.workspaces
 			d.selectWorkspace(msg.selectedID)
+			d.workspaceScroll = clampScrollForCursor(d.workspaceScroll, d.workspaceCursor, max(1, d.lastListHeight), len(d.workspaces))
 		}
 		return nil
 	case serverMenuBrowserMsg:
@@ -297,11 +451,13 @@ func (d *ServerMenu) HandleMsg(msg tea.Msg) Action {
 			d.browser = msg.listing
 			d.filter = ""
 			d.filtering = false
+			d.browserScroll = 0
 			selectedPath := msg.selectedPath
 			if selectedPath == "" {
 				selectedPath = d.browserSelections[d.browser.Path]
 			}
 			d.selectBrowserPath(selectedPath)
+			d.browserScroll = clampScrollForCursor(d.browserScroll, d.browserCursor, max(1, d.lastListHeight), len(d.filteredEntries()))
 		}
 		return nil
 	case serverMenuClosedMsg:
@@ -322,13 +478,13 @@ func (d *ServerMenu) HandleMsg(msg tea.Msg) Action {
 			return nil
 		}
 		return ActionServerMenuSelected{Selection: ServerMenuSelection{Path: msg.path}}
-	case tea.KeyPressMsg:
+	case tuiloop.KeyPressMsg:
 		return d.handleKey(msg)
 	}
 	return nil
 }
 
-func (d *ServerMenu) handleKey(msg tea.KeyPressMsg) Action {
+func (d *ServerMenu) handleKey(msg tuiloop.KeyPressMsg) Action {
 	if d.confirmID != "" {
 		return d.handleConfirmation(msg.String())
 	}
@@ -341,6 +497,12 @@ func (d *ServerMenu) handleKey(msg tea.KeyPressMsg) Action {
 	switch {
 	case key.Matches(msg, d.keyMap.Close):
 		return ActionClose{}
+	case msg.String() == "1":
+		d.mode = serverMenuWorkspaces
+		return nil
+	case msg.String() == "2":
+		d.mode = serverMenuBrowser
+		return nil
 	case key.Matches(msg, d.keyMap.Tab):
 		if d.mode == serverMenuWorkspaces {
 			d.mode = serverMenuBrowser
@@ -353,6 +515,18 @@ func (d *ServerMenu) handleKey(msg tea.KeyPressMsg) Action {
 		return nil
 	case key.Matches(msg, d.keyMap.Down):
 		d.move(1)
+		return nil
+	case msg.String() == "pgup" || msg.String() == "ctrl+u":
+		d.pageMove(-1)
+		return nil
+	case msg.String() == "pgdown" || msg.String() == "ctrl+d":
+		d.pageMove(1)
+		return nil
+	case msg.String() == "home":
+		d.jumpEdge(false)
+		return nil
+	case msg.String() == "end":
+		d.jumpEdge(true)
 		return nil
 	case key.Matches(msg, d.keyMap.Enter):
 		return d.handleEnter()
@@ -440,7 +614,7 @@ func (d *ServerMenu) handleConfirmation(key string) Action {
 	return nil
 }
 
-func (d *ServerMenu) handleFilterKey(msg tea.KeyPressMsg) Action {
+func (d *ServerMenu) handleFilterKey(msg tuiloop.KeyPressMsg) Action {
 	switch msg.String() {
 	case "esc":
 		d.filtering = false
@@ -496,7 +670,7 @@ func (d *ServerMenu) setProjectFocus(field int) {
 	}
 }
 
-func (d *ServerMenu) handleProjectKey(msg tea.KeyPressMsg) Action {
+func (d *ServerMenu) handleProjectKey(msg tuiloop.KeyPressMsg) Action {
 	fields := d.projectFormFields()
 	index := indexOf(fields, d.projectField)
 	switch {
@@ -527,7 +701,7 @@ func (d *ServerMenu) handleProjectKey(msg tea.KeyPressMsg) Action {
 			return nil
 		}
 	}
-	var cmd tea.Cmd
+	var cmd tuiloop.Cmd
 	switch d.projectField {
 	case projectFieldName:
 		d.projectName, cmd = d.projectName.Update(msg)
@@ -600,9 +774,55 @@ func (d *ServerMenu) switchRoot(forward bool) Action {
 func (d *ServerMenu) move(delta int) {
 	if d.mode == serverMenuWorkspaces {
 		d.workspaceCursor = wrapIndex(d.workspaceCursor+delta, len(d.workspaces))
+		d.workspaceScroll = clampScrollForCursor(d.workspaceScroll, d.workspaceCursor, max(1, d.lastListHeight), len(d.workspaces))
 		return
 	}
-	d.browserCursor = wrapIndex(d.browserCursor+delta, len(d.filteredEntries()))
+	entries := d.filteredEntries()
+	d.browserCursor = wrapIndex(d.browserCursor+delta, len(entries))
+	d.browserScroll = clampScrollForCursor(d.browserScroll, d.browserCursor, max(1, d.lastListHeight), len(entries))
+}
+
+func (d *ServerMenu) pageMove(dir int) {
+	step := max(1, d.lastListHeight-2)
+	if d.mode == serverMenuWorkspaces {
+		if len(d.workspaces) == 0 {
+			return
+		}
+		d.workspaceCursor = max(0, min(len(d.workspaces)-1, d.workspaceCursor+dir*step))
+		d.workspaceScroll = clampScrollForCursor(d.workspaceScroll, d.workspaceCursor, max(1, d.lastListHeight), len(d.workspaces))
+		return
+	}
+	entries := d.filteredEntries()
+	if len(entries) == 0 {
+		return
+	}
+	d.browserCursor = max(0, min(len(entries)-1, d.browserCursor+dir*step))
+	d.browserScroll = clampScrollForCursor(d.browserScroll, d.browserCursor, max(1, d.lastListHeight), len(entries))
+}
+
+func (d *ServerMenu) jumpEdge(end bool) {
+	if d.mode == serverMenuWorkspaces {
+		if len(d.workspaces) == 0 {
+			return
+		}
+		if end {
+			d.workspaceCursor = len(d.workspaces) - 1
+		} else {
+			d.workspaceCursor = 0
+		}
+		d.workspaceScroll = clampScrollForCursor(d.workspaceScroll, d.workspaceCursor, max(1, d.lastListHeight), len(d.workspaces))
+		return
+	}
+	entries := d.filteredEntries()
+	if len(entries) == 0 {
+		return
+	}
+	if end {
+		d.browserCursor = len(entries) - 1
+	} else {
+		d.browserCursor = 0
+	}
+	d.browserScroll = clampScrollForCursor(d.browserScroll, d.browserCursor, max(1, d.lastListHeight), len(entries))
 }
 
 func (d *ServerMenu) selectWorkspace(id string) {
@@ -719,99 +939,143 @@ func wrapIndex(value, length int) int {
 }
 
 // Draw implements [Dialog].
-func (d *ServerMenu) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
+func (d *ServerMenu) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
 	if d.mode == serverMenuNewProject {
 		return d.drawProjectForm(scr, area)
 	}
 	return d.drawMenu(scr, area)
 }
 
-func (d *ServerMenu) rowStyle(active bool) lipgloss.Style {
+func (d *ServerMenu) rowStyle(active bool) termstyle.Style {
 	if active {
 		return d.styles.Dialog.SelectedItem
 	}
 	return d.styles.Dialog.NormalItem
 }
 
-func (d *ServerMenu) drawMenu(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
+func (d *ServerMenu) drawMenu(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
 	t := d.styles
-	width := max(0, min(84, area.Dx()-t.Dialog.View.GetHorizontalBorderSize()))
-	innerWidth := max(0, width-t.Dialog.View.GetHorizontalFrameSize())
+	g := fullScreenGeometry(area)
+	titleText := "Remote Server Workspaces"
+	if d.connectionName != "" {
+		titleText += " · " + d.connectionName
+	}
+	title := common.DialogTitle(t, ansiTruncate(titleText, max(12, g.innerWidth-4)), g.innerWidth, t.Dialog.TitleGradFromColor, t.Dialog.TitleGradToColor)
 
-	tabs := d.renderTabs()
-	rows := []string{tabs, ""}
+	tabY := g.originY + termstyle.Height(title)
+	tabBar, spans := renderFullScreenTabs(t, serverMenuTabLabels, int(d.mode), d.hoveredTab, g.innerWidth, g.originX, tabY)
+	d.tabSpans = spans
+	divider := fullScreenDivider(t, g.innerWidth)
 
-	listHeight := max(3, min(14, area.Dy()-10))
+	bannerMax := max(10, g.innerWidth-t.Dialog.SecondaryText.GetHorizontalFrameSize())
+	connLine := "Connected remote host"
+	if identity := strings.TrimSpace(strings.Join([]string{d.connectionName, d.connectionAddr}, " · ")); identity != "" {
+		connLine = "Server: " + identity
+	}
+	var banner string
+	switch {
+	case d.statusText != "":
+		banner = t.Tool.HookOK.Render("● ") + t.Dialog.NormalItem.Render(ansiTruncate(d.statusText, max(10, g.innerWidth-4)))
+	case d.confirmID != "":
+		banner = t.Dialog.TitleError.Render(ansiTruncate("Close idle workspace "+d.confirmPath+"? [y/enter] confirm  [n/esc] cancel", bannerMax))
+	default:
+		banner = t.Dialog.SecondaryText.Render(ansiTruncate(connLine, bannerMax))
+	}
+
+	actionBar := t.Dialog.SecondaryText.Render(ansiTruncate(d.actionBarText(), bannerMax))
+	helpLine := renderDialogHelp(t, &d.help, d, g.innerWidth)
+	chromeH := termstyle.Height(title) + termstyle.Height(tabBar) + termstyle.Height(divider) + termstyle.Height(banner) + termstyle.Height(actionBar) + termstyle.Height(helpLine) + 1
+	bodyHeight := max(5, g.innerH-chromeH)
+	bodyY := tabY + termstyle.Height(tabBar) + termstyle.Height(divider) + termstyle.Height(banner)
+
+	d.rowSpans = d.rowSpans[:0]
+	var rows []string
 	if d.mode == serverMenuWorkspaces {
-		rows = append(rows, d.renderWorkspaceRows(innerWidth, listHeight)...)
+		rows = d.renderWorkspaceRows(g.innerWidth, bodyHeight, g.originX, bodyY)
 	} else {
-		rows = append(rows, d.renderBrowserRows(innerWidth, listHeight)...)
+		rows = d.renderBrowserRows(g.innerWidth, bodyHeight, g.originX, bodyY)
 	}
+	bodyBox := termstyle.NewStyle().Width(g.innerWidth).Height(bodyHeight).MaxHeight(bodyHeight).Render(strings.Join(rows, "\n"))
 
-	if status := d.statusLine(); status != "" {
-		rows = append(rows, "", t.Dialog.SecondaryText.Render(ansiTruncate(status, innerWidth)))
-	}
-
-	rc := NewRenderContext(t, width)
-	rc.Title = "Server Workspaces"
-	if identity := strings.TrimSpace(strings.Join([]string{d.connectionName, d.connectionAddr}, " ")); identity != "" {
-		rc.TitleInfo = " " + t.Dialog.SecondaryText.Render(ansiTruncate(identity, 28))
-	}
-	rc.AddPart(lipgloss.JoinVertical(lipgloss.Left, rows...))
-	rc.Help = renderDialogHelp(t, &d.help, d, innerWidth)
-	DrawCenter(scr, area, rc.Render())
+	content := termstyle.JoinVertical(termstyle.Left, title, tabBar, divider, banner, bodyBox, actionBar, helpLine)
+	drawFullScreenView(scr, area, t.Background, g.padX, g.padY, content)
 	return nil
 }
 
-func (d *ServerMenu) renderTabs() string {
-	t := d.styles
-	workspaces := " Workspaces "
-	browser := " Browse & Create "
+func (d *ServerMenu) actionBarText() string {
 	if d.mode == serverMenuWorkspaces {
-		workspaces = t.Dialog.SelectedItem.Render(workspaces)
-		browser = t.Dialog.NormalItem.Render(browser)
-	} else {
-		workspaces = t.Dialog.NormalItem.Render(workspaces)
-		browser = t.Dialog.SelectedItem.Render(browser)
+		return "[enter] reattach  [d] close idle  [r] refresh  [pgup/dn or scroll] move  [tab/1-2] switch tab  [esc] quit"
 	}
-	return lipgloss.JoinHorizontal(lipgloss.Top, workspaces, " ", browser)
+	return "[enter] open dir  [o] open current dir  [n] new project  [backspace] parent  [←/→] roots  [/] filter  [r] refresh"
 }
 
-func (d *ServerMenu) renderWorkspaceRows(innerWidth, limit int) []string {
+func (d *ServerMenu) renderWorkspaceRows(innerWidth, bodyHeight, originX, bodyY int) []string {
 	t := d.styles
+	headerH := 1
+	listHeight := max(3, bodyHeight-headerH)
+	d.lastListHeight = listHeight
+
 	if d.workspaceLoading {
-		return []string{t.Dialog.SecondaryText.Render("Loading workspaces…")}
+		return []string{t.Dialog.SecondaryText.Render("Loading active and idle workspaces…")}
 	}
 	if d.workspaceError != "" {
 		return []string{t.Dialog.TitleError.Render(ansiTruncate("workspaces: "+d.workspaceError, innerWidth))}
 	}
 	if len(d.workspaces) == 0 {
-		return []string{t.Dialog.SecondaryText.Render("No server workspaces. Switch to Browse & Create to open one.")}
+		return []string{
+			t.Dialog.SecondaryText.Render("No server workspaces running yet."),
+			t.Dialog.SecondaryText.Render("Press [2] or Tab to switch to Browse & Create Project."),
+		}
 	}
-	start := visibleWindowStart(d.workspaceCursor, len(d.workspaces), limit)
-	rows := make([]string, 0, limit)
-	for i := start; i < len(d.workspaces) && i < start+limit; i++ {
+
+	d.workspaceScroll = clampScrollForCursor(d.workspaceScroll, d.workspaceCursor, listHeight, len(d.workspaces))
+	header := t.Dialog.SecondaryText.Render(ansiTruncate("Active & idle workspaces"+formatScrollRange(d.workspaceScroll, listHeight, len(d.workspaces)), innerWidth))
+	rows := make([]string, 0, listHeight+1)
+	rows = append(rows, header)
+
+	end := min(len(d.workspaces), d.workspaceScroll+listHeight)
+	for i := d.workspaceScroll; i < end; i++ {
 		ws := d.workspaces[i]
 		state := "idle, closable"
 		if ws.ConnectedClients > 0 {
 			state = fmt.Sprintf("connected: %d", ws.ConnectedClients)
 		}
-		line := fmt.Sprintf("%s  [%s]", ansiTruncate(ws.Path, innerWidth-20), state)
-		rows = append(rows, d.rowStyle(i == d.workspaceCursor).Render(ansiTruncate(line, innerWidth)))
-	}
-	if d.confirmID != "" {
-		rows = append(rows, "", t.Dialog.TitleError.Render(ansiTruncate("Close idle workspace "+d.confirmPath+"? y/Enter confirm, n/Esc cancel", innerWidth)))
+		prefix := "  "
+		if i == d.workspaceCursor {
+			prefix = "▸ "
+		}
+		line := fmt.Sprintf("%s%-*s [%s]", prefix, max(8, innerWidth-22), ansiTruncate(ws.Path, max(8, innerWidth-22)), state)
+		rowScreenY := bodyY + len(rows)
+		d.rowSpans = append(d.rowSpans, toolRowSpan{rowIdx: i, rect: image.Rect(originX, rowScreenY, originX+innerWidth, rowScreenY+1)})
+		st := d.rowStyle(i == d.workspaceCursor)
+		if i != d.workspaceCursor && i == d.hoveredRow {
+			st = st.Underline(true)
+		}
+		rows = append(rows, st.Width(innerWidth).Render(ansiTruncate(line, innerWidth)))
 	}
 	return rows
 }
 
-func (d *ServerMenu) renderBrowserRows(innerWidth, limit int) []string {
+func (d *ServerMenu) renderBrowserRows(innerWidth, bodyHeight, originX, bodyY int) []string {
 	t := d.styles
-	rows := make([]string, 0, limit+2)
+	headerLines := make([]string, 0, 3)
 	if root := d.activeRoot(); root != "" {
-		rows = append(rows, t.Dialog.SecondaryText.Render("Root: "+ansiTruncate(root, innerWidth-6)))
+		headerLines = append(headerLines, t.Dialog.SecondaryText.Render(ansiTruncate("Root: "+root, innerWidth)))
 	}
-	rows = append(rows, t.Dialog.SecondaryText.Render("Path: "+ansiTruncate(d.browser.Path, innerWidth-6)))
+	entries := d.filteredEntries()
+	extraFooter := 0
+	if d.browser.Truncated {
+		extraFooter++
+	}
+	if d.filtering {
+		extraFooter++
+	}
+	listHeight := max(3, bodyHeight-len(headerLines)-1-extraFooter)
+	d.lastListHeight = listHeight
+	d.browserScroll = clampScrollForCursor(d.browserScroll, d.browserCursor, listHeight, len(entries))
+	headerLines = append(headerLines, t.Dialog.SecondaryText.Render(ansiTruncate("Path: "+d.browser.Path+formatScrollRange(d.browserScroll, listHeight, len(entries)), innerWidth)))
+
+	rows := append([]string(nil), headerLines...)
 	if d.browserLoading {
 		rows = append(rows, t.Dialog.SecondaryText.Render("Loading…"))
 		return rows
@@ -820,25 +1084,33 @@ func (d *ServerMenu) renderBrowserRows(innerWidth, limit int) []string {
 		rows = append(rows, t.Dialog.TitleError.Render(ansiTruncate("browser: "+d.browserError, innerWidth)))
 		return rows
 	}
-	entries := d.filteredEntries()
 	if len(entries) == 0 {
 		if d.filter != "" {
 			rows = append(rows, t.Dialog.SecondaryText.Render("No entries match \u201c"+d.filter+"\u201d."))
 		} else {
-			rows = append(rows, t.Dialog.SecondaryText.Render("This directory is empty. Press o to open it, or n for a new project."))
+			rows = append(rows, t.Dialog.SecondaryText.Render("This directory is empty. Press [o] to open it, or [n] for a new project."))
 		}
 		return rows
 	}
-	start := visibleWindowStart(d.browserCursor, len(entries), limit)
-	for i := start; i < len(entries) && i < start+limit; i++ {
+	end := min(len(entries), d.browserScroll+listHeight)
+	for i := d.browserScroll; i < end; i++ {
 		entry := entries[i]
-		kind := "f "
+		kind := "  [f] "
 		name := entry.Name
 		if entry.Directory {
-			kind = "d "
+			kind = "  [d] "
 			name += "/"
 		}
-		rows = append(rows, d.rowStyle(i == d.browserCursor).Render(ansiTruncate(kind+name, innerWidth)))
+		if i == d.browserCursor {
+			kind = strings.Replace(kind, "  ", "▸ ", 1)
+		}
+		rowScreenY := bodyY + len(rows)
+		d.rowSpans = append(d.rowSpans, toolRowSpan{rowIdx: i, rect: image.Rect(originX, rowScreenY, originX+innerWidth, rowScreenY+1)})
+		st := d.rowStyle(i == d.browserCursor)
+		if i != d.browserCursor && i == d.hoveredRow {
+			st = st.Underline(true)
+		}
+		rows = append(rows, st.Width(innerWidth).Render(ansiTruncate(kind+name, innerWidth)))
 	}
 	if d.browser.Truncated {
 		rows = append(rows, t.Dialog.SecondaryText.Render("Listing truncated by the server."))
@@ -849,40 +1121,30 @@ func (d *ServerMenu) renderBrowserRows(innerWidth, limit int) []string {
 	return rows
 }
 
-func (d *ServerMenu) statusLine() string {
-	if d.statusText != "" {
-		return d.statusText
-	}
-	if d.mode == serverMenuWorkspaces {
-		return "Enter reattach  d close idle  r refresh  Tab browse/create  Esc quit"
-	}
-	return "Enter open dir  Backspace parent  ←/→ roots  / filter  o open here  n new project  Tab workspaces"
-}
-
-func (d *ServerMenu) drawProjectForm(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
+func (d *ServerMenu) drawProjectForm(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
 	t := d.styles
-	width := max(0, min(70, area.Dx()-t.Dialog.View.GetHorizontalBorderSize()))
-	innerWidth := max(0, width-t.Dialog.View.GetHorizontalFrameSize())
+	g := fullScreenGeometry(area)
+	title := common.DialogTitle(t, "New Project", g.innerWidth, t.Dialog.TitleGradFromColor, t.Dialog.TitleGradToColor)
+
+	tabY := g.originY + termstyle.Height(title)
+	tabBar, spans := renderFullScreenTabs(t, serverMenuTabLabels, 1, d.hoveredTab, g.innerWidth, g.originX, tabY)
+	d.tabSpans = spans
+	divider := fullScreenDivider(t, g.innerWidth)
+
+	banner := t.Dialog.SecondaryText.Render(ansiTruncate("Create under root: "+d.activeRoot(), g.innerWidth))
 	labelWidth := 14
-	inputWidth := max(1, innerWidth-labelWidth)
+	inputWidth := max(12, min(72, g.innerWidth-labelWidth-2))
 
 	fields := d.projectFormFields()
-	rows := make([]string, 0, len(fields)+2)
-	cursorRow := -1
-	for row, field := range fields {
+	rows := make([]string, 0, len(fields)+4)
+	for _, field := range fields {
 		switch field {
 		case projectFieldName:
 			d.projectName.SetWidth(inputWidth)
 			rows = append(rows, d.projectInputLine("Name", d.projectName.View(), field))
-			if field == d.projectField {
-				cursorRow = row
-			}
 		case projectFieldURL:
 			d.projectURL.SetWidth(inputWidth)
 			rows = append(rows, d.projectInputLine("Clone URL", d.projectURL.View(), field))
-			if field == d.projectField {
-				cursorRow = row
-			}
 		case projectFieldMode:
 			rows = append(rows, d.rowStyle(field == d.projectField).Render(" Mode: "+d.projectMode.label()+"  (←/→)"))
 		case projectFieldSubmit:
@@ -895,35 +1157,21 @@ func (d *ServerMenu) drawProjectForm(scr uv.Screen, area uv.Rectangle) *tea.Curs
 	}
 	if len(d.projectLines) > 0 {
 		last := d.projectLines[len(d.projectLines)-1]
-		rows = append(rows, "", t.Dialog.SecondaryText.Render(ansiTruncate(last, innerWidth)))
+		rows = append(rows, "", t.Dialog.SecondaryText.Render(ansiTruncate(last, g.innerWidth)))
 	}
 	if d.projectError != "" {
-		rows = append(rows, "", t.Dialog.TitleError.Render(ansiTruncate(d.projectError, innerWidth)))
+		rows = append(rows, "", t.Dialog.TitleError.Render(ansiTruncate(d.projectError, g.innerWidth)))
 	}
 
-	rc := NewRenderContext(t, width)
-	rc.Title = "New Project"
-	rc.TitleInfo = " " + t.Dialog.SecondaryText.Render("under "+ansiTruncate(d.activeRoot(), 24))
-	rc.AddPart(lipgloss.JoinVertical(lipgloss.Left, rows...))
-	rc.Help = renderDialogHelp(t, &d.help, d, innerWidth)
-	view := rc.Render()
-	if cursorRow < 0 || d.projectBusy {
-		DrawCenter(scr, area, view)
-		return nil
-	}
-	var cur *tea.Cursor
-	switch d.projectField {
-	case projectFieldName:
-		cur = InputCursor(t, d.projectName.Cursor())
-	case projectFieldURL:
-		cur = InputCursor(t, d.projectURL.Cursor())
-	}
-	if cur != nil {
-		cur.X += labelWidth
-		cur.Y += cursorRow
-	}
-	DrawCenterCursor(scr, area, view, cur)
-	return cur
+	actionBar := t.Dialog.SecondaryText.Render(ansiTruncate("[↑/↓ or tab] move field  [←/→] mode  [enter] submit  [esc] back to browser", g.innerWidth))
+	helpLine := renderDialogHelp(t, &d.help, d, g.innerWidth)
+	chromeH := termstyle.Height(title) + termstyle.Height(tabBar) + termstyle.Height(divider) + termstyle.Height(banner) + termstyle.Height(actionBar) + termstyle.Height(helpLine) + 1
+	bodyHeight := max(5, g.innerH-chromeH)
+	bodyBox := termstyle.NewStyle().Width(g.innerWidth).Height(bodyHeight).MaxHeight(bodyHeight).Render(strings.Join(rows, "\n"))
+
+	content := termstyle.JoinVertical(termstyle.Left, title, tabBar, divider, banner, bodyBox, actionBar, helpLine)
+	drawFullScreenView(scr, area, t.Background, g.padX, g.padY, content)
+	return nil
 }
 
 func (d *ServerMenu) projectInputLine(label, value string, field int) string {

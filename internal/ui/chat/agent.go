@@ -4,9 +4,9 @@ import (
 	"encoding/json"
 	"strings"
 
-	"charm.land/lipgloss/v2"
-	"charm.land/lipgloss/v2/tree"
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/termstyle/tree"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/agent"
 	"github.com/example-git/crux/internal/message"
 	"github.com/example-git/crux/internal/ui/anim"
@@ -62,7 +62,7 @@ func NewAgentToolMessageItem(
 // parent's version. Without the bump, the list cache would serve the
 // previously rendered frame indefinitely and the spinner would appear
 // frozen.
-func (a *AgentToolMessageItem) Animate(msg anim.StepMsg) tea.Cmd {
+func (a *AgentToolMessageItem) Animate(msg anim.StepMsg) tuiloop.Cmd {
 	if a.result != nil || a.Status() == ToolStatusCanceled {
 		return nil
 	}
@@ -171,19 +171,19 @@ func (r *AgentToolRenderContext) RenderTool(sty *styles.Styles, width int, opts 
 
 	// Build the task tag and prompt.
 	taskTag := sty.Tool.AgentTaskTag.Render(agentTypeLabel(opts.ToolCall.Input))
-	taskTagWidth := lipgloss.Width(taskTag)
+	taskTagWidth := termstyle.Width(taskTag)
 
 	// Calculate remaining width for prompt.
 	remainingWidth := min(cappedWidth-taskTagWidth-3, maxTextWidth-taskTagWidth-3) // -3 for spacing
 
 	promptText := sty.Tool.AgentPrompt.Width(remainingWidth).Render(prompt)
 
-	header = lipgloss.JoinVertical(
-		lipgloss.Left,
+	header = termstyle.JoinVertical(
+		termstyle.Left,
 		header,
 		"",
-		lipgloss.JoinHorizontal(
-			lipgloss.Left,
+		termstyle.JoinHorizontal(
+			termstyle.Left,
 			taskTag,
 			" ",
 			promptText,
@@ -207,7 +207,7 @@ func (r *AgentToolRenderContext) RenderTool(sty *styles.Styles, width int, opts 
 		parts = append(parts, "", opts.Anim.Render())
 	}
 
-	result := lipgloss.JoinVertical(lipgloss.Left, parts...)
+	result := termstyle.JoinVertical(termstyle.Left, parts...)
 
 	// Add body content when completed.
 	if opts.HasResult() && opts.Result.Content != "" {
@@ -275,7 +275,7 @@ func NewAgenticFetchToolMessageItem(
 // (anim.Animate's ID check at internal/ui/anim/anim.go:326-329
 // silently returns nil), and (b) never invalidate the parent's
 // list-cache entry on a parent tick.
-func (a *AgenticFetchToolMessageItem) Animate(msg anim.StepMsg) tea.Cmd {
+func (a *AgenticFetchToolMessageItem) Animate(msg anim.StepMsg) tuiloop.Cmd {
 	if a.result != nil || a.Status() == ToolStatusCanceled {
 		return nil
 	}
@@ -367,19 +367,19 @@ func (r *AgenticFetchToolRenderContext) RenderTool(sty *styles.Styles, width int
 
 	// Build the prompt tag.
 	promptTag := sty.Tool.AgenticFetchPromptTag.Render("Prompt")
-	promptTagWidth := lipgloss.Width(promptTag)
+	promptTagWidth := termstyle.Width(promptTag)
 
 	// Calculate remaining width for prompt text.
 	remainingWidth := min(cappedWidth-promptTagWidth-3, maxTextWidth-promptTagWidth-3) // -3 for spacing
 
 	promptText := sty.Tool.AgentPrompt.Width(remainingWidth).Render(prompt)
 
-	header = lipgloss.JoinVertical(
-		lipgloss.Left,
+	header = termstyle.JoinVertical(
+		termstyle.Left,
 		header,
 		"",
-		lipgloss.JoinHorizontal(
-			lipgloss.Left,
+		termstyle.JoinHorizontal(
+			termstyle.Left,
 			promptTag,
 			" ",
 			promptText,
@@ -403,7 +403,7 @@ func (r *AgenticFetchToolRenderContext) RenderTool(sty *styles.Styles, width int
 		parts = append(parts, "", opts.Anim.Render())
 	}
 
-	result := lipgloss.JoinVertical(lipgloss.Left, parts...)
+	result := termstyle.JoinVertical(termstyle.Left, parts...)
 
 	// Add body content when completed.
 	if opts.HasResult() && opts.Result.Content != "" {

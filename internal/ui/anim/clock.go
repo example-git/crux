@@ -3,7 +3,7 @@ package anim
 import (
 	"time"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 )
 
 type FrameMsg struct {
@@ -17,7 +17,7 @@ type Clock struct {
 	armed      bool
 }
 
-func (c *Clock) Add(step StepMsg) tea.Cmd {
+func (c *Clock) Add(step StepMsg) tuiloop.Cmd {
 	if c.pending == nil {
 		c.pending = make(map[string]StepMsg)
 	}
@@ -27,19 +27,19 @@ func (c *Clock) Add(step StepMsg) tea.Cmd {
 	return c.arm()
 }
 
-func (c *Clock) arm() tea.Cmd {
+func (c *Clock) arm() tuiloop.Cmd {
 	if c.armed || len(c.pending) == 0 {
 		return nil
 	}
 	c.armed = true
 	c.generation++
 	generation := c.generation
-	return tea.Tick(time.Second/time.Duration(fps), func(time.Time) tea.Msg {
+	return tuiloop.Tick(time.Second/time.Duration(fps), func(time.Time) tuiloop.Msg {
 		return FrameMsg{generation: generation}
 	})
 }
 
-func (c *Clock) Advance(frame FrameMsg, advance func(StepMsg) tea.Cmd) tea.Cmd {
+func (c *Clock) Advance(frame FrameMsg, advance func(StepMsg) tuiloop.Cmd) tuiloop.Cmd {
 	if !c.armed || frame.generation != c.generation {
 		return nil
 	}
@@ -61,7 +61,7 @@ func (c *Clock) Advance(frame FrameMsg, advance func(StepMsg) tea.Cmd) tea.Cmd {
 	return c.arm()
 }
 
-func (c *Clock) Next(frame FrameMsg) tea.Cmd {
+func (c *Clock) Next(frame FrameMsg) tuiloop.Cmd {
 	if !c.armed || frame.generation != c.generation {
 		return nil
 	}

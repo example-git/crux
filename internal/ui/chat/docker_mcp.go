@@ -6,8 +6,8 @@ import (
 	"sort"
 	"strings"
 
-	"charm.land/lipgloss/v2"
-	"charm.land/lipgloss/v2/table"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/termstyle/table"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/mcpname"
 	"github.com/example-git/crux/internal/message"
@@ -197,15 +197,15 @@ func (d *DockerMCPToolRenderContext) renderMCPServers(sty *styles.Styles, opts *
 		BorderLeft(false).
 		BorderColumn(false).
 		BorderRow(false).
-		StyleFunc(func(row, col int) lipgloss.Style {
+		StyleFunc(func(row, col int) termstyle.Style {
 			if row == table.HeaderRow {
-				return lipgloss.NewStyle()
+				return termstyle.NewStyle()
 			}
 			switch col {
 			case 0:
-				return lipgloss.NewStyle().PaddingRight(1)
+				return termstyle.NewStyle().PaddingRight(1)
 			}
-			return lipgloss.NewStyle()
+			return termstyle.NewStyle()
 		}).Rows(rows...).Width(bodyWidth)
 	if moreServers != "" {
 		return sty.Tool.Body.Render(serverTable.Render() + "\n" + moreServers)
@@ -223,7 +223,7 @@ func (d *DockerMCPToolRenderContext) makeHeader(sty *styles.Styles, tool string,
 		icon = sty.Tool.IconPending.Render()
 	}
 	prefix := fmt.Sprintf("%s %s ", icon, d.formatToolName(sty, tool))
-	return prefix + toolParamList(sty, params, width-lipgloss.Width(prefix), opts)
+	return prefix + toolParamList(sty, params, width-termstyle.Width(prefix), opts)
 }
 
 func (d *DockerMCPToolRenderContext) formatToolName(sty *styles.Styles, tool string) string {

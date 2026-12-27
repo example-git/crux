@@ -4,9 +4,9 @@ import (
 	"strings"
 	"testing"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/internal/message"
 	"github.com/example-git/crux/internal/ui/common"
 	"github.com/example-git/crux/internal/ui/styles"
@@ -19,8 +19,8 @@ func TestExpandableMarkdownUsesPanelSurface(t *testing.T) {
 	sty := styles.CharmtonePantera()
 	for _, expanded := range []bool{false, true} {
 		output := toolOutputMarkdownContent(&sty, "**SURFACE_MARKER**\n\n"+strings.Repeat("Paragraph\n\n", 20), 60, expanded)
-		buffer := uv.NewScreenBuffer(60, lipgloss.Height(output))
-		uv.NewStyledString(output).Draw(&buffer, buffer.Bounds())
+		buffer := termbuf.NewScreenBuffer(60, termstyle.Height(output))
+		termbuf.NewStyledString(output).Draw(&buffer, buffer.Bounds())
 		found := false
 		for y, line := range strings.Split(ansi.Strip(output), "\n") {
 			x := strings.Index(line, "SURFACE_MARKER")
@@ -39,7 +39,7 @@ func TestExpandableMarkdownUsesPanelSurface(t *testing.T) {
 		}
 		require.True(t, found)
 	}
-	require.Equal(t, lipgloss.NoColor{}, sty.Messages.ThinkingBox.GetBackground())
+	require.Equal(t, termstyle.NoColor{}, sty.Messages.ThinkingBox.GetBackground())
 	require.Nil(t, sty.ThinkingMarkdown.Document.BackgroundColor)
 }
 
@@ -54,8 +54,8 @@ func TestOutputFootersConnectToBody(t *testing.T) {
 					output = toolOutputMarkdownContent(&sty, content, width, expanded)
 				}
 				lines := strings.Split(ansi.Strip(output), "\n")
-				buffer := uv.NewScreenBuffer(width, len(lines))
-				uv.NewStyledString(output).Draw(&buffer, buffer.Bounds())
+				buffer := termbuf.NewScreenBuffer(width, len(lines))
+				termbuf.NewStyledString(output).Draw(&buffer, buffer.Bounds())
 				footerRow := -1
 				for y, line := range lines {
 					if strings.Contains(line, "Full output") {
@@ -134,8 +134,8 @@ func TestThinkingDisclosureAndTransparentSurface(t *testing.T) {
 			require.True(t, item.HandleMouseClick(ansi.MouseLeft, 4, 0))
 			require.False(t, item.HandleMouseClick(ansi.MouseLeft, 4, item.thinkingBoxHeight))
 
-			buffer := uv.NewScreenBuffer(width, lipgloss.Height(expanded))
-			uv.NewStyledString(expanded).Draw(&buffer, buffer.Bounds())
+			buffer := termbuf.NewScreenBuffer(width, termstyle.Height(expanded))
+			termbuf.NewStyledString(expanded).Draw(&buffer, buffer.Bounds())
 			for y := range buffer.Height() {
 				for x := range width {
 					cell := buffer.CellAt(x, y)

@@ -1,9 +1,9 @@
 package dialog
 
 import (
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/example-git/crux/foundation/catalog"
+	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/providerregistry"
 	"github.com/example-git/crux/internal/ui/common"
@@ -56,7 +56,7 @@ func (m *ModelGroup) Render(width int) string {
 	// (plus a separator). Otherwise drop it and let the title use the whole
 	// width, rather than truncating the title to reserve room for a badge
 	// that common.Section would then drop anyway, leaving dead space.
-	if configured != "" && lipgloss.Width(title)+lipgloss.Width(configured)+3 > width {
+	if configured != "" && termstyle.Width(title)+termstyle.Width(configured)+3 > width {
 		configured = ""
 	}
 	if configured == "" {

@@ -3,15 +3,15 @@ package styles
 import (
 	"image/color"
 
-	"charm.land/glamour/v2/ansi"
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/exp/charmtone"
-	"github.com/example-git/crux/foundation/bubbles/filepicker"
-	"github.com/example-git/crux/foundation/bubbles/help"
-	"github.com/example-git/crux/foundation/bubbles/textarea"
-	"github.com/example-git/crux/foundation/bubbles/textinput"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/mdrender/ansi"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
+	"github.com/example-git/crux/foundation/tuiwidgets/filepicker"
+	"github.com/example-git/crux/foundation/tuiwidgets/help"
+	"github.com/example-git/crux/foundation/tuiwidgets/textarea"
+	"github.com/example-git/crux/foundation/tuiwidgets/textinput"
 	"github.com/example-git/crux/internal/ui/diffview"
 )
 
@@ -90,20 +90,20 @@ func quickStyle(o quickStyleOpts) Styles {
 	o.fgMoreSubtle = ReadableText(o.fgMoreSubtle, o.bgLeastVisible)
 	o.fgMostSubtle = ReadableText(o.fgMostSubtle, o.bgLeastVisible)
 	var (
-		base            = lipgloss.NewStyle().Foreground(o.fgBase)
+		base            = termstyle.NewStyle().Foreground(o.fgBase)
 		panelBackground = o.bgLeastVisible
-		editorBase      = base.Background(o.bgBase).Foreground(lipgloss.Color("#B8B8B8"))
-		muted           = lipgloss.NewStyle().Foreground(o.fgMoreSubtle)
-		subtle          = lipgloss.NewStyle().Foreground(o.fgMostSubtle)
+		editorBase      = base.Background(o.bgBase).Foreground(termstyle.Color("#B8B8B8"))
+		muted           = termstyle.NewStyle().Foreground(o.fgMoreSubtle)
+		subtle          = termstyle.NewStyle().Foreground(o.fgMostSubtle)
 		s               Styles
 	)
 
 	s.Background = o.bgBase
 	s.PanelBackground = panelBackground
-	s.TaskPanel.OutputBackground = lipgloss.Color("#000000")
-	s.TaskPanel.OutputForeground = lipgloss.Color("#C4CAD2")
-	s.TaskPanel.ControlsBackground = lipgloss.Color("#211F28")
-	s.TaskPanel.Title = base.Foreground(lipgloss.Color("#E0E3E8")).Background(panelBackground).Bold(true)
+	s.TaskPanel.OutputBackground = termstyle.Color("#000000")
+	s.TaskPanel.OutputForeground = termstyle.Color("#C4CAD2")
+	s.TaskPanel.ControlsBackground = termstyle.Color("#211F28")
+	s.TaskPanel.Title = base.Foreground(termstyle.Color("#E0E3E8")).Background(panelBackground).Bold(true)
 	s.TaskPanel.Metadata = muted.Background(panelBackground)
 
 	// Populate color fields
@@ -128,7 +128,7 @@ func quickStyle(o quickStyleOpts) Styles {
 		},
 		Cursor: textinput.CursorStyle{
 			Color: o.secondary,
-			Shape: tea.CursorBlock,
+			Shape: tuiloop.CursorBlock,
 			Blink: true,
 		},
 	}
@@ -155,7 +155,7 @@ func quickStyle(o quickStyleOpts) Styles {
 		},
 		Cursor: textarea.CursorStyle{
 			Color: o.secondary,
-			Shape: tea.CursorBlock,
+			Shape: tuiloop.CursorBlock,
 			Blink: true,
 		},
 	}
@@ -556,52 +556,52 @@ func quickStyle(o quickStyleOpts) Styles {
 
 	s.Diff = diffview.Style{
 		DividerLine: diffview.LineStyle{
-			LineNumber: lipgloss.NewStyle().
+			LineNumber: termstyle.NewStyle().
 				Foreground(o.fgSubtle).
 				Background(panelBackground),
-			Code: lipgloss.NewStyle().
+			Code: termstyle.NewStyle().
 				Foreground(o.fgSubtle).
 				Background(panelBackground),
 		},
 		MissingLine: diffview.LineStyle{
-			LineNumber: lipgloss.NewStyle().
+			LineNumber: termstyle.NewStyle().
 				Background(panelBackground),
-			Code: lipgloss.NewStyle().
+			Code: termstyle.NewStyle().
 				Background(panelBackground),
 		},
 		EqualLine: diffview.LineStyle{
-			LineNumber: lipgloss.NewStyle().
+			LineNumber: termstyle.NewStyle().
 				Foreground(o.fgMoreSubtle).
 				Background(panelBackground),
-			Code: lipgloss.NewStyle().
+			Code: termstyle.NewStyle().
 				Foreground(o.fgMoreSubtle).
 				Background(panelBackground),
 		},
 		InsertLine: diffview.LineStyle{
-			LineNumber: lipgloss.NewStyle().
-				Foreground(lipgloss.Color("#629657")).
-				Background(lipgloss.Color("#2b322a")),
-			Symbol: lipgloss.NewStyle().
-				Foreground(lipgloss.Color("#629657")).
-				Background(lipgloss.Color("#323931")),
-			Code: lipgloss.NewStyle().
-				Background(lipgloss.Color("#323931")),
+			LineNumber: termstyle.NewStyle().
+				Foreground(termstyle.Color("#629657")).
+				Background(termstyle.Color("#2b322a")),
+			Symbol: termstyle.NewStyle().
+				Foreground(termstyle.Color("#629657")).
+				Background(termstyle.Color("#323931")),
+			Code: termstyle.NewStyle().
+				Background(termstyle.Color("#323931")),
 		},
 		DeleteLine: diffview.LineStyle{
-			LineNumber: lipgloss.NewStyle().
-				Foreground(lipgloss.Color("#a45c59")).
-				Background(lipgloss.Color("#312929")),
-			Symbol: lipgloss.NewStyle().
-				Foreground(lipgloss.Color("#a45c59")).
-				Background(lipgloss.Color("#383030")),
-			Code: lipgloss.NewStyle().
-				Background(lipgloss.Color("#383030")),
+			LineNumber: termstyle.NewStyle().
+				Foreground(termstyle.Color("#a45c59")).
+				Background(termstyle.Color("#312929")),
+			Symbol: termstyle.NewStyle().
+				Foreground(termstyle.Color("#a45c59")).
+				Background(termstyle.Color("#383030")),
+			Code: termstyle.NewStyle().
+				Background(termstyle.Color("#383030")),
 		},
 		Filename: diffview.LineStyle{
-			LineNumber: lipgloss.NewStyle().
+			LineNumber: termstyle.NewStyle().
 				Foreground(o.fgSubtle).
 				Background(panelBackground),
-			Code: lipgloss.NewStyle().
+			Code: termstyle.NewStyle().
 				Foreground(o.fgSubtle).
 				Background(panelBackground),
 		},
@@ -622,7 +622,7 @@ func quickStyle(o quickStyleOpts) Styles {
 	}
 
 	// borders
-	s.ToolCallSuccess = lipgloss.NewStyle().Foreground(o.success).SetString(ToolSuccess)
+	s.ToolCallSuccess = termstyle.NewStyle().Foreground(o.success).SetString(ToolSuccess)
 
 	s.Header.Diagonals = base.Foreground(o.primary)
 	s.Header.Percentage = muted
@@ -630,14 +630,14 @@ func quickStyle(o quickStyleOpts) Styles {
 	s.Header.KeystrokeTip = subtle
 	s.Header.WorkingDir = muted
 	s.Header.Separator = subtle
-	s.Header.Wrapper = lipgloss.NewStyle().Foreground(o.fgBase)
-	s.Header.LogoGradCanvas = lipgloss.NewStyle()
+	s.Header.Wrapper = termstyle.NewStyle().Foreground(o.fgBase)
+	s.Header.LogoGradCanvas = termstyle.NewStyle()
 	s.Header.LogoGradFromColor = o.secondary
 	s.Header.LogoGradToColor = o.primary
 
 	s.CompactDetails.Title = base
-	s.CompactDetails.View = base.Padding(0, 1, 1, 1).Border(lipgloss.RoundedBorder()).BorderForeground(o.primary)
-	s.CompactDetails.Version = lipgloss.NewStyle().Foreground(o.separator)
+	s.CompactDetails.View = base.Padding(0, 1, 1, 1).Border(termstyle.RoundedBorder()).BorderForeground(o.primary)
+	s.CompactDetails.Version = termstyle.NewStyle().Foreground(o.separator)
 
 	// Tool rendering styles
 	s.Tool.IconPending = base.Foreground(o.successMostSubtle).SetString(ToolPending)
@@ -705,9 +705,9 @@ func quickStyle(o quickStyleOpts) Styles {
 	s.Tool.TodoCompletedIcon = base.Foreground(o.success)
 	s.Tool.TodoInProgressIcon = base.Foreground(o.successMostSubtle)
 	s.Tool.TodoPendingIcon = base.Foreground(o.fgMoreSubtle)
-	s.Tool.TodoStatusNote = lipgloss.NewStyle().Foreground(o.fgSubtle)
-	s.Tool.TodoItem = lipgloss.NewStyle().Foreground(o.fgBase)
-	s.Tool.TodoJustStarted = lipgloss.NewStyle().Foreground(o.fgBase)
+	s.Tool.TodoStatusNote = termstyle.NewStyle().Foreground(o.fgSubtle)
+	s.Tool.TodoItem = termstyle.NewStyle().Foreground(o.fgBase)
+	s.Tool.TodoJustStarted = termstyle.NewStyle().Foreground(o.fgBase)
 
 	// MCP styles
 	s.Tool.MCPName = base.Foreground(o.info)
@@ -734,98 +734,98 @@ func quickStyle(o quickStyleOpts) Styles {
 	s.Tool.HookRewrote = base.Foreground(o.bgMostVisible)
 
 	// Tool-call action verbs and result-list styling.
-	s.Tool.ActionCreate = lipgloss.NewStyle().Foreground(o.successMoreSubtle)
-	s.Tool.ActionDestroy = lipgloss.NewStyle().Foreground(o.destructive)
-	s.Tool.ResultEmpty = lipgloss.NewStyle().Foreground(o.fgMostSubtle)
-	s.Tool.ResultTruncation = lipgloss.NewStyle().Foreground(o.fgMostSubtle)
-	s.Tool.ResultItemName = lipgloss.NewStyle().Foreground(o.fgBase)
-	s.Tool.ResultItemDesc = lipgloss.NewStyle().Foreground(o.fgMostSubtle)
+	s.Tool.ActionCreate = termstyle.NewStyle().Foreground(o.successMoreSubtle)
+	s.Tool.ActionDestroy = termstyle.NewStyle().Foreground(o.destructive)
+	s.Tool.ResultEmpty = termstyle.NewStyle().Foreground(o.fgMostSubtle)
+	s.Tool.ResultTruncation = termstyle.NewStyle().Foreground(o.fgMostSubtle)
+	s.Tool.ResultItemName = termstyle.NewStyle().Foreground(o.fgBase)
+	s.Tool.ResultItemDesc = termstyle.NewStyle().Foreground(o.fgMostSubtle)
 
 	// Buttons
-	s.Button.Focused = lipgloss.NewStyle().Foreground(o.bgBase).Background(o.fgBase)
-	s.Button.Blurred = lipgloss.NewStyle().Foreground(o.fgBase).Background(panelBackground)
-	s.Button.Hovered = lipgloss.NewStyle().Foreground(o.fgBase).Background(o.bgMostVisible)
-	s.Button.Negative = lipgloss.NewStyle().Foreground(o.onPrimary).Background(o.error)
+	s.Button.Focused = termstyle.NewStyle().Foreground(o.bgBase).Background(o.fgBase)
+	s.Button.Blurred = termstyle.NewStyle().Foreground(o.fgBase).Background(panelBackground)
+	s.Button.Hovered = termstyle.NewStyle().Foreground(o.fgBase).Background(o.bgMostVisible)
+	s.Button.Negative = termstyle.NewStyle().Foreground(o.onPrimary).Background(o.error)
 
 	// Editor
-	s.Editor.DeliveryBadges = make(map[string]lipgloss.Style, 6)
+	s.Editor.DeliveryBadges = make(map[string]termstyle.Style, 6)
 	for label, background := range map[string]string{
 		"Q": "#BFBCC8", "S": "#F07178", "Yq": "#F5D67B",
 		"Ys": "#F5A35C", "Pq": "#7AA2F7", "Ps": "#BB9AF7",
 	} {
-		s.Editor.DeliveryBadges[label] = lipgloss.NewStyle().
-			Foreground(lipgloss.Color("#18171D")).Background(lipgloss.Color(background)).
-			Bold(true).Width(3).Align(lipgloss.Center).MarginRight(1).SetString(label)
+		s.Editor.DeliveryBadges[label] = termstyle.NewStyle().
+			Foreground(termstyle.Color("#18171D")).Background(termstyle.Color(background)).
+			Bold(true).Width(3).Align(termstyle.Center).MarginRight(1).SetString(label)
 	}
-	s.Editor.PromptNormalFocused = lipgloss.NewStyle().Foreground(o.successMostSubtle).SetString("::: ")
+	s.Editor.PromptNormalFocused = termstyle.NewStyle().Foreground(o.successMostSubtle).SetString("::: ")
 	s.Editor.PromptNormalBlurred = s.Editor.PromptNormalFocused.Foreground(o.fgMoreSubtle)
-	s.Editor.PromptYoloIconFocused = lipgloss.NewStyle().MarginRight(1).Foreground(o.fgMostSubtle).Background(o.busy).Bold(true).SetString(" Y ")
+	s.Editor.PromptYoloIconFocused = termstyle.NewStyle().MarginRight(1).Foreground(o.fgMostSubtle).Background(o.busy).Bold(true).SetString(" Y ")
 	s.Editor.PromptYoloIconBlurred = s.Editor.PromptYoloIconFocused.Foreground(o.bgBase).Background(o.fgMoreSubtle)
-	s.Editor.PromptYoloDotsFocused = lipgloss.NewStyle().MarginRight(1).Foreground(o.warningSubtle).SetString(":::")
+	s.Editor.PromptYoloDotsFocused = termstyle.NewStyle().MarginRight(1).Foreground(o.warningSubtle).SetString(":::")
 	s.Editor.PromptYoloDotsBlurred = s.Editor.PromptYoloDotsFocused.Foreground(o.fgMoreSubtle)
-	s.Editor.PromptPlanIconFocused = lipgloss.NewStyle().MarginRight(1).Foreground(o.onPrimary).Background(o.info).Bold(true).SetString("PLAN")
+	s.Editor.PromptPlanIconFocused = termstyle.NewStyle().MarginRight(1).Foreground(o.onPrimary).Background(o.info).Bold(true).SetString("PLAN")
 	s.Editor.PromptPlanIconBlurred = s.Editor.PromptPlanIconFocused.Foreground(o.bgBase).Background(o.infoMoreSubtle)
-	s.Editor.PromptPlanDotsFocused = lipgloss.NewStyle().MarginRight(1).Foreground(o.info).SetString(":::")
+	s.Editor.PromptPlanDotsFocused = termstyle.NewStyle().MarginRight(1).Foreground(o.info).SetString(":::")
 	s.Editor.PromptPlanDotsBlurred = s.Editor.PromptPlanDotsFocused.Foreground(o.infoMoreSubtle)
-	s.Editor.PromptBangIconFocused = lipgloss.NewStyle().MarginRight(1).Foreground(o.onPrimary).Background(o.primary).Bold(true).SetString(" ! ")
+	s.Editor.PromptBangIconFocused = termstyle.NewStyle().MarginRight(1).Foreground(o.onPrimary).Background(o.primary).Bold(true).SetString(" ! ")
 	s.Editor.PromptBangIconBlurred = s.Editor.PromptBangIconFocused.Foreground(o.bgBase).Background(o.fgMoreSubtle)
-	s.Editor.PromptBangDotsFocused = lipgloss.NewStyle().MarginRight(1).Foreground(o.primary).SetString(":::")
+	s.Editor.PromptBangDotsFocused = termstyle.NewStyle().MarginRight(1).Foreground(o.primary).SetString(":::")
 	s.Editor.PromptBangDotsBlurred = s.Editor.PromptBangDotsFocused.Foreground(o.fgMoreSubtle)
-	s.Editor.PromptQuestionIconFocused = lipgloss.NewStyle().MarginRight(1).Foreground(o.fgBase).Background(o.primary).Bold(true).SetString(" ? ")
+	s.Editor.PromptQuestionIconFocused = termstyle.NewStyle().MarginRight(1).Foreground(o.fgBase).Background(o.primary).Bold(true).SetString(" ? ")
 	s.Editor.PromptQuestionIconBlurred = s.Editor.PromptQuestionIconFocused.Foreground(o.bgBase).Background(o.fgMoreSubtle)
-	s.Editor.QuestionSelected = lipgloss.NewStyle().Foreground(o.secondary).Bold(true)
-	s.Editor.QuestionUnselected = lipgloss.NewStyle().Foreground(o.fgBase)
-	s.Editor.QuestionBody = lipgloss.NewStyle().Foreground(o.fgMoreSubtle)
-	s.Editor.QuestionConfirm = lipgloss.NewStyle().Foreground(o.primary).Bold(true)
-	s.Editor.QuestionNote = lipgloss.NewStyle().Foreground(o.fgMostSubtle)
-	s.Editor.QuestionCursorBar = lipgloss.NewStyle().Foreground(o.secondary)
-	s.Editor.QuestionRadioOn = lipgloss.NewStyle().Foreground(o.secondary).SetString(RadioOn)
-	s.Editor.QuestionRadioOff = lipgloss.NewStyle().Foreground(o.fgSubtle).SetString(RadioOff)
-	s.Editor.QuestionCheckOn = lipgloss.NewStyle().Foreground(o.secondary).SetString(RadioOn)
-	s.Editor.QuestionCheckOff = lipgloss.NewStyle().Foreground(o.fgSubtle).SetString(RadioOff)
-	s.Editor.TasksTab = lipgloss.NewStyle().Bold(true)
+	s.Editor.QuestionSelected = termstyle.NewStyle().Foreground(o.secondary).Bold(true)
+	s.Editor.QuestionUnselected = termstyle.NewStyle().Foreground(o.fgBase)
+	s.Editor.QuestionBody = termstyle.NewStyle().Foreground(o.fgMoreSubtle)
+	s.Editor.QuestionConfirm = termstyle.NewStyle().Foreground(o.primary).Bold(true)
+	s.Editor.QuestionNote = termstyle.NewStyle().Foreground(o.fgMostSubtle)
+	s.Editor.QuestionCursorBar = termstyle.NewStyle().Foreground(o.secondary)
+	s.Editor.QuestionRadioOn = termstyle.NewStyle().Foreground(o.secondary).SetString(RadioOn)
+	s.Editor.QuestionRadioOff = termstyle.NewStyle().Foreground(o.fgSubtle).SetString(RadioOff)
+	s.Editor.QuestionCheckOn = termstyle.NewStyle().Foreground(o.secondary).SetString(RadioOn)
+	s.Editor.QuestionCheckOff = termstyle.NewStyle().Foreground(o.fgSubtle).SetString(RadioOff)
+	s.Editor.TasksTab = termstyle.NewStyle().Bold(true)
 
-	s.Radio.On = lipgloss.NewStyle().Foreground(o.fgSubtle).SetString(RadioOn)
-	s.Radio.Off = lipgloss.NewStyle().Foreground(o.fgSubtle).SetString(RadioOff)
-	s.Radio.Label = lipgloss.NewStyle().Foreground(o.fgSubtle)
+	s.Radio.On = termstyle.NewStyle().Foreground(o.fgSubtle).SetString(RadioOn)
+	s.Radio.Off = termstyle.NewStyle().Foreground(o.fgSubtle).SetString(RadioOff)
+	s.Radio.Label = termstyle.NewStyle().Foreground(o.fgSubtle)
 
 	// Tabs for batch question forms. All borders use charple
 	// (primary). Active tab has an open bottom that merges with
 	// the content area; inactive tabs have a closed bottom. First
 	// tab gets a right-angle bottom-left corner at draw time.
-	borderColor := uv.Style{Fg: o.primary}
-	inactiveBorder := uv.RoundedBorder().Style(borderColor)
-	inactiveBorder.BottomLeft = uv.Side{Content: "┴", Style: borderColor}
-	inactiveBorder.BottomRight = uv.Side{Content: "┴", Style: borderColor}
-	activeBorder := uv.RoundedBorder().Style(borderColor)
-	activeBorder.Bottom = uv.Side{Content: " ", Style: borderColor}
-	activeBorder.BottomLeft = uv.Side{Content: "┘", Style: borderColor}
-	activeBorder.BottomRight = uv.Side{Content: "└", Style: borderColor}
+	borderColor := termbuf.Style{Fg: o.primary}
+	inactiveBorder := termbuf.RoundedBorder().Style(borderColor)
+	inactiveBorder.BottomLeft = termbuf.Side{Content: "┴", Style: borderColor}
+	inactiveBorder.BottomRight = termbuf.Side{Content: "┴", Style: borderColor}
+	activeBorder := termbuf.RoundedBorder().Style(borderColor)
+	activeBorder.Bottom = termbuf.Side{Content: " ", Style: borderColor}
+	activeBorder.BottomLeft = termbuf.Side{Content: "┘", Style: borderColor}
+	activeBorder.BottomRight = termbuf.Side{Content: "└", Style: borderColor}
 
 	s.Tab.ActiveBorder = activeBorder
 	s.Tab.InactiveBorder = inactiveBorder
 
-	blurredBorderColor := uv.Style{Fg: o.fgMoreSubtle}
-	inactiveBorderBlurred := uv.RoundedBorder().Style(blurredBorderColor)
-	inactiveBorderBlurred.BottomLeft = uv.Side{Content: "┴", Style: blurredBorderColor}
-	inactiveBorderBlurred.BottomRight = uv.Side{Content: "┴", Style: blurredBorderColor}
-	activeBorderBlurred := uv.RoundedBorder().Style(blurredBorderColor)
-	activeBorderBlurred.Bottom = uv.Side{Content: " ", Style: blurredBorderColor}
-	activeBorderBlurred.BottomLeft = uv.Side{Content: "┘", Style: blurredBorderColor}
-	activeBorderBlurred.BottomRight = uv.Side{Content: "└", Style: blurredBorderColor}
+	blurredBorderColor := termbuf.Style{Fg: o.fgMoreSubtle}
+	inactiveBorderBlurred := termbuf.RoundedBorder().Style(blurredBorderColor)
+	inactiveBorderBlurred.BottomLeft = termbuf.Side{Content: "┴", Style: blurredBorderColor}
+	inactiveBorderBlurred.BottomRight = termbuf.Side{Content: "┴", Style: blurredBorderColor}
+	activeBorderBlurred := termbuf.RoundedBorder().Style(blurredBorderColor)
+	activeBorderBlurred.Bottom = termbuf.Side{Content: " ", Style: blurredBorderColor}
+	activeBorderBlurred.BottomLeft = termbuf.Side{Content: "┘", Style: blurredBorderColor}
+	activeBorderBlurred.BottomRight = termbuf.Side{Content: "└", Style: blurredBorderColor}
 	s.Tab.ActiveBorderBlurred = activeBorderBlurred
 	s.Tab.InactiveBorderBlurred = inactiveBorderBlurred
 
-	s.Tab.ActiveStyle = uv.Style{Fg: o.fgBase}
-	s.Tab.InactiveStyle = uv.Style{Fg: o.fgMoreSubtle}
+	s.Tab.ActiveStyle = termbuf.Style{Fg: o.fgBase}
+	s.Tab.InactiveStyle = termbuf.Style{Fg: o.fgMoreSubtle}
 
 	// Logo
-	s.Logo.TitleColorA = lipgloss.Color("#39FF14")
-	s.Logo.TitleColorB = lipgloss.Color("#FF3B1F")
+	s.Logo.TitleColorA = termstyle.Color("#39FF14")
+	s.Logo.TitleColorB = termstyle.Color("#FF3B1F")
 	s.Logo.FieldColor = s.Logo.TitleColorA
 	s.Logo.VersionColor = s.Logo.TitleColorB
-	s.Logo.SmallDiagonals = lipgloss.NewStyle().Foreground(o.primary)
-	s.Logo.GradCanvas = lipgloss.NewStyle()
+	s.Logo.SmallDiagonals = termstyle.NewStyle().Foreground(o.primary)
+	s.Logo.GradCanvas = termstyle.NewStyle()
 	s.Logo.SmallGradFromColor = s.Logo.TitleColorA
 	s.Logo.SmallGradToColor = s.Logo.TitleColorB
 
@@ -839,19 +839,19 @@ func quickStyle(o quickStyleOpts) Styles {
 	s.Initialize.Accent = base.Foreground(o.successMostSubtle)
 
 	// ResourceGroup (LSP/MCP/skills sidebar lists).
-	s.Resource.Heading = lipgloss.NewStyle().Foreground(o.fgMostSubtle)
-	s.Resource.Name = lipgloss.NewStyle().Foreground(o.fgMoreSubtle)
-	s.Resource.StatusText = lipgloss.NewStyle().Foreground(o.fgMostSubtle)
-	s.Resource.OfflineIcon = lipgloss.NewStyle().Foreground(o.bgMostVisible).SetString("●")
+	s.Resource.Heading = termstyle.NewStyle().Foreground(o.fgMostSubtle)
+	s.Resource.Name = termstyle.NewStyle().Foreground(o.fgMoreSubtle)
+	s.Resource.StatusText = termstyle.NewStyle().Foreground(o.fgMostSubtle)
+	s.Resource.OfflineIcon = termstyle.NewStyle().Foreground(o.bgMostVisible).SetString("●")
 	s.Resource.BusyIcon = s.Resource.OfflineIcon.Foreground(o.busy)
 	s.Resource.ErrorIcon = s.Resource.OfflineIcon.Foreground(o.destructive)
 	s.Resource.OnlineIcon = s.Resource.OfflineIcon.Foreground(o.successMostSubtle)
 	s.Resource.NeedsAuthIcon = s.Resource.OfflineIcon.Foreground(o.attention)
-	s.Resource.DisabledIcon = lipgloss.NewStyle().Foreground(o.fgMoreSubtle).SetString("●")
-	s.Resource.AdditionalText = lipgloss.NewStyle().Foreground(o.fgMostSubtle)
-	s.Resource.CapabilityCount = lipgloss.NewStyle().Foreground(o.fgMostSubtle)
-	s.Resource.RowTitleBase = lipgloss.NewStyle().Foreground(o.fgBase)
-	s.Resource.RowDescBase = lipgloss.NewStyle().Foreground(o.fgBase)
+	s.Resource.DisabledIcon = termstyle.NewStyle().Foreground(o.fgMoreSubtle).SetString("●")
+	s.Resource.AdditionalText = termstyle.NewStyle().Foreground(o.fgMostSubtle)
+	s.Resource.CapabilityCount = termstyle.NewStyle().Foreground(o.fgMostSubtle)
+	s.Resource.RowTitleBase = termstyle.NewStyle().Foreground(o.fgBase)
+	s.Resource.RowDescBase = termstyle.NewStyle().Foreground(o.fgBase)
 	s.Resource.DefaultTitleFg = o.fgMoreSubtle
 	s.Resource.DefaultDescFg = o.fgMostSubtle
 
@@ -862,58 +862,58 @@ func quickStyle(o quickStyleOpts) Styles {
 	s.LSP.InfoDiagnostic = base.Foreground(o.info)
 
 	// Files
-	s.Files.Path = lipgloss.NewStyle().Foreground(o.fgMoreSubtle)
-	s.Files.Additions = lipgloss.NewStyle().Foreground(o.successMostSubtle)
-	s.Files.Deletions = lipgloss.NewStyle().Foreground(o.error)
-	s.Files.SectionTitle = lipgloss.NewStyle().Foreground(o.fgMostSubtle)
-	s.Files.EmptyMessage = lipgloss.NewStyle().Foreground(o.fgMostSubtle)
-	s.Files.TruncationHint = lipgloss.NewStyle().Foreground(o.fgMostSubtle)
+	s.Files.Path = termstyle.NewStyle().Foreground(o.fgMoreSubtle)
+	s.Files.Additions = termstyle.NewStyle().Foreground(o.successMostSubtle)
+	s.Files.Deletions = termstyle.NewStyle().Foreground(o.error)
+	s.Files.SectionTitle = termstyle.NewStyle().Foreground(o.fgMostSubtle)
+	s.Files.EmptyMessage = termstyle.NewStyle().Foreground(o.fgMostSubtle)
+	s.Files.TruncationHint = termstyle.NewStyle().Foreground(o.fgMostSubtle)
 
 	// Sidebar
 	s.Sidebar.Background = panelBackground
-	s.Sidebar.SessionTitle = lipgloss.NewStyle().Foreground(o.fgMoreSubtle)
-	s.Sidebar.WorkingDir = lipgloss.NewStyle().Foreground(o.fgMoreSubtle)
-	s.Sidebar.Directory = lipgloss.NewStyle().Foreground(charmtone.Pepper).Background(charmtone.Smoke).Bold(true)
+	s.Sidebar.SessionTitle = termstyle.NewStyle().Foreground(o.fgMoreSubtle)
+	s.Sidebar.WorkingDir = termstyle.NewStyle().Foreground(o.fgMoreSubtle)
+	s.Sidebar.Directory = termstyle.NewStyle().Foreground(charmtone.Pepper).Background(charmtone.Smoke).Bold(true)
 
 	// ModelInfo
-	s.ModelInfo.Icon = lipgloss.NewStyle().Foreground(o.fgMostSubtle)
-	s.ModelInfo.Name = lipgloss.NewStyle().Foreground(o.fgBase)
-	s.ModelInfo.Provider = lipgloss.NewStyle().Foreground(o.fgMoreSubtle)
-	s.ModelInfo.ProviderFallback = lipgloss.NewStyle().Foreground(o.fgMoreSubtle).PaddingLeft(2)
-	s.ModelInfo.Reasoning = lipgloss.NewStyle().Foreground(o.fgMostSubtle).PaddingLeft(2)
-	s.ModelInfo.TokenCount = lipgloss.NewStyle().Foreground(o.fgMostSubtle)
-	s.ModelInfo.TokenPercentage = lipgloss.NewStyle().Foreground(o.fgMoreSubtle)
+	s.ModelInfo.Icon = termstyle.NewStyle().Foreground(o.fgMostSubtle)
+	s.ModelInfo.Name = termstyle.NewStyle().Foreground(o.fgBase)
+	s.ModelInfo.Provider = termstyle.NewStyle().Foreground(o.fgMoreSubtle)
+	s.ModelInfo.ProviderFallback = termstyle.NewStyle().Foreground(o.fgMoreSubtle).PaddingLeft(2)
+	s.ModelInfo.Reasoning = termstyle.NewStyle().Foreground(o.fgMostSubtle).PaddingLeft(2)
+	s.ModelInfo.TokenCount = termstyle.NewStyle().Foreground(o.fgMostSubtle)
+	s.ModelInfo.TokenPercentage = termstyle.NewStyle().Foreground(o.fgMoreSubtle)
 	s.ModelInfo.EstimatedUsagePrefix = s.ModelInfo.TokenPercentage
-	s.ModelInfo.Cost = lipgloss.NewStyle().Foreground(o.fgMoreSubtle)
+	s.ModelInfo.Cost = termstyle.NewStyle().Foreground(o.fgMoreSubtle)
 
 	// ResourceGroup
 	s.Resource.DefaultTitleFg = o.fgMoreSubtle
 	s.Resource.DefaultDescFg = o.fgMostSubtle
 
 	// Chat
-	messageFocussedBorder := lipgloss.Border{
+	messageFocussedBorder := termstyle.Border{
 		Left: "▌",
 	}
 
-	s.Messages.NoContent = lipgloss.NewStyle().Foreground(o.fgBase)
+	s.Messages.NoContent = termstyle.NewStyle().Foreground(o.fgBase)
 	s.Messages.UserBlurred = s.Messages.NoContent.PaddingLeft(1).BorderLeft(true).
-		BorderForeground(o.primary).BorderStyle(lipgloss.NormalBorder())
+		BorderForeground(o.primary).BorderStyle(termstyle.NormalBorder())
 	s.Messages.UserFocused = s.Messages.NoContent.PaddingLeft(1).BorderLeft(true).
 		BorderForeground(o.primary).BorderStyle(messageFocussedBorder)
 	s.Messages.AssistantBlurred = s.Messages.NoContent.PaddingLeft(2)
 	s.Messages.AssistantFocused = s.Messages.NoContent.PaddingLeft(1).BorderLeft(true).
 		BorderForeground(o.successMostSubtle).BorderStyle(messageFocussedBorder)
 	s.Messages.SummaryBlurred = s.Messages.NoContent.PaddingLeft(1).BorderLeft(true).
-		BorderForeground(o.secondary).BorderStyle(lipgloss.NormalBorder())
+		BorderForeground(o.secondary).BorderStyle(termstyle.NormalBorder())
 	s.Messages.SummaryFocused = s.Messages.NoContent.PaddingLeft(1).BorderLeft(true).
 		BorderForeground(o.secondary).BorderStyle(messageFocussedBorder)
 	s.Messages.SummaryHeader = base.Foreground(o.secondary).Bold(true)
 	s.Messages.SummaryHint = muted
-	s.Messages.Thinking = lipgloss.NewStyle().MaxHeight(10)
-	s.Messages.ErrorTag = lipgloss.NewStyle().Padding(0, 1).
+	s.Messages.Thinking = termstyle.NewStyle().MaxHeight(10)
+	s.Messages.ErrorTag = termstyle.NewStyle().Padding(0, 1).
 		Background(o.destructive).Foreground(o.onPrimary)
-	s.Messages.ErrorTitle = lipgloss.NewStyle().Foreground(o.fgSubtle)
-	s.Messages.ErrorDetails = lipgloss.NewStyle().Foreground(o.fgMostSubtle)
+	s.Messages.ErrorTitle = termstyle.NewStyle().Foreground(o.fgSubtle)
+	s.Messages.ErrorDetails = termstyle.NewStyle().Foreground(o.fgMostSubtle)
 
 	// Message item styles
 	s.Messages.ToolCallFocused = muted.PaddingLeft(1).
@@ -935,16 +935,16 @@ func quickStyle(o quickStyleOpts) Styles {
 	}
 
 	// Shell (bang mode) item styles.
-	s.Messages.ShellBarFocused = lipgloss.NewStyle().PaddingLeft(1).
+	s.Messages.ShellBarFocused = termstyle.NewStyle().PaddingLeft(1).
 		BorderStyle(messageFocussedBorder).BorderLeft(true).
 		BorderForeground(o.primary)
-	s.Messages.ShellBarBlurred = lipgloss.NewStyle().PaddingLeft(1).BorderLeft(true).
-		BorderForeground(o.bgMostVisible).BorderStyle(lipgloss.NormalBorder())
+	s.Messages.ShellBarBlurred = termstyle.NewStyle().PaddingLeft(1).BorderLeft(true).
+		BorderForeground(o.bgMostVisible).BorderStyle(termstyle.NormalBorder())
 	s.Messages.ShellPrompt = base.Foreground(o.primary).Bold(true)
 	s.Messages.ShellPromptBlurred = base.Foreground(o.fgMoreSubtle)
 	s.Messages.ShellCommand = base.Foreground(o.fgBase)
-	s.Messages.ShellOutput = lipgloss.NewStyle().Foreground(o.fgSubtle)
-	s.Messages.ShellExitCode = lipgloss.NewStyle().Foreground(o.destructive)
+	s.Messages.ShellOutput = termstyle.NewStyle().Foreground(o.fgSubtle)
+	s.Messages.ShellExitCode = termstyle.NewStyle().Foreground(o.destructive)
 	s.Messages.ShellTruncation = muted
 
 	s.Messages.SectionHeader = base.PaddingLeft(2)
@@ -952,7 +952,7 @@ func quickStyle(o quickStyleOpts) Styles {
 	s.Messages.AssistantInfoModel = muted
 	s.Messages.AssistantInfoProvider = subtle
 	s.Messages.AssistantInfoDuration = subtle
-	s.Messages.AssistantCanceled = lipgloss.NewStyle().Foreground(o.fgSubtle).Italic(true)
+	s.Messages.AssistantCanceled = termstyle.NewStyle().Foreground(o.fgSubtle).Italic(true)
 
 	// Thinking section styles
 	s.Messages.ThinkingBox = base.Foreground(o.fgSubtle).Padding(0, 1)
@@ -961,41 +961,41 @@ func quickStyle(o quickStyleOpts) Styles {
 	s.Messages.ThinkingFooterDuration = base.Foreground(o.info)
 
 	// Text selection & transcript search highlights.
-	s.TextSelection = lipgloss.NewStyle().Foreground(o.onPrimary).Background(o.primary)
-	s.SearchMatch = lipgloss.NewStyle().Foreground(lipgloss.Color("#F5E6B8")).Background(lipgloss.Color("#4A3B12"))
-	s.SearchMatchActive = lipgloss.NewStyle().Foreground(lipgloss.Color("#141418")).Background(lipgloss.Color("#E5B53B")).Bold(true)
+	s.TextSelection = termstyle.NewStyle().Foreground(o.onPrimary).Background(o.primary)
+	s.SearchMatch = termstyle.NewStyle().Foreground(termstyle.Color("#F5E6B8")).Background(termstyle.Color("#4A3B12"))
+	s.SearchMatchActive = termstyle.NewStyle().Foreground(termstyle.Color("#141418")).Background(termstyle.Color("#E5B53B")).Bold(true)
 
 	// Dialog styles
 	s.Dialog.Title = base.Padding(0, 1).Foreground(o.primary)
 	s.Dialog.TitleText = base.Foreground(o.primary)
 	s.Dialog.TitleError = base.Foreground(o.destructive)
 	s.Dialog.TitleAccent = base.Foreground(o.success).Bold(true)
-	s.Dialog.TitleLineBase = lipgloss.NewStyle()
+	s.Dialog.TitleLineBase = termstyle.NewStyle()
 	s.Dialog.TitleGradFromColor = o.primary
 	s.Dialog.TitleGradToColor = o.secondary
 
 	// Dialog.ListItem (commands, reasoning, models). The info column holds
 	// secondary hints like keybind shortcuts, so mute it when blurred and
 	// keep it readable on the focused row.
-	s.Dialog.ListItem.InfoBlurred = lipgloss.NewStyle().Foreground(o.fgMostSubtle)
-	s.Dialog.ListItem.InfoFocused = lipgloss.NewStyle().Foreground(o.fgBase)
+	s.Dialog.ListItem.InfoBlurred = termstyle.NewStyle().Foreground(o.fgMostSubtle)
+	s.Dialog.ListItem.InfoFocused = termstyle.NewStyle().Foreground(o.fgBase)
 
 	// Dialog.Models
-	s.Dialog.Models.ConfiguredText = lipgloss.NewStyle().Foreground(o.fgMostSubtle)
+	s.Dialog.Models.ConfiguredText = termstyle.NewStyle().Foreground(o.fgMostSubtle)
 
 	// Dialog.Permissions
-	s.Dialog.Permissions.KeyText = lipgloss.NewStyle().Foreground(o.fgMoreSubtle)
-	s.Dialog.Permissions.ValueText = lipgloss.NewStyle().Foreground(o.fgBase)
+	s.Dialog.Permissions.KeyText = termstyle.NewStyle().Foreground(o.fgMoreSubtle)
+	s.Dialog.Permissions.ValueText = termstyle.NewStyle().Foreground(o.fgBase)
 	s.Dialog.Permissions.ParamsBg = panelBackground
 
 	// Dialog.Quit
-	s.Dialog.Quit.Content = lipgloss.NewStyle().Foreground(o.fgBase)
-	s.Dialog.Quit.Hint = lipgloss.NewStyle().Foreground(o.fgMostSubtle)
-	s.Dialog.Quit.Frame = lipgloss.NewStyle().BorderForeground(o.primary).Border(lipgloss.RoundedBorder()).Padding(1, 2)
-	s.Dialog.View = base.Border(lipgloss.RoundedBorder()).BorderForeground(o.primary)
+	s.Dialog.Quit.Content = termstyle.NewStyle().Foreground(o.fgBase)
+	s.Dialog.Quit.Hint = termstyle.NewStyle().Foreground(o.fgMostSubtle)
+	s.Dialog.Quit.Frame = termstyle.NewStyle().BorderForeground(o.primary).Border(termstyle.RoundedBorder()).Padding(1, 2)
+	s.Dialog.View = base.Border(termstyle.RoundedBorder()).BorderForeground(o.primary)
 	s.Dialog.PrimaryText = base.Padding(0, 1).Foreground(o.primary)
 	s.Dialog.SecondaryText = base.Padding(0, 1).Foreground(o.fgMostSubtle)
-	s.Dialog.HelpView = base.Padding(0, 1).AlignHorizontal(lipgloss.Left)
+	s.Dialog.HelpView = base.Padding(0, 1).AlignHorizontal(termstyle.Left)
 	s.Dialog.Help.ShortKey = base.Foreground(o.fgMoreSubtle)
 	s.Dialog.Help.ShortDesc = base.Foreground(o.fgMostSubtle)
 	s.Dialog.Help.ShortSeparator = base.Foreground(o.separator)
@@ -1011,7 +1011,7 @@ func quickStyle(o quickStyleOpts) Styles {
 	s.Dialog.ContentPanel = base.Background(panelBackground).Foreground(o.fgBase).Padding(1, 2)
 	s.Dialog.ContentPanelBg = panelBackground
 	s.Dialog.CommandPanel = base.Background(panelBackground).Foreground(o.fgBase).Padding(0, 1)
-	s.Dialog.TerminalPanel = base.Background(o.ansiBlack).Foreground(o.fgBase).Border(lipgloss.NormalBorder()).BorderForeground(o.fgMostSubtle).Padding(0, 1)
+	s.Dialog.TerminalPanel = base.Background(o.ansiBlack).Foreground(o.fgBase).Border(termstyle.NormalBorder()).BorderForeground(o.fgMostSubtle).Padding(0, 1)
 	s.Dialog.TerminalPanelFocused = s.Dialog.TerminalPanel.BorderForeground(o.primary)
 	s.Dialog.TaskStatus.Pending = base.Foreground(o.fgMoreSubtle)
 	s.Dialog.TaskStatus.Running = base.Foreground(o.busy)
@@ -1023,20 +1023,20 @@ func quickStyle(o quickStyleOpts) Styles {
 	s.Dialog.ScrollbarThumb = base.Foreground(o.secondary)
 	s.Dialog.ScrollbarTrack = base.Foreground(o.separator)
 
-	s.Dialog.ImagePreview = lipgloss.NewStyle().Padding(0, 1).Foreground(o.fgMostSubtle)
+	s.Dialog.ImagePreview = termstyle.NewStyle().Padding(0, 1).Foreground(o.fgMostSubtle)
 
 	// API key input dialog
 	s.Dialog.APIKey.Spinner = base.Foreground(o.success)
 
 	// OAuth dialog
 	s.Dialog.OAuth.Spinner = base.Foreground(o.successMoreSubtle)
-	s.Dialog.OAuth.Instructions = lipgloss.NewStyle().Foreground(o.fgBase)
-	s.Dialog.OAuth.UserCode = lipgloss.NewStyle().Bold(true).Foreground(o.fgBase)
-	s.Dialog.OAuth.Success = lipgloss.NewStyle().Foreground(o.successMoreSubtle)
-	s.Dialog.OAuth.Link = lipgloss.NewStyle().Foreground(o.successMostSubtle).Underline(true)
-	s.Dialog.OAuth.Enter = lipgloss.NewStyle().Foreground(o.keyword)
-	s.Dialog.OAuth.ErrorText = lipgloss.NewStyle().Foreground(o.error)
-	s.Dialog.OAuth.StatusText = lipgloss.NewStyle().Foreground(o.fgMoreSubtle)
+	s.Dialog.OAuth.Instructions = termstyle.NewStyle().Foreground(o.fgBase)
+	s.Dialog.OAuth.UserCode = termstyle.NewStyle().Bold(true).Foreground(o.fgBase)
+	s.Dialog.OAuth.Success = termstyle.NewStyle().Foreground(o.successMoreSubtle)
+	s.Dialog.OAuth.Link = termstyle.NewStyle().Foreground(o.successMostSubtle).Underline(true)
+	s.Dialog.OAuth.Enter = termstyle.NewStyle().Foreground(o.keyword)
+	s.Dialog.OAuth.ErrorText = termstyle.NewStyle().Foreground(o.error)
+	s.Dialog.OAuth.StatusText = termstyle.NewStyle().Foreground(o.fgMoreSubtle)
 	s.Dialog.OAuth.UserCodeBg = o.bgLeastVisible
 
 	s.Dialog.Arguments.Content = base.Padding(1)
@@ -1062,10 +1062,10 @@ func quickStyle(o quickStyleOpts) Styles {
 	s.Dialog.Sessions.RenamingItemBlurred = s.Dialog.NormalItem.Foreground(o.fgMostSubtle)
 	s.Dialog.Sessions.RenamingingItemFocused = s.Dialog.SelectedItem.UnsetBackground().UnsetForeground()
 	s.Dialog.Sessions.RenamingPlaceholder = base.Foreground(o.fgMoreSubtle)
-	s.Dialog.Sessions.InfoBlurred = lipgloss.NewStyle().Foreground(o.fgMostSubtle)
-	s.Dialog.Sessions.InfoFocused = lipgloss.NewStyle().Foreground(o.fgBase)
+	s.Dialog.Sessions.InfoBlurred = termstyle.NewStyle().Foreground(o.fgMostSubtle)
+	s.Dialog.Sessions.InfoFocused = termstyle.NewStyle().Foreground(o.fgBase)
 
-	s.Status.Help = lipgloss.NewStyle().Padding(0, 1)
+	s.Status.Help = termstyle.NewStyle().Padding(0, 1)
 	s.Status.SuccessIndicator = base.Foreground(o.bgLessVisible).Background(o.success).Padding(0, 1).Bold(true).SetString("OKAY!")
 	s.Status.InfoIndicator = s.Status.SuccessIndicator
 	s.Status.UpdateIndicator = s.Status.SuccessIndicator.SetString("HEY!")
@@ -1098,19 +1098,19 @@ func quickStyle(o quickStyleOpts) Styles {
 
 	// Pills styles
 	s.Pills.Base = base.Padding(0, 1)
-	s.Pills.Focused = base.Padding(0, 1).BorderStyle(lipgloss.RoundedBorder()).BorderForeground(o.bgMostVisible)
-	s.Pills.QueueItemPrefix = lipgloss.NewStyle().Foreground(o.fgMoreSubtle).SetString("  •")
-	s.Pills.QueueItemText = lipgloss.NewStyle().Foreground(o.fgMoreSubtle)
-	s.Pills.QueueLabel = lipgloss.NewStyle().Foreground(o.fgBase)
-	s.Pills.QueueIconBase = lipgloss.NewStyle().Foreground(o.fgBase)
+	s.Pills.Focused = base.Padding(0, 1).BorderStyle(termstyle.RoundedBorder()).BorderForeground(o.bgMostVisible)
+	s.Pills.QueueItemPrefix = termstyle.NewStyle().Foreground(o.fgMoreSubtle).SetString("  •")
+	s.Pills.QueueItemText = termstyle.NewStyle().Foreground(o.fgMoreSubtle)
+	s.Pills.QueueLabel = termstyle.NewStyle().Foreground(o.fgBase)
+	s.Pills.QueueIconBase = termstyle.NewStyle().Foreground(o.fgBase)
 	s.Pills.QueueGradFromColor = o.error
 	s.Pills.QueueGradToColor = o.secondary
-	s.Pills.TodoLabel = lipgloss.NewStyle().Foreground(o.fgBase)
-	s.Pills.TodoProgress = lipgloss.NewStyle().Foreground(o.fgMoreSubtle)
-	s.Pills.TodoCurrentTask = lipgloss.NewStyle().Foreground(o.fgMostSubtle)
-	s.Pills.TodoSpinner = lipgloss.NewStyle().Foreground(o.successMostSubtle)
-	s.Pills.HelpKey = lipgloss.NewStyle().Foreground(o.fgMoreSubtle)
-	s.Pills.HelpText = lipgloss.NewStyle().Foreground(o.fgMostSubtle)
+	s.Pills.TodoLabel = termstyle.NewStyle().Foreground(o.fgBase)
+	s.Pills.TodoProgress = termstyle.NewStyle().Foreground(o.fgMoreSubtle)
+	s.Pills.TodoCurrentTask = termstyle.NewStyle().Foreground(o.fgMostSubtle)
+	s.Pills.TodoSpinner = termstyle.NewStyle().Foreground(o.successMostSubtle)
+	s.Pills.HelpKey = termstyle.NewStyle().Foreground(o.fgMoreSubtle)
+	s.Pills.HelpText = termstyle.NewStyle().Foreground(o.fgMostSubtle)
 	s.Pills.Area = base
 
 	return s

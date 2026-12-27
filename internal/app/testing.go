@@ -4,7 +4,7 @@ import (
 	"context"
 	"sync"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/agent/notify"
 	"github.com/example-git/crux/internal/permission"
 	"github.com/example-git/crux/internal/pubsub"
@@ -34,7 +34,7 @@ func NewForTest(ctx context.Context) *App {
 		Questions:          question.NewService(),
 		BackgroundShells:   shell.NewBackgroundShellManager("test"),
 		globalCtx:          ctx,
-		events:             pubsub.NewBroker[tea.Msg](),
+		events:             pubsub.NewBroker[tuiloop.Msg](),
 		serviceEventsWG:    &sync.WaitGroup{},
 		tuiWG:              &sync.WaitGroup{},
 		agentNotifications: pubsub.NewBroker[notify.Notification](),

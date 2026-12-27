@@ -16,7 +16,7 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/dop251/goja"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
 	"github.com/example-git/crux/internal/ui/model"
 	"github.com/stretchr/testify/require"
 )
@@ -71,7 +71,7 @@ func TestDemoSidebarIncrementalRedraw(t *testing.T) {
 				capture := retainedTerminalCapture(t, &incremental, cols, 45)
 
 				var output bytes.Buffer
-				writer := uv.NewTerminalRenderer(&output, []string{"TERM=xterm-256color", "TERM_PROGRAM=iTerm.app"})
+				writer := termbuf.NewTerminalRenderer(&output, []string{"TERM=xterm-256color", "TERM_PROGRAM=iTerm.app"})
 				writer.SetColorProfile(colorprofile.TrueColor)
 				writer.SetFullscreen(true)
 				writer.SetWidthMethod(ansi.WcWidth)
@@ -107,8 +107,8 @@ func TestDemoSidebarIncrementalRedraw(t *testing.T) {
 						frame = fetchFrame(t, options)
 					}
 					require.True(t, utf8.ValidString(frame.Content), "invalid UTF-8 from UI.View")
-					canvas := uv.NewScreenBuffer(cols, 45)
-					uv.NewStyledString(frame.Content).Draw(canvas, canvas.Bounds())
+					canvas := termbuf.NewScreenBuffer(cols, 45)
+					termbuf.NewStyledString(frame.Content).Draw(canvas, canvas.Bounds())
 					previousFrame = frame
 					writer.Render(canvas.RenderBuffer)
 					require.NoError(t, writer.Flush())
@@ -132,7 +132,7 @@ func TestDemoSidebarIncrementalRedraw(t *testing.T) {
 							c := actualCells[[2]int{x, y}]
 							e := canvas.CellAt(x, y)
 							if e == nil {
-								e = &uv.Cell{Content: " ", Width: 1}
+								e = &termbuf.Cell{Content: " ", Width: 1}
 							}
 							if strings.TrimRight(c.Text, " ") == strings.TrimRight(e.Content, " ") && c.Width == e.Width {
 								continue
@@ -208,5 +208,133 @@ func retainedTerminalCapture(t *testing.T, renderer *headlessRenderer, cols, row
 		var got terminalCapture
 		require.NoError(t, json.Unmarshal([]byte(value.String()), &got))
 		return got
+	}
+}
+
+// TestDemoSidebarViewBufferIncrementalRedraw replays real UI frames through a
+// persistent ScreenBuffer updated with partial per-row TouchLine diffing
+// (matching UI.ViewBuffer + cursedRenderer.copyScreenBuffer) so hardware scroll
+// optimizations exercise untouched margin/border rows inside the scrolled band.
+func TestDemoSidebarViewBufferIncrementalRedraw(t *testing.T) {
+	preview, err := model.NewPreview()
+	require.NoError(t, err)
+	var incremental headlessRenderer
+	t.Cleanup(func() {
+		if incremental.ctx != nil {
+			incremental.ctx.Close()
+		}
+	})
+
+	copyPartial := func(dst, src *termbuf.ScreenBuffer, forceFull bool) {
+		h := min(dst.Height(), src.Height())
+		w := min(dst.Width(), src.Width())
+		if forceFull {
+			dst.Clear()
+			for y := range h {
+				copy(dst.Lines[y][:w], src.Lines[y][:w])
+				dst.TouchLine(0, y, w)
+			}
+			return
+		}
+		for y := range h {
+			dl, sl := dst.Lines[y], src.Lines[y]
+			first, last := -1, -1
+			for x := range w {
+				if !dl[x].Equal(&sl[x]) {
+					if first == -1 {
+						first = x
+					}
+					last = x
+				}
+			}
+			if first >= 0 {
+				copy(dl[first:last+1], sl[first:last+1])
+				dst.TouchLine(first, y, last-first+1)
+			}
+		}
+	}
+
+	for _, tc := range []struct {
+		name    string
+		cols    int
+		compact bool
+	}{
+		{name: "120_sidebar", cols: 120, compact: false},
+		{name: "160_sidebar", cols: 160, compact: false},
+		{name: "120_compact", cols: 120, compact: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const rows = 45
+			capture := retainedTerminalCapture(t, &incremental, tc.cols, rows)
+
+			var output bytes.Buffer
+			writer := termbuf.NewTerminalRenderer(&output, []string{"TERM=xterm-256color", "TERM_PROGRAM=iTerm.app"})
+			writer.SetColorProfile(colorprofile.TrueColor)
+			writer.SetFullscreen(true)
+			writer.SetWidthMethod(ansi.WcWidth)
+			writer.SetScrollOptim(true)
+			output.WriteString("\x1b[?7h")
+
+			cellbuf := termbuf.NewScreenBuffer(tc.cols, rows)
+			for i, scroll := range []int{0, 3, 6, 9, 6, 3} {
+				frame, err := preview.Render(model.PreviewOptions{
+					Cols:          tc.cols,
+					Rows:          rows,
+					Example:       "all",
+					Model:         "dummy-coder",
+					Scenario:      "working",
+					ToolsExpanded: true,
+					PlanExpanded:  true,
+					Compact:       tc.compact,
+					Scroll:        scroll,
+				})
+				require.NoError(t, err)
+				canvas := termbuf.NewScreenBuffer(tc.cols, rows)
+				termbuf.NewStyledString(frame.Content).Draw(canvas, canvas.Bounds())
+
+				copyPartial(&cellbuf, &canvas, i == 0)
+				writer.Render(cellbuf.RenderBuffer)
+				require.NoError(t, writer.Flush())
+				delta := output.String()
+				output.Reset()
+				got := capture(delta)
+
+				actualCells := make(map[[2]int]terminalCell, len(got.Cells))
+				for _, c := range got.Cells {
+					actualCells[[2]int{c.X, c.Y}] = c
+				}
+
+				sidebar := frame.Regions["sidebar"]
+				chat := frame.Regions["chat"]
+				checkRegion := func(label string, rect struct{ MinX, MinY, MaxX, MaxY int }) {
+					for y := rect.MinY; y < rect.MaxY; y++ {
+						for x := rect.MinX; x < rect.MaxX; x++ {
+							c := actualCells[[2]int{x, y}]
+							e := canvas.CellAt(x, y)
+							if e == nil {
+								e = &termbuf.Cell{Content: " ", Width: 1}
+							}
+							if strings.TrimRight(c.Text, " ") == strings.TrimRight(e.Content, " ") && c.Width == e.Width {
+								continue
+							}
+							t.Fatalf("frame=%d scroll=%d %s cell (%d,%d): got %q width=%d expected %q width=%d",
+								i, scroll, label, x, y, c.Text, c.Width, e.Content, e.Width)
+						}
+					}
+				}
+
+				if !tc.compact && !sidebar.Empty() {
+					checkRegion("sidebar", struct{ MinX, MinY, MaxX, MaxY int }{
+						sidebar.Min.X, sidebar.Min.Y, sidebar.Max.X, sidebar.Max.Y,
+					})
+				}
+				if !chat.Empty() && chat.Dx() > 0 {
+					// Check the chat scrollbar column (rightmost column of chat region).
+					checkRegion("scrollbar", struct{ MinX, MinY, MaxX, MaxY int }{
+						chat.Max.X - 1, chat.Min.Y, chat.Max.X, chat.Max.Y,
+					})
+				}
+			}
+		})
 	}
 }

@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/client"
 	"github.com/example-git/crux/internal/connection"
 	"github.com/example-git/crux/internal/proto"
@@ -99,11 +99,11 @@ func TestSessionPresenceUsesPeerChannelAndReconnectsWithNewestIntent(t *testing.
 	require.NoError(t, err)
 	require.Zero(t, n)
 
-	require.NoError(t, first.afterReconnect(func(tea.Msg) {}))
+	require.NoError(t, first.afterReconnect(func(tuiloop.Msg) {}))
 	current, _ := sdk.CurrentSessionSelection(oldID, "")
 	require.Equal(t, selected, current)
 	require.NoError(t, second.SetCurrentSession(ctx, ""))
-	require.NoError(t, first.afterReconnect(func(tea.Msg) {}))
+	require.NoError(t, first.afterReconnect(func(tuiloop.Msg) {}))
 	cleared, _ := sdk.CurrentSessionSelection(oldID, "")
 	require.Empty(t, cleared.SessionID)
 	require.EqualValues(t, 3, cleared.Generation)
@@ -111,12 +111,12 @@ func TestSessionPresenceUsesPeerChannelAndReconnectsWithNewestIntent(t *testing.
 	first.mu.Lock()
 	first.ws.ID = newID
 	first.mu.Unlock()
-	require.NoError(t, first.afterReconnect(func(tea.Msg) {}, oldID))
+	require.NoError(t, first.afterReconnect(func(tuiloop.Msg) {}, oldID))
 	recreated, ok := sdk.CurrentSessionSelection(newID, "")
 	require.True(t, ok)
 	require.Equal(t, cleared, recreated)
 	require.NoError(t, first.SetCurrentSession(ctx, "new-receiver-selection"))
-	require.NoError(t, first.afterReconnect(func(tea.Msg) {}, oldID))
+	require.NoError(t, first.afterReconnect(func(tuiloop.Msg) {}, oldID))
 	current, _ = sdk.CurrentSessionSelection(newID, "")
 	require.Equal(t, "new-receiver-selection", current.SessionID)
 	require.EqualValues(t, 4, current.Generation)

@@ -10,8 +10,8 @@ import (
 	"errors"
 	"time"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
 	"github.com/example-git/crux/foundation/catalog"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/agent"
 	mcptools "github.com/example-git/crux/internal/agent/tools/mcp"
 	"github.com/example-git/crux/internal/commands"
@@ -312,7 +312,7 @@ type Workspace interface {
 	MCPAuthURL(name string) string
 
 	// Events
-	Subscribe(program *tea.Program)
+	Subscribe(program *tuiloop.Program)
 	Shutdown()
 }
 

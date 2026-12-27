@@ -12,9 +12,9 @@ import (
 	"time"
 
 	"github.com/charmbracelet/x/ansi"
-	tea "github.com/example-git/crux/foundation/bubbletea"
 	"github.com/example-git/crux/foundation/catalog"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/client"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/proto"
@@ -55,13 +55,13 @@ func runtimeControlUIState(t *testing.T, current proto.Workspace, target config.
 }
 
 func drawRuntimeControlDialog(instructions *dialog.Instructions) string {
-	screen := uv.NewScreenBuffer(110, 55)
+	screen := termbuf.NewScreenBuffer(110, 55)
 	instructions.Draw(screen, image.Rect(0, 0, 110, 55))
 	return ansi.Strip(screen.String())
 }
 
-func runtimeControlUICommandMessages(command tea.Cmd) []tea.Msg {
-	var messages []tea.Msg
+func runtimeControlUICommandMessages(command tuiloop.Cmd) []tuiloop.Msg {
+	var messages []tuiloop.Msg
 	for _, message := range collectCommandMessages(command) {
 		switch message.(type) {
 		case busyStateMsg, lspStatesMsg:
@@ -206,7 +206,7 @@ func TestInstructionRuntimeControlUsesWorkspaceSDKAndMainUICompletion(t *testing
 			instructions := ui.dialog.Dialog(dialog.InstructionsID).(*dialog.Instructions)
 			require.Zero(t, reads.Load())
 			for range 5 {
-				instructions.HandleMsg(tea.KeyPressMsg{Code: tea.KeyDown})
+				instructions.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyDown})
 			}
 			require.Contains(t, drawRuntimeControlDialog(instructions), "Loading")
 			loaded := runtimeControlUICommandMessages(command)[0].(dialog.ActionInstructionControlsLoaded)
@@ -224,18 +224,18 @@ func TestInstructionRuntimeControlUsesWorkspaceSDKAndMainUICompletion(t *testing
 			require.Empty(t, runtimeControlUICommandMessages(command))
 			if tc.name == "reset" {
 				require.Contains(t, drawRuntimeControlDialog(instructions), "saved · model")
-				command = ui.handleDialogAction(instructions.HandleMsg(tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl}))
+				command = ui.handleDialogAction(instructions.HandleMsg(tuiloop.KeyPressMsg{Code: 'r', Mod: tuiloop.ModCtrl}))
 			} else {
 				if tc.name == "fallback" {
 					require.Contains(t, drawRuntimeControlDialog(instructions), "At request time · configured fallback: old · manifest")
 				} else {
 					require.Contains(t, drawRuntimeControlDialog(instructions), "provider · inherited")
 				}
-				require.Nil(t, instructions.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter}))
+				require.Nil(t, instructions.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter}))
 				if tc.input != "" {
-					instructions.HandleMsg(tea.KeyPressMsg{Code: []rune(tc.input)[0], Text: tc.input})
+					instructions.HandleMsg(tuiloop.KeyPressMsg{Code: []rune(tc.input)[0], Text: tc.input})
 				}
-				command = ui.handleDialogAction(instructions.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter}))
+				command = ui.handleDialogAction(instructions.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter}))
 			}
 			require.Zero(t, writes.Load())
 			completed := runtimeControlUICommandMessages(command)[0].(dialog.ActionInstructionMutationCompleted)

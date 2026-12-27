@@ -22,19 +22,19 @@ import (
 	"time"
 	"unicode"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/editor"
-	"github.com/example-git/crux/foundation/bubbles/help"
-	"github.com/example-git/crux/foundation/bubbles/key"
-	"github.com/example-git/crux/foundation/bubbles/spinner"
-	"github.com/example-git/crux/foundation/bubbles/textarea"
-	"github.com/example-git/crux/foundation/bubbles/textinput"
-	tea "github.com/example-git/crux/foundation/bubbletea"
 	"github.com/example-git/crux/foundation/catalog"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
-	"github.com/example-git/crux/foundation/ultraviolet/layout"
-	"github.com/example-git/crux/foundation/ultraviolet/screen"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/termbuf/layout"
+	"github.com/example-git/crux/foundation/termbuf/screen"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
+	"github.com/example-git/crux/foundation/tuiwidgets/help"
+	"github.com/example-git/crux/foundation/tuiwidgets/key"
+	"github.com/example-git/crux/foundation/tuiwidgets/spinner"
+	"github.com/example-git/crux/foundation/tuiwidgets/textarea"
+	"github.com/example-git/crux/foundation/tuiwidgets/textinput"
 	"github.com/example-git/crux/internal/agent"
 	"github.com/example-git/crux/internal/agent/notify"
 	agenttools "github.com/example-git/crux/internal/agent/tools"
@@ -286,7 +286,7 @@ type UI struct {
 
 	// Reusable full-screen canvas and scroll-only frame cache to avoid
 	// allocating Width*Height cells per frame.
-	canvas           uv.ScreenBuffer
+	canvas           termbuf.ScreenBuffer
 	scrollFrameCache frameCache
 	mutationGen      uint64
 	inScrollBurst    bool
@@ -295,7 +295,7 @@ type UI struct {
 	state uiState
 
 	keyMap KeyMap
-	keyenh tea.KeyboardEnhancementsMsg
+	keyenh tuiloop.KeyboardEnhancementsMsg
 
 	dialog *dialog.Overlay
 	status *Status
@@ -356,7 +356,7 @@ type UI struct {
 	taskPanelOpenRequest uint64
 	// inlineCursor stores the cursor from the last inline editor
 	// Draw call, used by the cursor positioning logic below.
-	inlineCursor *tea.Cursor
+	inlineCursor *tuiloop.Cursor
 
 	// Attachment list
 	attachments *attachments.Attachments
@@ -386,7 +386,7 @@ type UI struct {
 	onboarding struct {
 		yesInitializeSelected   bool
 		hoveredInitializeButton int
-		buttonCompositor        *lipgloss.Compositor
+		buttonCompositor        *termstyle.Compositor
 	}
 
 	// lspStates / lspDiagnostics memoize the workspace LSP state and
@@ -542,7 +542,7 @@ type UI struct {
 	oauthLoginReads               map[*dialog.OAuthLogin]*oauthLoginRead
 	oauthLogins                   map[workspace.Workspace]*oauthLoginOperation
 	oauthOpenURL                  func(string) error
-	fileEditorExec                func(*exec.Cmd, tea.ExecCallback) tea.Cmd
+	fileEditorExec                func(*exec.Cmd, tuiloop.ExecCallback) tuiloop.Cmd
 	memRelease                    memReleaseTracker
 
 	// brand is the provider wordmark branding for the current large
@@ -706,8 +706,8 @@ func New(com *common.Common, initialSessionID string, continueLast bool, initial
 }
 
 // Init initializes the UI model.
-func (m *UI) Init() tea.Cmd {
-	var cmds []tea.Cmd
+func (m *UI) Init() tuiloop.Cmd {
+	var cmds []tuiloop.Cmd
 	issues := m.com.ProviderLoadIssues()
 	if len(issues) > 0 {
 		m.providerStartupPending = true
@@ -742,11 +742,11 @@ func (m *UI) Init() tea.Cmd {
 		cmds = append(cmds, cmd)
 	}
 	cmds = append(cmds, m.checkPendingMCPAuth())
-	return tea.Batch(cmds...)
+	return tuiloop.Batch(cmds...)
 }
 
 // loadInitialSession loads the initial session if one was specified on startup.
-func (m *UI) loadInitialSession() tea.Cmd {
+func (m *UI) loadInitialSession() tuiloop.Cmd {
 	switch {
 	case m.providerStartupPending:
 		return nil
@@ -763,7 +763,7 @@ func (m *UI) loadInitialSession() tea.Cmd {
 		id := ws.AuthenticationWorkspaceID()
 		m.sessionLoadGeneration++
 		generation := m.sessionLoadGeneration
-		return func() tea.Msg {
+		return func() tuiloop.Msg {
 			ctx := workspace.ContextWithSessionWorkspace(context.Background(), id)
 			sessions, err := ws.ListSessions(ctx)
 			if err != nil {
@@ -779,7 +779,7 @@ func (m *UI) loadInitialSession() tea.Cmd {
 	}
 }
 
-func (m *UI) continueStartup() tea.Cmd {
+func (m *UI) continueStartup() tuiloop.Cmd {
 	if cmd := m.loadInitialSession(); cmd != nil {
 		return cmd
 	}
@@ -787,7 +787,7 @@ func (m *UI) continueStartup() tea.Cmd {
 }
 
 // sendNotification returns a command that sends a notification if allowed by policy.
-func (m *UI) sendNotification(n notification.Notification) tea.Cmd {
+func (m *UI) sendNotification(n notification.Notification) tuiloop.Cmd {
 	if !m.shouldSendNotification() {
 		return nil
 	}
@@ -885,8 +885,8 @@ func (m *UI) setState(state uiState, focus uiFocusState) {
 }
 
 // loadCustomCommands loads the custom commands asynchronously.
-func (m *UI) loadCustomCommands() tea.Cmd {
-	return func() tea.Msg {
+func (m *UI) loadCustomCommands() tuiloop.Cmd {
+	return func() tuiloop.Msg {
 		customCommands, err := commands.LoadCustomCommands(m.com.Config())
 		if err != nil {
 			slog.Error("Failed to load custom commands", "error", err)
@@ -902,7 +902,7 @@ func (m *UI) loadCustomCommands() tea.Cmd {
 }
 
 // loadMCPrompts loads the MCP prompts asynchronously.
-func (m *UI) loadMCPrompts() tea.Msg {
+func (m *UI) loadMCPrompts() tuiloop.Msg {
 	prompts, err := m.com.Workspace.ListMCPPrompts(context.Background())
 	if err != nil {
 		slog.Error("Failed to load MCP prompts", "error", err)
@@ -915,10 +915,10 @@ func (m *UI) loadMCPrompts() tea.Msg {
 }
 
 // Update handles updates to the UI model.
-func (m *UI) Update(msg tea.Msg) (updatedModel tea.Model, updateCommand tea.Cmd) {
-	var cmds []tea.Cmd
+func (m *UI) Update(msg tuiloop.Msg) (updatedModel tuiloop.Model, updateCommand tuiloop.Cmd) {
+	var cmds []tuiloop.Cmd
 	cleanupOAuth := m.pruneOAuthLogins()
-	defer func() { updateCommand = tea.Batch(cleanupOAuth, updateCommand, m.syncSidebarDirectoryTicker()) }()
+	defer func() { updateCommand = tuiloop.Batch(cleanupOAuth, updateCommand, m.syncSidebarDirectoryTicker()) }()
 	m.pruneAuthenticationReads()
 	m.pruneAPIKeySessions()
 	// Update terminal capabilities
@@ -1034,31 +1034,31 @@ func (m *UI) Update(msg tea.Msg) (updatedModel tea.Model, updateCommand tea.Cmd)
 		if cmd := m.handleSelectModelAfterImport(msg.selection, false); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
-	case tea.EnvMsg:
+	case tuiloop.EnvMsg:
 		if !m.sendProgressBar {
-			m.sendProgressBar = common.SupportsProgressBar(uv.Environ(msg), m.caps.TerminalVersion)
+			m.sendProgressBar = common.SupportsProgressBar(termbuf.Environ(msg), m.caps.TerminalVersion)
 		}
-		cmds = append(cmds, common.QueryCmd(uv.Environ(msg)))
-	case tea.ModeReportMsg:
+		cmds = append(cmds, common.QueryCmd(termbuf.Environ(msg)))
+	case tuiloop.ModeReportMsg:
 		m.updateNotificationBackend()
-	case uv.UnknownOscEvent:
+	case termbuf.UnknownOscEvent:
 		m.updateNotificationBackend()
-	case tea.DarkColorSchemeMsg:
+	case tuiloop.DarkColorSchemeMsg:
 		m.terminalLightMode = false
 		if m.adaptiveThemeEnabled() {
 			m.applyThemeForProvider(m.currentLargeProviderID())
 		}
-	case tea.LightColorSchemeMsg:
+	case tuiloop.LightColorSchemeMsg:
 		m.terminalLightMode = true
 		if m.adaptiveThemeEnabled() {
 			m.applyThemeForProvider(m.currentLargeProviderID())
 		}
-	case tea.FocusMsg:
+	case tuiloop.FocusMsg:
 		m.notifyWindowFocused = true
 		m.terminalBlurred = false
 		m.unfocusedError = false
 		cmds = append(cmds, m.staleWorkspaceRefreshCmds()...)
-	case tea.BlurMsg:
+	case tuiloop.BlurMsg:
 		m.notifyWindowFocused = false
 		m.terminalBlurred = true
 		m.hoverX, m.hoverY = -1, -1
@@ -1241,7 +1241,7 @@ func (m *UI) Update(msg tea.Msg) (updatedModel tea.Model, updateCommand tea.Cmd)
 		initialPrompt := m.sendInitialPrompt()
 		switch {
 		case restoreModel != nil && initialPrompt != nil:
-			cmds = append(cmds, tea.Sequence(restoreModel, initialPrompt))
+			cmds = append(cmds, tuiloop.Sequence(restoreModel, initialPrompt))
 		case restoreModel != nil:
 			cmds = append(cmds, restoreModel)
 		case initialPrompt != nil:
@@ -1473,7 +1473,7 @@ func (m *UI) Update(msg tea.Msg) (updatedModel tea.Model, updateCommand tea.Cmd)
 	case pubsub.Event[mcp.Event]:
 		switch msg.Payload.Type {
 		case mcp.EventStateChanged:
-			return m, tea.Batch(
+			return m, tuiloop.Batch(
 				m.handleStateChanged(),
 				m.loadMCPrompts,
 			)
@@ -1527,7 +1527,7 @@ func (m *UI) Update(msg tea.Msg) (updatedModel tea.Model, updateCommand tea.Cmd)
 		}
 		suggestionCtx, cancel := context.WithCancel(context.Background())
 		m.promptSuggestionCancel = cancel
-		cmds = append(cmds, func() tea.Msg {
+		cmds = append(cmds, func() tuiloop.Msg {
 			defer cancel()
 			text, err := m.com.Workspace.AgentSuggestPrompt(suggestionCtx, sessionID)
 			if err != nil {
@@ -1559,12 +1559,12 @@ func (m *UI) Update(msg tea.Msg) (updatedModel tea.Model, updateCommand tea.Cmd)
 		if m.canShowPromptSuggestion() {
 			m.promptSuggestion = msg.text
 		}
-	case tea.TerminalVersionMsg:
+	case tuiloop.TerminalVersionMsg:
 		if !m.sendProgressBar {
 			m.sendProgressBar = common.SupportsProgressBar(m.caps.Env, msg.Name)
 		}
 		return m, nil
-	case tea.WindowSizeMsg:
+	case tuiloop.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		// Suppress the chat's full-height scan during the resize so a drag
 		// only reflows visible items; it settles (and recomputes) shortly
@@ -1591,7 +1591,7 @@ func (m *UI) Update(msg tea.Msg) (updatedModel tea.Model, updateCommand tea.Cmd)
 				}
 			}
 		}
-	case tea.KeyboardEnhancementsMsg:
+	case tuiloop.KeyboardEnhancementsMsg:
 		m.keyenh = msg
 		if msg.SupportsKeyDisambiguation() {
 			m.keyMap.Models.SetHelp("ctrl+m", "models")
@@ -1611,7 +1611,7 @@ func (m *UI) Update(msg tea.Msg) (updatedModel tea.Model, updateCommand tea.Cmd)
 				}
 			}
 		}
-	case tea.MouseClickMsg:
+	case tuiloop.MouseClickMsg:
 		m.lastScreenClickX = msg.X
 		m.lastScreenClickY = msg.Y
 		// Pass mouse events to dialogs first if any are open.
@@ -1619,13 +1619,13 @@ func (m *UI) Update(msg tea.Msg) (updatedModel tea.Model, updateCommand tea.Cmd)
 			if cmd := m.handleDialogMsg(msg); cmd != nil {
 				cmds = append(cmds, cmd)
 			}
-			return m, tea.Batch(cmds...)
+			return m, tuiloop.Batch(cmds...)
 		}
 		if cmd, handled := m.handleInitializeClick(msg); handled {
 			if cmd != nil {
 				cmds = append(cmds, cmd)
 			}
-			return m, tea.Batch(cmds...)
+			return m, tuiloop.Batch(cmds...)
 		}
 
 		// Route clicks to inline editors that support mouse interaction.
@@ -1637,23 +1637,23 @@ func (m *UI) Update(msg tea.Msg) (updatedModel tea.Model, updateCommand tea.Cmd)
 						m.textarea.Focus()
 						m.updateLayoutAndSize()
 					}
-					return m, tea.Batch(cmds...)
+					return m, tuiloop.Batch(cmds...)
 				}
 			}
 		}
 
 		if m.handleSidebarLogoClick(msg) {
-			return m, tea.Batch(cmds...)
+			return m, tuiloop.Batch(cmds...)
 		}
 		if m.handleSidebarFilesClick(msg) || m.handleSidebarSectionClick(msg) {
 			m.updateSidebarScrollState()
-			return m, tea.Batch(cmds...)
+			return m, tuiloop.Batch(cmds...)
 		}
 		if handled, cmd := m.handleSidebarFileRowClick(msg); handled {
 			if cmd != nil {
 				cmds = append(cmds, cmd)
 			}
-			return m, tea.Batch(cmds...)
+			return m, tuiloop.Batch(cmds...)
 		}
 
 		if cmd := m.handleClickFocus(msg); cmd != nil {
@@ -1663,10 +1663,10 @@ func (m *UI) Update(msg tea.Msg) (updatedModel tea.Model, updateCommand tea.Cmd)
 		// Check if the click landed on an attachment's remove button.
 		// The attachment chips are rendered on the first row of the
 		// editor layout area, above the textarea.
-		if m.activeInline == nil && msg.Button == uv.MouseLeft && len(m.attachments.List()) > 0 && msg.Y == m.layout.editor.Min.Y {
+		if m.activeInline == nil && msg.Button == termbuf.MouseLeft && len(m.attachments.List()) > 0 && msg.Y == m.layout.editor.Min.Y {
 			relX := msg.X - m.layout.editor.Min.X - 1
 			if m.attachments.HandleClick(relX) {
-				return m, tea.Batch(cmds...)
+				return m, tuiloop.Batch(cmds...)
 			}
 		}
 
@@ -1686,16 +1686,16 @@ func (m *UI) Update(msg tea.Msg) (updatedModel tea.Model, updateCommand tea.Cmd)
 			}
 		}
 
-	case tea.MouseMotionMsg:
+	case tuiloop.MouseMotionMsg:
 		// Pass mouse events to dialogs first if any are open.
 		if m.dialog.HasDialogs() {
 			m.hoverX, m.hoverY = msg.X, msg.Y
 			m.dialog.Update(msg)
-			return m, tea.Batch(cmds...)
+			return m, tuiloop.Batch(cmds...)
 		}
 		if m.handleInitializeHover(msg) {
 			m.hoverX, m.hoverY = msg.X, msg.Y
-			return m, tea.Batch(cmds...)
+			return m, tuiloop.Batch(cmds...)
 		}
 
 		// Track hover position for inline editors and OSC 22 pointer shapes.
@@ -1708,9 +1708,9 @@ func (m *UI) Update(msg tea.Msg) (updatedModel tea.Model, updateCommand tea.Cmd)
 				}
 			}
 		}
-		if msg.Button == uv.MouseNone {
+		if msg.Button == termbuf.MouseNone {
 			// Hover needs no editor update or chat drag/edge scrolling.
-			return m, tea.Batch(cmds...)
+			return m, tuiloop.Batch(cmds...)
 		}
 
 		switch m.state {
@@ -1750,11 +1750,11 @@ func (m *UI) Update(msg tea.Msg) (updatedModel tea.Model, updateCommand tea.Cmd)
 			m.chat.HandleMouseDrag(x, y)
 		}
 
-	case tea.MouseReleaseMsg:
+	case tuiloop.MouseReleaseMsg:
 		// Pass mouse events to dialogs first if any are open.
 		if m.dialog.HasDialogs() {
 			m.dialog.Update(msg)
-			return m, tea.Batch(cmds...)
+			return m, tuiloop.Batch(cmds...)
 		}
 
 		switch m.state {
@@ -1764,7 +1764,7 @@ func (m *UI) Update(msg tea.Msg) (updatedModel tea.Model, updateCommand tea.Cmd)
 			x -= m.layout.main.Min.X
 			y -= m.layout.main.Min.Y
 			if m.chat.HandleMouseUp(x, y) && m.chat.HasHighlight() {
-				cmds = append(cmds, tea.Tick(doubleClickThreshold, func(t time.Time) tea.Msg {
+				cmds = append(cmds, tuiloop.Tick(doubleClickThreshold, func(t time.Time) tuiloop.Msg {
 					if time.Since(m.lastClickTime) >= doubleClickThreshold {
 						return copyChatHighlightMsg{}
 					}
@@ -1776,7 +1776,7 @@ func (m *UI) Update(msg tea.Msg) (updatedModel tea.Model, updateCommand tea.Cmd)
 		// Pass mouse events to dialogs first if any are open.
 		if m.dialog.HasDialogs() {
 			m.dialog.Update(msg)
-			return m, tea.Batch(cmds...)
+			return m, tuiloop.Batch(cmds...)
 		}
 
 		// Route wheel events to active inline editor only when the
@@ -1785,7 +1785,7 @@ func (m *UI) Update(msg tea.Msg) (updatedModel tea.Model, updateCommand tea.Cmd)
 		if m.activeInline != nil && image.Pt(msg.Mouse.X, msg.Mouse.Y).In(m.layout.editor) {
 			if we, ok := m.activeInline.(common.WheelScrollable); ok {
 				we.HandleWheel(msg.DeltaX, msg.DeltaY)
-				return m, tea.Batch(cmds...)
+				return m, tuiloop.Batch(cmds...)
 			}
 		}
 
@@ -1889,7 +1889,7 @@ func (m *UI) Update(msg tea.Msg) (updatedModel tea.Model, updateCommand tea.Cmd)
 			}
 		}
 		if m.state == uiChat && m.hasSession() && hasInProgressTodo(m.session.Todos) && m.todoIsSpinning {
-			var cmd tea.Cmd
+			var cmd tuiloop.Cmd
 			m.todoSpinner, cmd = m.todoSpinner.Update(msg)
 			if cmd != nil {
 				m.renderPills()
@@ -1897,23 +1897,23 @@ func (m *UI) Update(msg tea.Msg) (updatedModel tea.Model, updateCommand tea.Cmd)
 			}
 		}
 
-	case tea.KeyPressMsg:
+	case tuiloop.KeyPressMsg:
 		if cmd := m.handleKeyPressMsg(msg); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
-	case tea.PasteMsg:
+	case tuiloop.PasteMsg:
 		// OAuth submissions retain the exact source bytes for owner validation.
 		// Deliver them before inline editors or prompt line-ending normalization.
 		if _, ok := m.dialog.DialogLast().(*dialog.OAuthLogin); ok {
 			cmds = append(cmds, m.handleDialogMsg(msg))
-			return m, tea.Batch(cmds...)
+			return m, tuiloop.Batch(cmds...)
 		}
 		if m.activeInline != nil && m.focus == uiFocusEditor {
 			if p, ok := m.activeInline.(dialog.PasteableEditor); ok {
 				if cmd := p.HandlePaste(msg); cmd != nil {
 					cmds = append(cmds, cmd)
 				}
-				return m, tea.Batch(cmds...)
+				return m, tuiloop.Batch(cmds...)
 			}
 		}
 		if cmd := m.handlePasteMsg(msg); cmd != nil {
@@ -1938,7 +1938,7 @@ func (m *UI) Update(msg tea.Msg) (updatedModel tea.Model, updateCommand tea.Cmd)
 		if msg.streamCh != nil {
 			ch := msg.streamCh
 			pid := msg.PendingID
-			cmds = append(cmds, func() tea.Msg {
+			cmds = append(cmds, func() tuiloop.Msg {
 				chunk, ok := <-ch
 				if !ok {
 					return nil
@@ -1989,7 +1989,7 @@ func (m *UI) Update(msg tea.Msg) (updatedModel tea.Model, updateCommand tea.Cmd)
 			cmds = append(cmds, util.ReportError(errors.Join(err, restoreErr)))
 			break
 		}
-		cmds = append(cmds, tea.ExecProcess(command, func(attachErr error) tea.Msg {
+		cmds = append(cmds, tuiloop.ExecProcess(command, func(attachErr error) tuiloop.Msg {
 			restoreErr := msg.lease.Restore(context.Background())
 			if err := errors.Join(attachErr, restoreErr); err != nil {
 				return util.ReportError(err)()
@@ -2020,7 +2020,7 @@ func (m *UI) Update(msg tea.Msg) (updatedModel tea.Model, updateCommand tea.Cmd)
 		if m.completionsOpen {
 			m.completions.SetItems(msg.Files, msg.Resources)
 		}
-	case uv.KittyGraphicsEvent:
+	case termbuf.KittyGraphicsEvent:
 		if !bytes.HasPrefix(msg.Payload, []byte("OK")) {
 			slog.Warn("Unexpected Kitty graphics response",
 				"response", string(msg.Payload),
@@ -2102,12 +2102,12 @@ func (m *UI) Update(msg tea.Msg) (updatedModel tea.Model, updateCommand tea.Cmd)
 	// at this point this can only handle [message.Attachment] message, and we
 	// should return all cmds anyway.
 	_ = m.attachments.Update(msg)
-	return m, tea.Batch(cmds...)
+	return m, tuiloop.Batch(cmds...)
 }
 
 // setSessionMessages sets the messages for the current session in the chat
-func (m *UI) setSessionMessages(msgs []message.Message, nested map[string][]message.Message) tea.Cmd {
-	var cmds []tea.Cmd
+func (m *UI) setSessionMessages(msgs []message.Message, nested map[string][]message.Message) tuiloop.Cmd {
+	var cmds []tuiloop.Cmd
 	// Build tool result map to link tool calls with their results
 	msgPtrs := make([]*message.Message, len(msgs))
 	for i := range msgs {
@@ -2169,14 +2169,14 @@ func (m *UI) setSessionMessages(msgs []message.Message, nested map[string][]mess
 		cmds = append(cmds, cmd)
 	}
 	m.chat.SelectLast()
-	return tea.Sequence(cmds...)
+	return tuiloop.Sequence(cmds...)
 }
 
 // handleConnectionEvent reports the health of the client-server link and,
 // once it recovers, reloads the open session. A reload is always needed
 // after a degraded episode: events published while the channel was down are
 // gone, and if the workspace itself was re-created any run died with it.
-func (m *UI) handleConnectionEvent(msg workspace.ConnectionEvent) []tea.Cmd {
+func (m *UI) handleConnectionEvent(msg workspace.ConnectionEvent) []tuiloop.Cmd {
 	if msg.Source == nil || msg.Source != m.com.Workspace || msg.WorkspaceID == "" || msg.WorkspaceID != m.com.Workspace.AuthenticationWorkspaceID() {
 		return nil
 	}
@@ -2209,7 +2209,7 @@ func (m *UI) handleConnectionEvent(msg workspace.ConnectionEvent) []tea.Cmd {
 		}
 	}
 	m.status.SetInfoMsg(info)
-	cmds := []tea.Cmd{clearInfoMsgCmd(info.TTL)}
+	cmds := []tuiloop.Cmd{clearInfoMsgCmd(info.TTL)}
 	if msg.State == workspace.ConnectionRecovered && m.session != nil {
 		cmds = append(cmds, m.loadSession(m.session.ID))
 	}
@@ -2279,8 +2279,8 @@ func (m *UI) loadNestedToolCalls(items []chat.MessageItem, loaded map[string][]m
 
 // appendSessionMessage appends a new message to the current session in the chat
 // if the message is a tool result it will update the corresponding tool call message
-func (m *UI) appendSessionMessage(msg message.Message) tea.Cmd {
-	var cmds []tea.Cmd
+func (m *UI) appendSessionMessage(msg message.Message) tuiloop.Cmd {
+	var cmds []tuiloop.Cmd
 
 	existing := m.chat.MessageItem(msg.ID)
 	if existing == nil && msg.Role == message.User && chat.IsTaskNotificationMessage(&msg) {
@@ -2362,7 +2362,7 @@ func (m *UI) appendSessionMessage(msg message.Message) tea.Cmd {
 			}
 		}
 	}
-	return tea.Sequence(cmds...)
+	return tuiloop.Sequence(cmds...)
 }
 
 func (m *UI) inlineImageEncoding() (fimage.Encoding, fimage.CellSize, bool) {
@@ -2384,7 +2384,7 @@ func (m *UI) inlineImageSizes() [2][2]int {
 	return chat.InlineImagePreviewSizes(m.com.Styles, chatWidth)
 }
 
-func (m *UI) preloadToolItemImages(toolMsgItem chat.ToolMessageItem) tea.Cmd {
+func (m *UI) preloadToolItemImages(toolMsgItem chat.ToolMessageItem) tuiloop.Cmd {
 	if toolMsgItem == nil {
 		return nil
 	}
@@ -2407,19 +2407,19 @@ func (m *UI) preloadToolItemImages(toolMsgItem chat.ToolMessageItem) tea.Cmd {
 		if len(paths) == 0 {
 			return nil
 		}
-		var cmds []tea.Cmd
+		var cmds []tuiloop.Cmd
 		for _, p := range paths {
 			if cmd := fimage.TransmitPreviewFileCmd(enc, p, cs, isTmux, sizes[0], sizes[1]); cmd != nil {
 				cmds = append(cmds, cmd)
 			}
 		}
-		return tea.Batch(cmds...)
+		return tuiloop.Batch(cmds...)
 	}
 	return nil
 }
 
-func (m *UI) preloadChatItemsImages(items []chat.MessageItem) tea.Cmd {
-	var cmds []tea.Cmd
+func (m *UI) preloadChatItemsImages(items []chat.MessageItem) tuiloop.Cmd {
+	var cmds []tuiloop.Cmd
 	for _, item := range items {
 		if toolMsgItem, ok := item.(chat.ToolMessageItem); ok {
 			if cmd := m.preloadToolItemImages(toolMsgItem); cmd != nil {
@@ -2427,20 +2427,20 @@ func (m *UI) preloadChatItemsImages(items []chat.MessageItem) tea.Cmd {
 			}
 		}
 	}
-	return tea.Batch(cmds...)
+	return tuiloop.Batch(cmds...)
 }
 
-func (m *UI) preloadActiveChatImages() tea.Cmd {
-	var cmds []tea.Cmd
+func (m *UI) preloadActiveChatImages() tuiloop.Cmd {
+	var cmds []tuiloop.Cmd
 	for _, toolMsgItem := range m.chat.ToolMessageItems() {
 		if cmd := m.preloadToolItemImages(toolMsgItem); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
 	}
-	return tea.Batch(cmds...)
+	return tuiloop.Batch(cmds...)
 }
 
-func (m *UI) handleClickFocus(msg tea.MouseClickMsg) (cmd tea.Cmd) {
+func (m *UI) handleClickFocus(msg tuiloop.MouseClickMsg) (cmd tuiloop.Cmd) {
 	switch {
 	case m.state != uiChat:
 		return nil
@@ -2471,8 +2471,8 @@ func (m *UI) handleClickFocus(msg tea.MouseClickMsg) (cmd tea.Cmd) {
 // the chat when an assistant message is updated it may include updated tool
 // calls as well that is why we need to handle creating/updating each tool call
 // message too.
-func (m *UI) updateSessionMessage(msg message.Message) tea.Cmd {
-	var cmds []tea.Cmd
+func (m *UI) updateSessionMessage(msg message.Message) tuiloop.Cmd {
+	var cmds []tuiloop.Cmd
 	existingItem := m.chat.MessageItem(msg.ID)
 
 	if existingItem != nil {
@@ -2540,12 +2540,12 @@ func (m *UI) updateSessionMessage(msg message.Message) tea.Cmd {
 		}
 	}
 
-	return tea.Sequence(cmds...)
+	return tuiloop.Sequence(cmds...)
 }
 
 // handleChildSessionMessage handles messages from child sessions (agent tools).
-func (m *UI) handleChildSessionMessage(event pubsub.Event[message.Message]) tea.Cmd {
-	var cmds []tea.Cmd
+func (m *UI) handleChildSessionMessage(event pubsub.Event[message.Message]) tuiloop.Cmd {
+	var cmds []tuiloop.Cmd
 
 	// Only process messages with tool calls or results.
 	if len(event.Payload.ToolCalls()) == 0 && len(event.Payload.ToolResults()) == 0 {
@@ -2632,10 +2632,10 @@ func (m *UI) handleChildSessionMessage(event pubsub.Event[message.Message]) tea.
 		}
 	}
 
-	return tea.Sequence(cmds...)
+	return tuiloop.Sequence(cmds...)
 }
 
-func (m *UI) handleDialogMsg(msg tea.Msg) tea.Cmd {
+func (m *UI) handleDialogMsg(msg tuiloop.Msg) tuiloop.Cmd {
 	action := m.dialog.Update(msg)
 	if action == nil {
 		return nil
@@ -2646,8 +2646,8 @@ func (m *UI) handleDialogMsg(msg tea.Msg) tea.Cmd {
 // handleDialogAction processes a dialog action. It is called for
 // actions returned by open dialogs and for actions dispatched directly
 // (e.g. by the inline command completions).
-func (m *UI) handleDialogAction(action dialog.Action) tea.Cmd {
-	var cmds []tea.Cmd
+func (m *UI) handleDialogAction(action dialog.Action) tuiloop.Cmd {
+	var cmds []tuiloop.Cmd
 
 	isOnboarding := m.state == uiOnboarding
 
@@ -2768,7 +2768,7 @@ func (m *UI) handleDialogAction(action dialog.Action) tea.Cmd {
 			WorkspaceID:    msg.WorkspaceID,
 			Path:           msg.Path,
 		}
-		cmds = append(cmds, tea.Quit)
+		cmds = append(cmds, tuiloop.Quit)
 	case dialog.ActionSettingsOpenPanel:
 		m.dialog.CloseDialog(dialog.SettingsID)
 		if cmd := m.openDialog(msg.DialogID); cmd != nil {
@@ -2816,7 +2816,7 @@ func (m *UI) handleDialogAction(action dialog.Action) tea.Cmd {
 	// Instructions config changed — dialog stays open for more changes.
 	case dialog.ActionInstructionsChanged:
 		ws := m.com.Workspace
-		cmds = append(cmds, func() tea.Msg {
+		cmds = append(cmds, func() tuiloop.Msg {
 			cfg := ws.Config()
 			if cfg == nil {
 				return util.ReportError(errors.New("configuration not found"))()
@@ -2909,7 +2909,7 @@ func (m *UI) handleDialogAction(action dialog.Action) tea.Cmd {
 		cmds = append(cmds, m.loadSession(msg.Session.ID))
 	case dialog.ActionAttachTmuxSession:
 		m.dialog.CloseDialog(dialog.TmuxSessionsID)
-		cmds = append(cmds, func() tea.Msg {
+		cmds = append(cmds, func() tuiloop.Msg {
 			lease, err := tmuxsession.Prepare(context.Background(), msg.Session)
 			return tmuxAttachPreparedMsg{lease: lease, err: err}
 		})
@@ -2979,7 +2979,7 @@ func (m *UI) handleDialogAction(action dialog.Action) tea.Cmd {
 	case dialog.LoginDoneMsg:
 		cmds = append(cmds, util.ReportError(errors.New("Legacy OAuth results cannot be saved here; reopen workspace sign-in")))
 	case dialog.ActionSelectProject:
-		cmds = append(cmds, func() tea.Msg {
+		cmds = append(cmds, func() tuiloop.Msg {
 			return dialog.ProjectSelectionDoneMsg{
 				Slug: msg.Slug,
 				Err:  m.com.Workspace.SelectProject(context.Background(), msg.Slug),
@@ -3023,7 +3023,7 @@ func (m *UI) handleDialogAction(action dialog.Action) tea.Cmd {
 			cmds = append(cmds, util.ReportWarn("Agent is busy, please wait before summarizing session..."))
 			break
 		}
-		cmds = append(cmds, func() tea.Msg {
+		cmds = append(cmds, func() tuiloop.Msg {
 			err := m.com.Workspace.AgentSummarize(context.Background(), msg.SessionID)
 			if err != nil {
 				return util.ReportError(err)()
@@ -3042,7 +3042,7 @@ func (m *UI) handleDialogAction(action dialog.Action) tea.Cmd {
 		m.textarea.MoveToEnd()
 		m.syncBangModeFromTextarea()
 		cmds = append(cmds, m.updateTextareaWithPrevHeight(nil, prevHeight))
-		cmds = append(cmds, func() tea.Msg {
+		cmds = append(cmds, func() tuiloop.Msg {
 			if err := m.com.Workspace.SessionRewind(context.Background(), msg.SessionID, msg.MessageID, msg.Summarize, msg.RestoreFiles); err != nil {
 				return util.ReportError(err)()
 			}
@@ -3074,7 +3074,7 @@ func (m *UI) handleDialogAction(action dialog.Action) tea.Cmd {
 		cmds = append(cmds, m.queueModelControl("thinking", ""))
 		m.dialog.CloseDialog(dialog.CommandsID)
 	case dialog.ActionToggleTransparentBackground:
-		cmds = append(cmds, func() tea.Msg {
+		cmds = append(cmds, func() tuiloop.Msg {
 			cfg := m.com.Config()
 			if cfg == nil {
 				return util.ReportError(errors.New("configuration not found"))()
@@ -3104,11 +3104,11 @@ func (m *UI) handleDialogAction(action dialog.Action) tea.Cmd {
 			m.cancelCopilotImport = nil
 		}
 		done := m.deliverySaveDone
-		cmds = append(cmds, tea.Sequence(closeLogins, func() tea.Msg {
+		cmds = append(cmds, tuiloop.Sequence(closeLogins, func() tuiloop.Msg {
 			if done != nil {
 				<-done
 			}
-			return tea.Quit()
+			return tuiloop.Quit()
 		}))
 	case dialog.ActionEnableDockerMCP:
 		m.dialog.CloseDialog(dialog.CommandsID)
@@ -3147,13 +3147,13 @@ func (m *UI) handleDialogAction(action dialog.Action) tea.Cmd {
 		}
 
 	case dialog.ActionFilePickerSelected:
-		cmds = append(cmds, tea.Sequence(
+		cmds = append(cmds, tuiloop.Sequence(
 			msg.Cmd(),
-			func() tea.Msg {
+			func() tuiloop.Msg {
 				m.dialog.CloseDialog(dialog.FilePickerID)
 				return nil
 			},
-			func() tea.Msg {
+			func() tuiloop.Msg {
 				fimage.ResetCache()
 				return nil
 			},
@@ -3204,7 +3204,7 @@ func (m *UI) handleDialogAction(action dialog.Action) tea.Cmd {
 		cmds = append(cmds, util.CmdHandler(msg))
 	}
 
-	return tea.Batch(cmds...)
+	return tuiloop.Batch(cmds...)
 }
 
 // substituteArgs replaces $ARG_NAME placeholders in content with actual values.
@@ -3220,7 +3220,7 @@ func substituteArgs(content string, args map[string]string) string {
 // usage (rate-limit windows) for the current large-model provider. Sends a
 // usageUpdatedMsg with a nil snapshot when the provider is unsupported so
 // stale usage from a previous provider is cleared.
-func (m *UI) fetchProviderUsage() tea.Cmd {
+func (m *UI) fetchProviderUsage() tuiloop.Cmd {
 	providerID := ""
 	if model := m.selectedLargeModel(); model != nil {
 		providerID = model.ModelCfg.Provider
@@ -3233,15 +3233,15 @@ func (m *UI) fetchProviderUsage() tea.Cmd {
 	return m.fetchProviderUsageFor(providerID)
 }
 
-func (m *UI) fetchProviderUsageFor(providerID string) tea.Cmd {
+func (m *UI) fetchProviderUsageFor(providerID string) tuiloop.Cmd {
 	m.usageFetchGen++
 	gen := m.usageFetchGen
 	surface, ok := providerregistry.LookupSurface(m.com.Workspace.ProviderSurfaces(), providerID)
 	if !ok || !surface.Available || !surface.UsageAvailable || surface.Owner == nil {
-		return func() tea.Msg { return usageUpdatedMsg{gen: gen} }
+		return func() tuiloop.Msg { return usageUpdatedMsg{gen: gen} }
 	}
 	fetch := m.com.Workspace.PrepareProviderUsage(*surface.Owner)
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		u, err := fetch(ctx)
@@ -3269,7 +3269,7 @@ func selectedModelOwner(cfg *config.Config, model config.SelectedModel) (provide
 // current config, restores that model/provider provided it is still
 // available. Returns a tea.Cmd that rebuilds the agent models if a
 // switch was made, or nil if no switch was needed.
-func (m *UI) restoreModelFromSession(msgs []message.Message) tea.Cmd {
+func (m *UI) restoreModelFromSession(msgs []message.Message) tuiloop.Cmd {
 	if m.session != nil && len(m.session.Models) > 0 {
 		return nil
 	}
@@ -3322,7 +3322,7 @@ func (m *UI) restoreModelFromSession(msgs []message.Message) tea.Cmd {
 }
 
 // handleSelectModel performs model selection for the requested provider.
-func (m *UI) handleSelectModel(msg dialog.ActionSelectModel) tea.Cmd {
+func (m *UI) handleSelectModel(msg dialog.ActionSelectModel) tuiloop.Cmd {
 	m.modelSelectionGen++
 	if m.cancelCopilotImport != nil {
 		m.cancelCopilotImport()
@@ -3331,8 +3331,8 @@ func (m *UI) handleSelectModel(msg dialog.ActionSelectModel) tea.Cmd {
 	return m.handleSelectModelAfterImport(msg, true)
 }
 
-func (m *UI) handleSelectModelAfterImport(msg dialog.ActionSelectModel, allowImport bool) tea.Cmd {
-	var cmds []tea.Cmd
+func (m *UI) handleSelectModelAfterImport(msg dialog.ActionSelectModel, allowImport bool) tuiloop.Cmd {
+	var cmds []tuiloop.Cmd
 
 	cfg := m.com.Config()
 	if cfg == nil {
@@ -3358,7 +3358,7 @@ func (m *UI) handleSelectModelAfterImport(msg dialog.ActionSelectModel, allowImp
 		if cmd := m.openAuthenticationDialog(msg); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
-		return tea.Batch(cmds...)
+		return tuiloop.Batch(cmds...)
 	}
 
 	cmd := m.enqueueModelSelection(msg, "", "")
@@ -3368,14 +3368,14 @@ func (m *UI) handleSelectModelAfterImport(msg dialog.ActionSelectModel, allowImp
 	return cmd
 }
 
-func (m *UI) openAuthenticationDialog(selection dialog.ActionSelectModel) tea.Cmd {
+func (m *UI) openAuthenticationDialog(selection dialog.ActionSelectModel) tuiloop.Cmd {
 	return m.openAPIKeyAuthentication(selection)
 }
 
-func (m *UI) handleKeyPressMsg(msg tea.KeyPressMsg) tea.Cmd {
-	var cmds []tea.Cmd
+func (m *UI) handleKeyPressMsg(msg tuiloop.KeyPressMsg) tuiloop.Cmd {
+	var cmds []tuiloop.Cmd
 
-	handleGlobalKeys := func(msg tea.KeyPressMsg) bool {
+	handleGlobalKeys := func(msg tuiloop.KeyPressMsg) bool {
 		switch {
 		case key.Matches(msg, m.keyMap.Help):
 			m.status.ToggleHelp()
@@ -3458,7 +3458,7 @@ func (m *UI) handleKeyPressMsg(msg tea.KeyPressMsg) tea.Cmd {
 				cmds = append(cmds, util.ReportWarn("Agent is busy, please wait..."))
 				return true
 			}
-			cmds = append(cmds, tea.Suspend)
+			cmds = append(cmds, tuiloop.Suspend)
 			return true
 		case key.Matches(msg, m.keyMap.ToggleDelivery):
 			cmds = append(cmds, m.toggleDeliveryMode())
@@ -3498,7 +3498,7 @@ func (m *UI) handleKeyPressMsg(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 
-	if msg.Code == tea.KeyDown && msg.Mod == tea.ModCtrl && (m.state == uiChat || m.state == uiLanding) {
+	if msg.Code == tuiloop.KeyDown && msg.Mod == tuiloop.ModCtrl && (m.state == uiChat || m.state == uiLanding) {
 		if m.taskPanelVisible() {
 			return m.hideTaskPanel()
 		}
@@ -3507,7 +3507,7 @@ func (m *UI) handleKeyPressMsg(msg tea.KeyPressMsg) tea.Cmd {
 			return nil
 		}
 		cmds = append(cmds, m.openTasksIfPresent())
-		return tea.Batch(cmds...)
+		return tuiloop.Batch(cmds...)
 	}
 
 	if key.Matches(msg, m.keyMap.Chat.Cancel) && m.session != nil && m.session.Goal.Active() {
@@ -3520,7 +3520,7 @@ func (m *UI) handleKeyPressMsg(msg tea.KeyPressMsg) tea.Cmd {
 
 	if m.completionsOpen && key.Matches(msg, m.keyMap.Quit) {
 		m.closeCompletions()
-		return tea.Batch(cmds...)
+		return tuiloop.Batch(cmds...)
 	}
 
 	if key.Matches(msg, m.keyMap.Quit) && !m.dialog.ContainsDialog(dialog.QuitID) {
@@ -3528,14 +3528,14 @@ func (m *UI) handleKeyPressMsg(msg tea.KeyPressMsg) tea.Cmd {
 		// of prompting to quit. Press again on an empty input to quit.
 		if m.activeInline == nil && strings.TrimSpace(m.textarea.Value()) != "" {
 			m.textarea.Reset()
-			return tea.Batch(cmds...)
+			return tuiloop.Batch(cmds...)
 		}
 		// Always handle quit keys first
 		if cmd := m.openQuitDialog(); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
 
-		return tea.Batch(cmds...)
+		return tuiloop.Batch(cmds...)
 	}
 
 	// Tab always toggles focus between editor and chat, even when
@@ -3553,7 +3553,7 @@ func (m *UI) handleKeyPressMsg(msg tea.KeyPressMsg) tea.Cmd {
 			m.chat.Blur()
 		}
 		m.updateLayoutAndSize()
-		return tea.Batch(cmds...)
+		return tuiloop.Batch(cmds...)
 	}
 
 	// Route keys to active inline editor if one is showing.
@@ -3570,7 +3570,7 @@ func (m *UI) handleKeyPressMsg(msg tea.KeyPressMsg) tea.Cmd {
 				m.updateLayoutAndSize()
 			}
 		}
-		return tea.Batch(cmds...)
+		return tuiloop.Batch(cmds...)
 	}
 
 	// Handle cancel key when agent is busy.
@@ -3579,7 +3579,7 @@ func (m *UI) handleKeyPressMsg(msg tea.KeyPressMsg) tea.Cmd {
 			if cmd := m.cancelAgent(); cmd != nil {
 				cmds = append(cmds, cmd)
 			}
-			return tea.Batch(cmds...)
+			return tuiloop.Batch(cmds...)
 		}
 		// Agent idle: double-escape opens the rewind dialog.
 		if m.state == uiChat && m.hasSession() &&
@@ -3590,7 +3590,7 @@ func (m *UI) handleKeyPressMsg(msg tea.KeyPressMsg) tea.Cmd {
 				if cmd := m.openRewindDialog(); cmd != nil {
 					cmds = append(cmds, cmd)
 				}
-				return tea.Batch(cmds...)
+				return tuiloop.Batch(cmds...)
 			}
 			m.escForRewind = true
 			cmds = append(cmds, rewindEscTimerCmd())
@@ -3603,10 +3603,10 @@ func (m *UI) handleKeyPressMsg(msg tea.KeyPressMsg) tea.Cmd {
 
 	switch m.state {
 	case uiOnboarding:
-		return tea.Batch(cmds...)
+		return tuiloop.Batch(cmds...)
 	case uiInitialize:
 		cmds = append(cmds, m.updateInitializeView(msg)...)
-		return tea.Batch(cmds...)
+		return tuiloop.Batch(cmds...)
 	case uiChat, uiLanding:
 		switch m.focus {
 		case uiFocusEditor:
@@ -3632,12 +3632,12 @@ func (m *UI) handleKeyPressMsg(msg tea.KeyPressMsg) tea.Cmd {
 					case completions.ClosedMsg:
 						m.completionsOpen = false
 					}
-					return tea.Batch(cmds...)
+					return tuiloop.Batch(cmds...)
 				}
 			}
 
 			if ok := m.attachments.Update(msg); ok {
-				return tea.Batch(cmds...)
+				return tuiloop.Batch(cmds...)
 			}
 
 			switch {
@@ -3678,7 +3678,7 @@ func (m *UI) handleKeyPressMsg(msg tea.KeyPressMsg) tea.Cmd {
 						if cmd := m.openChatSearchFromEditor(q); cmd != nil {
 							cmds = append(cmds, cmd)
 						}
-						return tea.Batch(cmds...)
+						return tuiloop.Batch(cmds...)
 					}
 					command, recognized, err := parseGoalCommand(value)
 					if recognized {
@@ -3690,10 +3690,10 @@ func (m *UI) handleKeyPressMsg(msg tea.KeyPressMsg) tea.Cmd {
 						m.historyReset()
 						if err != nil {
 							cmds = append(cmds, util.ReportError(err))
-							return tea.Batch(cmds...)
+							return tuiloop.Batch(cmds...)
 						}
 						cmds = append(cmds, runGoalCommand(m.com.Workspace, m.session, command))
-						return tea.Batch(cmds...)
+						return tuiloop.Batch(cmds...)
 					}
 				}
 
@@ -3715,7 +3715,7 @@ func (m *UI) handleKeyPressMsg(msg tea.KeyPressMsg) tea.Cmd {
 					m.setEditorPrompt(m.yoloModeCached())
 					m.randomizePlaceholders()
 					m.historyReset()
-					return tea.Batch(m.runShellCommand(value))
+					return tuiloop.Batch(m.runShellCommand(value))
 				}
 
 				attachments := m.attachments.List()
@@ -3727,7 +3727,7 @@ func (m *UI) handleKeyPressMsg(msg tea.KeyPressMsg) tea.Cmd {
 				m.randomizePlaceholders()
 				m.historyReset()
 
-				return tea.Batch(m.sendMessage(value, attachments...), m.loadPromptHistory())
+				return tuiloop.Batch(m.sendMessage(value, attachments...), m.loadPromptHistory())
 			case key.Matches(msg, m.keyMap.Chat.NewSession):
 				if !m.hasSession() {
 					break
@@ -3795,7 +3795,7 @@ func (m *UI) handleKeyPressMsg(msg tea.KeyPressMsg) tea.Cmd {
 				}
 
 				// Bang mode: backspace on already-empty prompt exits.
-				if m.bangMode && m.bangWasEmpty && msg.Code == tea.KeyBackspace {
+				if m.bangMode && m.bangWasEmpty && msg.Code == tuiloop.KeyBackspace {
 					m.bangMode = false
 					m.bangWasEmpty = false
 					m.setEditorPrompt(m.yoloModeCached())
@@ -3907,7 +3907,7 @@ func (m *UI) handleKeyPressMsg(msg tea.KeyPressMsg) tea.Cmd {
 						cmds = append(cmds, cmd)
 					}
 				default:
-					var cmd tea.Cmd
+					var cmd tuiloop.Cmd
 					m.chatSearchInput, cmd = m.chatSearchInput.Update(msg)
 					if cmd != nil {
 						cmds = append(cmds, cmd)
@@ -4106,11 +4106,11 @@ func (m *UI) handleKeyPressMsg(msg tea.KeyPressMsg) tea.Cmd {
 		handleGlobalKeys(msg)
 	}
 
-	return tea.Sequence(cmds...)
+	return tuiloop.Sequence(cmds...)
 }
 
 // drawHeader draws the header section of the UI.
-func (m *UI) drawHeader(scr uv.Screen, area uv.Rectangle) {
+func (m *UI) drawHeader(scr termbuf.Screen, area termbuf.Rectangle) {
 	parentTitle := ""
 	if len(m.parentSessionStack) > 0 {
 		parentTitle = m.parentSessionStack[len(m.parentSessionStack)-1].title
@@ -4129,8 +4129,8 @@ func (m *UI) drawHeader(scr uv.Screen, area uv.Rectangle) {
 	)
 }
 
-// Draw implements [uv.Drawable] and draws the UI model.
-func (m *UI) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
+// Draw implements [termbuf.Drawable] and draws the UI model.
+func (m *UI) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
 	layout := m.generateLayout(area.Dx(), area.Dy())
 
 	if m.layout != layout {
@@ -4171,12 +4171,12 @@ func (m *UI) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 	case uiInitialize:
 		m.drawHeader(scr, layout.header)
 
-		main := uv.NewStyledString(m.initializeView())
+		main := termbuf.NewStyledString(m.initializeView())
 		main.Draw(scr, layout.main)
 
 	case uiLanding:
 		m.drawHeader(scr, layout.header)
-		main := uv.NewStyledString(m.landingView())
+		main := termbuf.NewStyledString(m.landingView())
 		main.Draw(scr, layout.main)
 
 		if m.taskPanelVisible() {
@@ -4192,7 +4192,7 @@ func (m *UI) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 				m.inlineCursor = m.activeInline.Draw(scr, layout.editor)
 			}
 		} else {
-			editor := uv.NewStyledString(m.renderEditorView(layout.editor.Dx()))
+			editor := termbuf.NewStyledString(m.renderEditorView(layout.editor.Dx()))
 			editor.Draw(scr, layout.editor)
 			fillSurfaceBackground(scr, layout.editor, m.com.Styles.Editor.Background)
 			m.inlineCursor = nil
@@ -4220,7 +4220,7 @@ func (m *UI) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 			m.chat.Draw(scr, chatArea)
 		}
 		if layout.pills.Dy() > 0 && m.pillsView != "" {
-			uv.NewStyledString(m.pillsView).Draw(scr, layout.pills)
+			termbuf.NewStyledString(m.pillsView).Draw(scr, layout.pills)
 			if !m.taskPanelVisible() && m.pillsExpanded && m.hasSession() && hasIncompleteTodos(m.session.Todos) && m.effectiveFocusedSection() == pillSectionTodos && layout.pills.Dx() >= 4 {
 				surface := layout.pills
 				if m.promptQueue > 0 {
@@ -4246,7 +4246,7 @@ func (m *UI) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 				m.inlineCursor = m.activeInline.Draw(scr, layout.editor)
 			}
 		} else {
-			editor := uv.NewStyledString(m.renderEditorView(layout.editor.Dx()))
+			editor := termbuf.NewStyledString(m.renderEditorView(layout.editor.Dx()))
 			editor.Draw(scr, layout.editor)
 			fillSurfaceBackground(scr, layout.editor, m.com.Styles.Editor.Background)
 			m.inlineCursor = nil
@@ -4279,7 +4279,7 @@ func (m *UI) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 		x = max(0, x)
 		y = max(0, y+1) // Offset for attachments row
 
-		completionsView := uv.NewStyledString(m.completions.Render())
+		completionsView := termbuf.NewStyledString(m.completions.Render())
 		completionsView.Draw(scr, image.Rectangle{
 			Min: image.Pt(x, y),
 			Max: image.Pt(x+w, y+h),
@@ -4288,8 +4288,8 @@ func (m *UI) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 
 	// Debugging rendering (visually see when the tui rerenders)
 	if os.Getenv("CRUX_UI_DEBUG") == "true" {
-		debugView := lipgloss.NewStyle().Background(lipgloss.ANSIColor(rand.Intn(256))).Width(4).Height(2)
-		debug := uv.NewStyledString(debugView.String())
+		debugView := termstyle.NewStyle().Background(termstyle.ANSIColor(rand.Intn(256))).Width(4).Height(2)
+		debug := termbuf.NewStyledString(debugView.String())
 		debug.Draw(scr, image.Rectangle{
 			Min: image.Pt(4, 1),
 			Max: image.Pt(8, 3),
@@ -4339,8 +4339,8 @@ func (m *UI) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 // ViewBuffer renders the UI model directly into a reusable Ultraviolet
 // ScreenBuffer so Bubble Tea's cursed renderer can consume cells without string
 // flattening, re-parsing, or per-frame heap allocation.
-func (m *UI) ViewBuffer() tea.View {
-	var v tea.View
+func (m *UI) ViewBuffer() tuiloop.View {
+	var v tuiloop.View
 	v.AltScreen = true
 	if !m.isTransparent {
 		v.BackgroundColor = m.com.Styles.Background
@@ -4351,7 +4351,7 @@ func (m *UI) ViewBuffer() tea.View {
 	v.WindowTitle = "crux " + home.Short(m.com.Workspace.WorkingDir())
 
 	if m.canvas.RenderBuffer == nil || m.canvas.Width() != m.width || m.canvas.Height() != m.height {
-		m.canvas = uv.NewScreenBuffer(m.width, m.height)
+		m.canvas = termbuf.NewScreenBuffer(m.width, m.height)
 	}
 
 	canUseCache := m.state == uiChat &&
@@ -4383,9 +4383,9 @@ frameReady:
 	// Draw establishes directory bounds on the very first frame. Hover needs
 	// unpressed motion; short paths retain drag-only mode unless the terminal
 	// supports OSC 22 pointer shape changes.
-	v.MouseMode = tea.MouseModeCellMotion
+	v.MouseMode = tuiloop.MouseModeCellMotion
 	if m.activeInline != nil || m.caps.SupportsPointerShapes() || m.sidebarDirectoryCanHover() && m.sidebarSession.directoryOverflow {
-		v.MouseMode = tea.MouseModeAllMotion
+		v.MouseMode = tuiloop.MouseModeAllMotion
 	}
 	if m.caps.SupportsPointerShapes() && !m.terminalBlurred {
 		v.MouseCursor = m.mouseCursorAt(m.hoverX, m.hoverY)
@@ -4397,12 +4397,12 @@ frameReady:
 	return v
 }
 
-func (m *UI) isPureScrollMsg(msg tea.Msg) bool {
+func (m *UI) isPureScrollMsg(msg tuiloop.Msg) bool {
 	if m.dialog != nil && m.dialog.HasDialogs() || m.activeInline != nil || m.taskPanelVisible() {
 		return false
 	}
 	switch msg.(type) {
-	case common.CoalescedWheelMsg, tea.MouseWheelMsg:
+	case common.CoalescedWheelMsg, tuiloop.MouseWheelMsg:
 		return true
 	}
 	return false
@@ -4423,18 +4423,18 @@ func (m *UI) currentFrameCacheKey() frameCacheKey {
 	}
 }
 
-func (m *UI) activeProgressBar() *tea.ProgressBar {
+func (m *UI) activeProgressBar() *tuiloop.ProgressBar {
 	if !m.progressBarEnabled || !m.sendProgressBar {
 		return nil
 	}
 	if m.dialog != nil && m.dialog.ContainsDialog(dialog.PermissionsID) {
-		return tea.NewProgressBar(tea.ProgressBarWarning, 100)
+		return tuiloop.NewProgressBar(tuiloop.ProgressBarWarning, 100)
 	}
 	if _, ok := m.activeInline.(*dialog.QuestionForm); ok {
-		return tea.NewProgressBar(tea.ProgressBarWarning, 100)
+		return tuiloop.NewProgressBar(tuiloop.ProgressBarWarning, 100)
 	}
 	if m.unfocusedError && !m.isAgentBusy() {
-		return tea.NewProgressBar(tea.ProgressBarError, 100)
+		return tuiloop.NewProgressBar(tuiloop.ProgressBarError, 100)
 	}
 	if !m.isAgentBusy() {
 		return nil
@@ -4453,12 +4453,12 @@ func (m *UI) activeProgressBar() *tea.ProgressBar {
 		}
 		pct := (completed*100 + inProgress*50) / total
 		pct = max(5, min(99, pct))
-		return tea.NewProgressBar(tea.ProgressBarDefault, pct)
+		return tuiloop.NewProgressBar(tuiloop.ProgressBarDefault, pct)
 	}
 	// Step the keepalive value once every 2 seconds instead of every frame
 	// so terminals keep the indeterminate progress bar alive while allowing
 	// viewEquals to skip unchanged intermediate frames.
-	return tea.NewProgressBar(tea.ProgressBarIndeterminate, int((time.Now().UnixNano()/int64(2*time.Second))%100))
+	return tuiloop.NewProgressBar(tuiloop.ProgressBarIndeterminate, int((time.Now().UnixNano()/int64(2*time.Second))%100))
 }
 
 func (m *UI) hyperlinkAt(x, y int) string {
@@ -4480,7 +4480,7 @@ func hasSchemePrefix(raw, prefix string) bool {
 	return len(raw) >= len(prefix) && strings.EqualFold(raw[:len(prefix)], prefix)
 }
 
-func (m *UI) openLinkURL(rawURL string) tea.Cmd {
+func (m *UI) openLinkURL(rawURL string) tuiloop.Cmd {
 	if hasSchemePrefix(rawURL, "file://") {
 		return m.openFileLink(rawURL)
 	}
@@ -4488,7 +4488,7 @@ func (m *UI) openLinkURL(rawURL string) tea.Cmd {
 	if m.oauthOpenURL != nil {
 		opener = m.oauthOpenURL
 	}
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		if err := opener(rawURL); err != nil {
 			return util.NewErrorMsg(err)
 		}
@@ -4496,7 +4496,7 @@ func (m *UI) openLinkURL(rawURL string) tea.Cmd {
 	}
 }
 
-func (m *UI) openFileLink(rawURL string) tea.Cmd {
+func (m *UI) openFileLink(rawURL string) tuiloop.Cmd {
 	var workingDir string
 	if m.com != nil && m.com.Workspace != nil {
 		workingDir = m.com.Workspace.WorkingDir()
@@ -4516,11 +4516,11 @@ func (m *UI) openFileLink(rawURL string) tea.Cmd {
 	if err != nil {
 		return util.ReportError(err)
 	}
-	execFn := tea.ExecProcess
+	execFn := tuiloop.ExecProcess
 	if m.fileEditorExec != nil {
 		execFn = m.fileEditorExec
 	}
-	return execFn(cmd, func(err error) tea.Msg {
+	return execFn(cmd, func(err error) tuiloop.Msg {
 		if err != nil {
 			return util.NewErrorMsg(err)
 		}
@@ -4528,44 +4528,44 @@ func (m *UI) openFileLink(rawURL string) tea.Cmd {
 	})
 }
 
-func (m *UI) mouseCursorAt(x, y int) tea.MouseCursorShape {
+func (m *UI) mouseCursorAt(x, y int) tuiloop.MouseCursorShape {
 	if x < 0 || y < 0 || m.terminalBlurred {
-		return tea.MouseCursorDefault
+		return tuiloop.MouseCursorDefault
 	}
 	if m.canvas.RenderBuffer != nil && m.canvas.Width() > 0 && m.canvas.Height() > 0 && x < m.canvas.Width() && y < m.canvas.Height() {
 		if cell := m.canvas.CellAt(x, y); cell != nil && cell.Link.URL != "" {
-			return tea.MouseCursorPointer
+			return tuiloop.MouseCursorPointer
 		}
 	}
 	hasDialogs := m.dialog != nil && m.dialog.HasDialogs()
 	if hasDialogs {
 		if target, ok := m.dialog.DialogLast().(dialog.PointerTargetDialog); ok && target.PointerAt(x, y) {
-			return tea.MouseCursorPointer
+			return tuiloop.MouseCursorPointer
 		}
 	}
 	pt := image.Pt(x, y)
 	if m.state == uiChat && !m.isCompact && !hasDialogs {
 		if pt.In(m.sidebarSession.idRect) && m.sidebarSession.id != "" {
-			return tea.MouseCursorPointer
+			return tuiloop.MouseCursorPointer
 		}
 		if pt.In(m.layout.sidebar.Inset(1)) {
 			if m.brand != nil && m.sidebarBrandLogoHeight > 0 && y < m.layout.sidebar.Min.Y+1+m.sidebarBrandLogoHeight {
-				return tea.MouseCursorPointer
+				return tuiloop.MouseCursorPointer
 			}
 			logoHeight := 0
 			if m.sidebarDrawLogo != "" {
-				logoHeight = lipgloss.Height(m.sidebarDrawLogo)
+				logoHeight = termstyle.Height(m.sidebarDrawLogo)
 			}
 			contentLine := y - (m.layout.sidebar.Min.Y + 1 + logoHeight) + m.sidebarOffset
 			if contentLine == m.sidebarFilesHeaderLine {
-				return tea.MouseCursorPointer
+				return tuiloop.MouseCursorPointer
 			}
 			if _, ok := m.sidebarFileLineToIndex[contentLine]; ok {
-				return tea.MouseCursorPointer
+				return tuiloop.MouseCursorPointer
 			}
 			for _, line := range m.sidebarSectionHeaders {
 				if line == contentLine {
-					return tea.MouseCursorPointer
+					return tuiloop.MouseCursorPointer
 				}
 			}
 		}
@@ -4573,16 +4573,16 @@ func (m *UI) mouseCursorAt(x, y int) tea.MouseCursorShape {
 	if m.activeInline == nil && !hasDialogs && m.attachments != nil && len(m.attachments.List()) > 0 && y == m.layout.editor.Min.Y {
 		relX := x - m.layout.editor.Min.X - 1
 		if m.attachments.Renderer().HitTestRemove(m.attachments.List(), relX) >= 0 {
-			return tea.MouseCursorPointer
+			return tuiloop.MouseCursorPointer
 		}
 	}
 	if m.activeInline != nil && !hasDialogs && pt.In(m.layout.editor) {
-		return tea.MouseCursorPointer
+		return tuiloop.MouseCursorPointer
 	}
 	if !hasDialogs && m.activeInline == nil && pt.In(m.layout.editor) {
-		return tea.MouseCursorText
+		return tuiloop.MouseCursorText
 	}
-	return tea.MouseCursorDefault
+	return tuiloop.MouseCursorDefault
 }
 
 func (m *UI) adaptiveThemeEnabled() bool {
@@ -4610,7 +4610,7 @@ func (m *UI) currentLargeProviderID() string {
 
 // View renders the UI model's view as a normalized string for callers and tests
 // that inspect View().Content directly.
-func (m *UI) View() tea.View {
+func (m *UI) View() tuiloop.View {
 	v := m.ViewBuffer()
 	if v.Screen != nil {
 		content := strings.ReplaceAll(v.Screen.Render(), "\r\n", "\n") // normalize newlines
@@ -4949,7 +4949,7 @@ func (m *UI) currentImageSourceLimit() int64 {
 }
 
 // togglePlanMode toggles plan mode for the active session.
-func (m *UI) togglePlanMode() tea.Cmd {
+func (m *UI) togglePlanMode() tuiloop.Cmd {
 	if m.session == nil {
 		return util.ReportWarn("Start a session before toggling plan mode")
 	}
@@ -4960,7 +4960,7 @@ func (m *UI) togglePlanMode() tea.Cmd {
 	sessionID := m.session.ID
 	mode := session.ModePlan
 
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		updated, err := m.com.Workspace.SetSessionMode(context.TODO(), sessionID, mode)
 		if err != nil {
 			return util.ReportError(err)()
@@ -4969,12 +4969,12 @@ func (m *UI) togglePlanMode() tea.Cmd {
 	}
 }
 
-func (m *UI) cancelPlanMode() tea.Cmd {
+func (m *UI) cancelPlanMode() tuiloop.Cmd {
 	if m.session == nil {
 		return util.ReportWarn("Start a session before cancelling plan mode")
 	}
 	sessionID := m.session.ID
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		updated, err := m.com.Workspace.SetSessionMode(context.TODO(), sessionID, session.ModeDefault)
 		if err != nil {
 			return util.ReportError(err)()
@@ -4983,7 +4983,7 @@ func (m *UI) cancelPlanMode() tea.Cmd {
 	}
 }
 
-func (m *UI) toggleCompactMode() tea.Cmd {
+func (m *UI) toggleCompactMode() tuiloop.Cmd {
 	m.forceCompactMode = !m.forceCompactMode
 	m.forceSidebar = !m.forceCompactMode
 
@@ -5027,7 +5027,7 @@ func (m *UI) updateLayoutAndSize() {
 // if so, recalculates the layout. When the chat is in follow mode it keeps
 // the view scrolled to the bottom. The returned command, if non-nil, must be
 // batched by the caller.
-func (m *UI) handleTextareaHeightChange(prevHeight int) tea.Cmd {
+func (m *UI) handleTextareaHeightChange(prevHeight int) tuiloop.Cmd {
 	if m.textarea.Height() == prevHeight {
 		return nil
 	}
@@ -5040,7 +5040,7 @@ func (m *UI) handleTextareaHeightChange(prevHeight int) tea.Cmd {
 
 // updateTextarea updates the textarea for msg and then reconciles layout if
 // the textarea height changed as a result.
-func (m *UI) updateTextarea(msg tea.Msg) tea.Cmd {
+func (m *UI) updateTextarea(msg tuiloop.Msg) tuiloop.Cmd {
 	return m.updateTextareaWithPrevHeight(msg, m.textarea.Height())
 }
 
@@ -5052,10 +5052,10 @@ func (m *UI) updateTextarea(msg tea.Msg) tea.Cmd {
 // pass the height from before those changes took place so we can compare
 // "before" vs "after" sizing and recalculate the layout if the textarea grew
 // or shrank.
-func (m *UI) updateTextareaWithPrevHeight(msg tea.Msg, prevHeight int) tea.Cmd {
+func (m *UI) updateTextareaWithPrevHeight(msg tuiloop.Msg, prevHeight int) tuiloop.Cmd {
 	ta, cmd := m.textarea.Update(msg)
 	m.textarea = ta
-	return tea.Batch(cmd, m.handleTextareaHeightChange(prevHeight))
+	return tuiloop.Batch(cmd, m.handleTextareaHeightChange(prevHeight))
 }
 
 // updateSize updates the sizes of UI components based on the current layout.
@@ -5312,34 +5312,34 @@ func (m *UI) generateLayout(w, h int) uiLayout {
 // uiLayout defines the positioning of UI elements.
 type uiLayout struct {
 	// area is the overall available area.
-	area uv.Rectangle
+	area termbuf.Rectangle
 
 	// header is the header shown in special cases
 	// e.x when the sidebar is collapsed
 	// or when in the landing page
 	// or in init/config
-	header uv.Rectangle
+	header termbuf.Rectangle
 
 	// main is the area for the main pane. (e.x chat, configure, landing)
-	main uv.Rectangle
+	main termbuf.Rectangle
 
 	// pills is the area for the pills panel.
-	pills uv.Rectangle
+	pills termbuf.Rectangle
 
 	// editor is the area for the editor pane.
-	editor uv.Rectangle
+	editor termbuf.Rectangle
 
 	// sidebar is the area for the sidebar.
-	sidebar uv.Rectangle
+	sidebar termbuf.Rectangle
 
 	// status is the area for the status view.
-	status uv.Rectangle
+	status termbuf.Rectangle
 
 	// session details is the area for the session details overlay in compact mode.
-	sessionDetails uv.Rectangle
+	sessionDetails termbuf.Rectangle
 }
 
-func (m *UI) openEditor(value string) tea.Cmd {
+func (m *UI) openEditor(value string) tuiloop.Cmd {
 	tmpfile, err := os.CreateTemp("", "msg_*.md")
 	if err != nil {
 		return util.ReportError(err)
@@ -5360,7 +5360,7 @@ func (m *UI) openEditor(value string) tea.Cmd {
 	if err != nil {
 		return util.ReportError(err)
 	}
-	return tea.ExecProcess(cmd, func(err error) tea.Msg {
+	return tuiloop.ExecProcess(cmd, func(err error) tuiloop.Msg {
 		defer func() {
 			_ = os.Remove(tmpPath)
 		}()
@@ -5398,7 +5398,7 @@ func (m *UI) setEditorPrompt(yolo bool) {
 	m.textarea.SetPromptFunc(4, m.normalPromptFunc)
 }
 
-func (m *UI) toggleDeliveryMode() tea.Cmd {
+func (m *UI) toggleDeliveryMode() tuiloop.Cmd {
 	if m.deliveryMode == agent.DeliverySteer {
 		m.deliveryMode = agent.DeliveryQueue
 	} else {
@@ -5409,7 +5409,7 @@ func (m *UI) toggleDeliveryMode() tea.Cmd {
 	done := make(chan struct{})
 	m.deliverySaveDone = done
 	ws := m.com.Workspace
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		defer close(done)
 		if previous != nil {
 			<-previous
@@ -5508,7 +5508,7 @@ func (m *UI) insertCompletionText(text string) bool {
 // available command (system, user, and MCP prompts). Items are built
 // synchronously so the popup appears on the same frame as the
 // keystroke.
-func (m *UI) openCommandCompletions() tea.Cmd {
+func (m *UI) openCommandCompletions() tuiloop.Cmd {
 	var sessionID string
 	hasSession := m.hasSession()
 	if hasSession {
@@ -5548,7 +5548,7 @@ func (m *UI) openCommandCompletions() tea.Cmd {
 
 // runCommandCompletion dispatches the action for the selected command
 // completion and clears the slash query from the textarea.
-func (m *UI) runCommandCompletion(id string) tea.Cmd {
+func (m *UI) runCommandCompletion(id string) tuiloop.Cmd {
 	action, ok := m.commandCompletionActions[id]
 	if !ok {
 		return nil
@@ -5560,14 +5560,14 @@ func (m *UI) runCommandCompletion(id string) tea.Cmd {
 
 // insertFileCompletion inserts the selected file path into the textarea,
 // replacing the @query, and adds the file as an attachment.
-func (m *UI) insertFileCompletion(path string) tea.Cmd {
+func (m *UI) insertFileCompletion(path string) tuiloop.Cmd {
 	prevHeight := m.textarea.Height()
 	if !m.insertCompletionText(path) {
 		return nil
 	}
 	heightCmd := m.handleTextareaHeightChange(prevHeight)
 
-	fileCmd := func() tea.Msg {
+	fileCmd := func() tuiloop.Msg {
 		absPath, err := fsext.CanonicalPath(path)
 		if err != nil {
 			return util.ReportError(err)
@@ -5601,12 +5601,12 @@ func (m *UI) insertFileCompletion(path string) tea.Cmd {
 			Content:  content,
 		}
 	}
-	return tea.Batch(heightCmd, fileCmd)
+	return tuiloop.Batch(heightCmd, fileCmd)
 }
 
 // insertMCPResourceCompletion inserts the selected resource into the textarea,
 // replacing the @query, and adds the resource as an attachment.
-func (m *UI) insertMCPResourceCompletion(item completions.ResourceCompletionValue) tea.Cmd {
+func (m *UI) insertMCPResourceCompletion(item completions.ResourceCompletionValue) tuiloop.Cmd {
 	displayText := cmp.Or(item.Title, item.URI)
 
 	prevHeight := m.textarea.Height()
@@ -5615,7 +5615,7 @@ func (m *UI) insertMCPResourceCompletion(item completions.ResourceCompletionValu
 	}
 	heightCmd := m.handleTextareaHeightChange(prevHeight)
 
-	resourceCmd := func() tea.Msg {
+	resourceCmd := func() tuiloop.Msg {
 		contents, err := m.com.Workspace.ReadMCPResource(
 			context.Background(),
 			item.MCPName,
@@ -5656,7 +5656,7 @@ func (m *UI) insertMCPResourceCompletion(item completions.ResourceCompletionValu
 			Content:     data,
 		}
 	}
-	return tea.Batch(heightCmd, resourceCmd)
+	return tuiloop.Batch(heightCmd, resourceCmd)
 }
 
 // completionsPosition returns the X and Y position for the completions popup.
@@ -5749,7 +5749,7 @@ func (m *UI) renderEditorView(width int) string {
 	}
 	accent := m.editorAccent()
 	background := m.com.Styles.Editor.Background
-	frame := lipgloss.NewStyle().Foreground(accent).Background(background)
+	frame := termstyle.NewStyle().Foreground(accent).Background(background)
 	innerWidth := max(0, width-2)
 	top := frame.Render("╭") + renderEditorFrameLine(innerWidth, attachmentsView, label, "─", accent, background) + frame.Render("╮")
 	bottom := frame.Render("╰") + renderEditorFrameLine(innerWidth, m.taskStatusTab(), "", "─", accent, background) + frame.Render("╯")
@@ -5837,8 +5837,8 @@ func (m *UI) refreshStyles() {
 // compose a message and send it with the skill attached.
 // The name parameter is used as a fallback when the server does not
 // return one.
-func (m *UI) attachSkill(skillID, name string) tea.Cmd {
-	return func() tea.Msg {
+func (m *UI) attachSkill(skillID, name string) tuiloop.Cmd {
+	return func() tuiloop.Msg {
 		content, result, err := m.com.Workspace.ReadSkill(context.Background(), skillID)
 		if err != nil {
 			return util.NewErrorMsg(err)
@@ -5857,7 +5857,7 @@ func (m *UI) attachSkill(skillID, name string) tea.Cmd {
 }
 
 // sendMessage sends a message with the given content and attachments.
-func (m *UI) sendInitialPrompt() tea.Cmd {
+func (m *UI) sendInitialPrompt() tuiloop.Cmd {
 	if m.initialPrompt == "" || m.providerStartupPending || m.state == uiOnboarding || m.state == uiInitialize {
 		return nil
 	}
@@ -5866,10 +5866,10 @@ func (m *UI) sendInitialPrompt() tea.Cmd {
 	// Route through Update instead of calling sendMessage while commands are
 	// being assembled. This keeps session creation ordered with initialization
 	// and session-load commands in tea.Sequence.
-	return func() tea.Msg { return sendMessageMsg{Content: prompt} }
+	return func() tuiloop.Msg { return sendMessageMsg{Content: prompt} }
 }
 
-func (m *UI) sendMessage(content string, attachments ...message.Attachment) tea.Cmd {
+func (m *UI) sendMessage(content string, attachments ...message.Attachment) tuiloop.Cmd {
 	if err := m.com.Workspace.AgentReadyErr(); err != nil {
 		return util.ReportError(err)
 	}
@@ -5892,7 +5892,7 @@ func (m *UI) sendMessage(content string, attachments ...message.Attachment) tea.
 		}
 	}
 
-	var cmds []tea.Cmd
+	var cmds []tuiloop.Cmd
 	if !m.hasSession() {
 		newSession, err := m.com.Workspace.CreateSession(context.Background(), "New Session")
 		if err != nil {
@@ -5909,7 +5909,7 @@ func (m *UI) sendMessage(content string, attachments ...message.Attachment) tea.
 	}
 
 	ctx := context.Background()
-	cmds = append(cmds, func() tea.Msg {
+	cmds = append(cmds, func() tuiloop.Msg {
 		for _, path := range m.sessionFileReads {
 			m.com.Workspace.FileTrackerRecordRead(ctx, m.session.ID, path)
 			m.com.Workspace.LSPStart(ctx, path)
@@ -5929,7 +5929,7 @@ func (m *UI) sendMessage(content string, attachments ...message.Attachment) tea.
 	m.agentBusyCache.set(true)
 	m.busyFetchGen++
 	m.invalidatePromptQueue()
-	cmds = append(cmds, func() tea.Msg {
+	cmds = append(cmds, func() tuiloop.Msg {
 		// AgentRun is fire-and-forget: it returns once the prompt has
 		// been accepted (HTTP 202) or synchronously with a validation
 		// or transport error. Run failures and cancellation surface
@@ -5945,20 +5945,20 @@ func (m *UI) sendMessage(content string, attachments ...message.Attachment) tea.
 		}
 		return agentRunSubmittedMsg{submissionID: submissionID, queuedDraft: queuedDraft}
 	})
-	return tea.Batch(cmds...)
+	return tuiloop.Batch(cmds...)
 }
 
 // runShellCommand executes a shell command server-side without triggering
 // the LLM. The result is displayed as a tool-style item in the chat.
-func (m *UI) runShellCommand(command string) tea.Cmd {
+func (m *UI) runShellCommand(command string) tuiloop.Cmd {
 	return m.runShellCommandInternal(command, false)
 }
 
 // runShellCommandInternal is the shared implementation for bang-mode shell
 // execution. isFirstMessage indicates the command is the first user message
 // in a newly created session, which triggers title generation.
-func (m *UI) runShellCommandInternal(command string, isFirstMessage bool) tea.Cmd {
-	var cmds []tea.Cmd
+func (m *UI) runShellCommandInternal(command string, isFirstMessage bool) tuiloop.Cmd {
+	var cmds []tuiloop.Cmd
 	if !m.hasSession() {
 		newSession, err := m.com.Workspace.CreateSession(context.Background(), "New Session")
 		if err != nil {
@@ -5974,7 +5974,7 @@ func (m *UI) runShellCommandInternal(command string, isFirstMessage bool) tea.Cm
 		// Defer shell execution until loadSessionMsg fires so the chat
 		// list is stable before we add items or start streaming.
 		m.pendingBangCommand = command
-		return tea.Batch(cmds...)
+		return tuiloop.Batch(cmds...)
 	}
 
 	sessionID := m.session.ID
@@ -6004,7 +6004,7 @@ func (m *UI) runShellCommandInternal(command string, isFirstMessage bool) tea.Cm
 	}
 
 	// Reader cmd: drains streamCh into shellStreamMsg until closed.
-	cmds = append(cmds, func() tea.Msg {
+	cmds = append(cmds, func() tuiloop.Msg {
 		chunk, ok := <-streamCh
 		if !ok {
 			return nil
@@ -6015,7 +6015,7 @@ func (m *UI) runShellCommandInternal(command string, isFirstMessage bool) tea.Cm
 	ctx, cancel := context.WithCancel(context.Background())
 	m.bangCancel = cancel
 
-	cmds = append(cmds, func() tea.Msg {
+	cmds = append(cmds, func() tuiloop.Msg {
 		resp, err := m.com.Workspace.AgentRunShellCommand(ctx, sessionID, command, contentWidth, onProgress, isFirstMessage)
 		close(streamCh)
 		if err != nil && !errors.Is(err, context.Canceled) {
@@ -6035,7 +6035,7 @@ func (m *UI) runShellCommandInternal(command string, isFirstMessage bool) tea.Cm
 			ExitCode:  exitCode,
 		}
 	})
-	return tea.Batch(cmds...)
+	return tuiloop.Batch(cmds...)
 }
 
 const rewindEscTimerDuration = 2 * time.Second
@@ -6045,8 +6045,8 @@ const rewindEscTimerDuration = 2 * time.Second
 const promptSuggestionDebounce = 1 * time.Second
 
 // promptSuggestionTickCmd fires the suggestion debounce timer.
-func promptSuggestionTickCmd(gen int) tea.Cmd {
-	return tea.Tick(promptSuggestionDebounce, func(time.Time) tea.Msg {
+func promptSuggestionTickCmd(gen int) tuiloop.Cmd {
+	return tuiloop.Tick(promptSuggestionDebounce, func(time.Time) tuiloop.Msg {
 		return promptSuggestionTickMsg{gen: gen}
 	})
 }
@@ -6113,14 +6113,14 @@ func (m *UI) invalidatePromptSuggestion() {
 
 // rewindEscTimerCmd creates a command that expires the double-escape
 // rewind window.
-func rewindEscTimerCmd() tea.Cmd {
-	return tea.Tick(rewindEscTimerDuration, func(time.Time) tea.Msg {
+func rewindEscTimerCmd() tuiloop.Cmd {
+	return tuiloop.Tick(rewindEscTimerDuration, func(time.Time) tuiloop.Msg {
 		return rewindEscTimerExpiredMsg{}
 	})
 }
 
 // openRewindDialog opens the rewind dialog for the current session.
-func (m *UI) openRewindDialog() tea.Cmd {
+func (m *UI) openRewindDialog() tuiloop.Cmd {
 	if !m.hasSession() {
 		return nil
 	}
@@ -6158,7 +6158,7 @@ func (m *UI) changedSessionDiffFiles() []dialog.DiffFile {
 	return files
 }
 
-func (m *UI) openDiffDialog(index int) tea.Cmd {
+func (m *UI) openDiffDialog(index int) tuiloop.Cmd {
 	if !m.hasSession() {
 		return nil
 	}
@@ -6230,7 +6230,7 @@ func (m *UI) reconcileQueuedDrafts(prompts []agent.QueuedPrompt, now time.Time) 
 
 // cancelAgent handles the cancel key press: a single escape cancels
 // the running agent (or clears the prompt queue when one is pending).
-func (m *UI) cancelAgent() tea.Cmd {
+func (m *UI) cancelAgent() tuiloop.Cmd {
 	if !m.hasSession() {
 		return nil
 	}
@@ -6278,7 +6278,7 @@ func (m *UI) cancelAgent() tea.Cmd {
 		m.updateLayoutAndSize()
 		resize := m.handleTextareaHeightChange(prevHeight)
 		if expiredAttachments {
-			return tea.Batch(resize, util.ReportWarn("Queued attachment retention expired; prompt text was restored without those attachments"))
+			return tuiloop.Batch(resize, util.ReportWarn("Queued attachment retention expired; prompt text was restored without those attachments"))
 		}
 		return resize
 	}
@@ -6301,8 +6301,8 @@ func (m *UI) cancelAgent() tea.Cmd {
 }
 
 // openDialog opens a dialog by its ID.
-func (m *UI) openDialog(id string) tea.Cmd {
-	var cmds []tea.Cmd
+func (m *UI) openDialog(id string) tuiloop.Cmd {
+	var cmds []tuiloop.Cmd
 	switch id {
 	case dialog.SessionsID:
 		if cmd := m.openSessionsDialog(); cmd != nil {
@@ -6405,11 +6405,11 @@ func (m *UI) openDialog(id string) tea.Cmd {
 	default:
 		break
 	}
-	return tea.Batch(cmds...)
+	return tuiloop.Batch(cmds...)
 }
 
 // openQuitDialog opens the quit confirmation dialog.
-func (m *UI) openQuitDialog() tea.Cmd {
+func (m *UI) openQuitDialog() tuiloop.Cmd {
 	if m.dialog.ContainsDialog(dialog.QuitID) {
 		// Bring to front
 		m.dialog.BringToFront(dialog.QuitID)
@@ -6422,12 +6422,12 @@ func (m *UI) openQuitDialog() tea.Cmd {
 }
 
 // openLoginDialog opens the OAuth login dialog.
-func (m *UI) openLoginDialog() tea.Cmd {
+func (m *UI) openLoginDialog() tuiloop.Cmd {
 	return m.openOAuthAuthentication(nil, nil)
 }
 
 // openModelsDialog opens the models dialog.
-func (m *UI) openModelsDialog() tea.Cmd {
+func (m *UI) openModelsDialog() tuiloop.Cmd {
 	if m.dialog.ContainsDialog(dialog.ModelsID) {
 		// Bring to front
 		m.dialog.BringToFront(dialog.ModelsID)
@@ -6447,7 +6447,7 @@ func (m *UI) openModelsDialog() tea.Cmd {
 
 // openProvidersDialog opens the unified full-screen Provider Studio dialog.
 // Always recreates the dialog so it reflects the latest config state.
-func (m *UI) openProvidersDialog() tea.Cmd {
+func (m *UI) openProvidersDialog() tuiloop.Cmd {
 	m.dialog.CloseDialog(dialog.ProvidersID)
 	m.dialog.CloseDialog(dialog.ProviderStudioID)
 	studio := dialog.NewProviderStudio(m.com, m.state == uiOnboarding)
@@ -6457,7 +6457,7 @@ func (m *UI) openProvidersDialog() tea.Cmd {
 
 // openSettingsDialog opens the unified full-screen Settings & Stats dialog on
 // the requested tab, recreating it so it always reflects current config state.
-func (m *UI) openSettingsDialog(tab dialog.SettingsTab) tea.Cmd {
+func (m *UI) openSettingsDialog(tab dialog.SettingsTab) tuiloop.Cmd {
 	m.dialog.CloseDialog(dialog.SettingsID)
 	m.dialog.CloseDialog(dialog.SummarizationID)
 	settings := dialog.NewSettings(m.com, tab)
@@ -6467,7 +6467,7 @@ func (m *UI) openSettingsDialog(tab dialog.SettingsTab) tea.Cmd {
 
 // openServerConnectionsDialog opens the full-screen Server & Connections hub
 // on the requested tab.
-func (m *UI) openServerConnectionsDialog(tab dialog.ServerConnectionsTab) tea.Cmd {
+func (m *UI) openServerConnectionsDialog(tab dialog.ServerConnectionsTab) tuiloop.Cmd {
 	if prev, ok := m.dialog.Dialog(dialog.ServerConnectionsID).(*dialog.ServerConnections); ok && prev != nil {
 		prev.CloseResources()
 	}
@@ -6483,7 +6483,7 @@ func (m *UI) RequestedSwitch() *WorkspaceSwitchTarget {
 	return m.requestedSwitch
 }
 
-func (m *UI) authenticateStudioProvider(action dialog.ActionProviderStudioAuth) tea.Cmd {
+func (m *UI) authenticateStudioProvider(action dialog.ActionProviderStudioAuth) tuiloop.Cmd {
 	cfg := m.com.Config()
 	if cfg == nil {
 		return util.ReportError(errors.New("configuration not found"))
@@ -6527,7 +6527,7 @@ func (m *UI) authenticateStudioProvider(action dialog.ActionProviderStudioAuth) 
 }
 
 // openInstructionsDialog opens the instructions toggle dialog.
-func (m *UI) openInstructionsDialog() tea.Cmd {
+func (m *UI) openInstructionsDialog() tuiloop.Cmd {
 	m.dialog.CloseDialog(dialog.InstructionsID)
 	instructions := dialog.NewInstructions(m.com)
 	m.dialog.OpenDialog(instructions)
@@ -6535,7 +6535,7 @@ func (m *UI) openInstructionsDialog() tea.Cmd {
 }
 
 // openCommandsDialog opens the commands dialog.
-func (m *UI) openCommandsDialog() tea.Cmd {
+func (m *UI) openCommandsDialog() tuiloop.Cmd {
 	if m.dialog.ContainsDialog(dialog.CommandsID) {
 		// Bring to front
 		m.dialog.BringToFront(dialog.CommandsID)
@@ -6562,7 +6562,7 @@ func (m *UI) openCommandsDialog() tea.Cmd {
 }
 
 // openReasoningDialog opens the reasoning effort dialog.
-func (m *UI) openReasoningDialog() tea.Cmd {
+func (m *UI) openReasoningDialog() tuiloop.Cmd {
 	if m.dialog.ContainsDialog(dialog.ReasoningID) {
 		m.dialog.BringToFront(dialog.ReasoningID)
 		return nil
@@ -6578,7 +6578,7 @@ func (m *UI) openReasoningDialog() tea.Cmd {
 }
 
 // openNotificationsDialog opens the notification style picker dialog.
-func (m *UI) openNotificationsDialog() tea.Cmd {
+func (m *UI) openNotificationsDialog() tuiloop.Cmd {
 	if m.dialog.ContainsDialog(dialog.NotificationsID) {
 		m.dialog.BringToFront(dialog.NotificationsID)
 		return nil
@@ -6672,7 +6672,7 @@ func (m *UI) openErrorsDialog() {
 	m.dialog.OpenDialog(dialog.NewErrors(m.com, m.recentErrors))
 }
 
-func (m *UI) openProjectsDialog() tea.Cmd {
+func (m *UI) openProjectsDialog() tuiloop.Cmd {
 	if m.dialog.ContainsDialog(dialog.ProjectsID) {
 		m.dialog.BringToFront(dialog.ProjectsID)
 		return nil
@@ -6682,7 +6682,7 @@ func (m *UI) openProjectsDialog() tea.Cmd {
 	return projectsDialog.InitialCmd()
 }
 
-func (m *UI) openTmuxSessionsDialog() tea.Cmd {
+func (m *UI) openTmuxSessionsDialog() tuiloop.Cmd {
 	if m.dialog.ContainsDialog(dialog.TmuxSessionsID) {
 		m.dialog.BringToFront(dialog.TmuxSessionsID)
 		return nil
@@ -6692,25 +6692,25 @@ func (m *UI) openTmuxSessionsDialog() tea.Cmd {
 	return sessionsDialog.InitialCmd()
 }
 
-func (m *UI) openTasksIfPresent() tea.Cmd {
+func (m *UI) openTasksIfPresent() tuiloop.Cmd {
 	if m.taskPanel != nil {
 		return m.openTasksDialog()
 	}
 	m.taskPanelOpenRequest++
 	request := m.taskPanelOpenRequest
 	m.taskPanelOpenPending = true
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		tasks, err := m.com.Workspace.ListTasks(context.Background())
 		return tasksAvailabilityMsg{request: request, available: len(tasks) > 0, err: err}
 	}
 }
 
-func (m *UI) openTasksDialog() tea.Cmd {
+func (m *UI) openTasksDialog() tuiloop.Cmd {
 	m.cancelTaskPanelOpen()
 	if m.taskPanelVisible() {
 		return nil
 	}
-	var cmd tea.Cmd
+	var cmd tuiloop.Cmd
 	if m.taskPanel == nil {
 		m.taskPanel = dialog.NewTasksPanel(m.com)
 		cmd = wrapTaskPanelCmd(m.taskPanel, m.taskPanel.InitialCmd())
@@ -6723,7 +6723,7 @@ func (m *UI) openTasksDialog() tea.Cmd {
 	return cmd
 }
 
-func (m *UI) openCodebaseIndexDialog() tea.Cmd {
+func (m *UI) openCodebaseIndexDialog() tuiloop.Cmd {
 	if m.dialog.ContainsDialog(dialog.CodebaseIndexID) {
 		m.dialog.BringToFront(dialog.CodebaseIndexID)
 		return nil
@@ -6734,7 +6734,7 @@ func (m *UI) openCodebaseIndexDialog() tea.Cmd {
 	return cmd
 }
 
-func (m *UI) openPathTranslationDialog() tea.Cmd {
+func (m *UI) openPathTranslationDialog() tuiloop.Cmd {
 	if current, ok := m.dialog.Dialog(dialog.PathTranslationID).(*dialog.PathTranslation); ok {
 		if m.hasSession() && current.SessionID() == m.session.ID {
 			m.dialog.BringToFront(dialog.PathTranslationID)
@@ -6748,7 +6748,7 @@ func (m *UI) openPathTranslationDialog() tea.Cmd {
 		}
 		m.pathTranslationOpening = true
 		ws, generation := m.com.Workspace, m.sessionLoadGeneration
-		return func() tea.Msg {
+		return func() tuiloop.Msg {
 			created, err := ws.CreateSession(context.Background(), "New Session")
 			return pathTranslationSessionMsg{source: ws, generation: generation, session: created, err: err}
 		}
@@ -6758,7 +6758,7 @@ func (m *UI) openPathTranslationDialog() tea.Cmd {
 	return cmd
 }
 
-func (m *UI) openMCPServersDialog() tea.Cmd {
+func (m *UI) openMCPServersDialog() tuiloop.Cmd {
 	if m.dialog.ContainsDialog(dialog.MCPServersID) {
 		m.dialog.BringToFront(dialog.MCPServersID)
 		return nil
@@ -6769,7 +6769,7 @@ func (m *UI) openMCPServersDialog() tea.Cmd {
 	return cmd
 }
 
-func (m *UI) openAgentDefinitionsDialog() tea.Cmd {
+func (m *UI) openAgentDefinitionsDialog() tuiloop.Cmd {
 	if m.dialog.ContainsDialog(dialog.AgentDefinitionsID) {
 		m.dialog.BringToFront(dialog.AgentDefinitionsID)
 		return nil
@@ -6781,7 +6781,7 @@ func (m *UI) openAgentDefinitionsDialog() tea.Cmd {
 // openSessionsDialog opens the sessions dialog. If the dialog is already open,
 // it brings it to the front. Otherwise, it will list all the sessions and open
 // the dialog.
-func (m *UI) openSessionsDialog() tea.Cmd {
+func (m *UI) openSessionsDialog() tuiloop.Cmd {
 	if m.dialog.ContainsDialog(dialog.SessionsID) {
 		// Bring to front
 		m.dialog.BringToFront(dialog.SessionsID)
@@ -6803,7 +6803,7 @@ func (m *UI) openSessionsDialog() tea.Cmd {
 }
 
 // openFilesDialog opens the file picker dialog.
-func (m *UI) openFilesDialog() tea.Cmd {
+func (m *UI) openFilesDialog() tuiloop.Cmd {
 	if m.dialog.ContainsDialog(dialog.FilePickerID) {
 		// Bring to front
 		m.dialog.BringToFront(dialog.FilePickerID)
@@ -6817,7 +6817,7 @@ func (m *UI) openFilesDialog() tea.Cmd {
 }
 
 // openPermissionsDialog opens the permissions dialog for a permission request.
-func (m *UI) openPermissionsDialog(perm permission.PermissionRequest) tea.Cmd {
+func (m *UI) openPermissionsDialog(perm permission.PermissionRequest) tuiloop.Cmd {
 	// Close any existing permissions dialog first.
 	m.dialog.CloseDialog(dialog.PermissionsID)
 
@@ -6907,8 +6907,8 @@ func (m *UI) handlePermissionNotification(notification permission.PermissionNoti
 
 // handleAgentNotification translates domain agent events into desktop
 // notifications using the UI notification backend.
-func (m *UI) handleAgentNotification(n notify.Notification) tea.Cmd {
-	var cmds []tea.Cmd
+func (m *UI) handleAgentNotification(n notify.Notification) tuiloop.Cmd {
+	var cmds []tuiloop.Cmd
 	switch n.Type {
 	case notify.TypeAgentFinished:
 		common.StopTurn()
@@ -6947,10 +6947,10 @@ func (m *UI) handleAgentNotification(n notify.Notification) tea.Cmd {
 	if cmd := m.dispatchPromptQueueRefresh(); cmd != nil {
 		cmds = append(cmds, cmd)
 	}
-	return tea.Batch(cmds...)
+	return tuiloop.Batch(cmds...)
 }
 
-func (m *UI) handleReAuthenticate(providerID string, expected providerregistry.RegistrationOwner) tea.Cmd {
+func (m *UI) handleReAuthenticate(providerID string, expected providerregistry.RegistrationOwner) tuiloop.Cmd {
 	cfg := m.com.Config()
 	if cfg == nil || expected.ProviderID == "" || expected.ProviderID != providerID {
 		return nil
@@ -6976,7 +6976,7 @@ func (m *UI) handleReAuthenticate(providerID string, expected providerregistry.R
 // newSession clears the current session state and prepares for a new session.
 // The actual session creation happens when the user sends their first message.
 // Returns a command to reload prompt history.
-func (m *UI) newSession() tea.Cmd {
+func (m *UI) newSession() tuiloop.Cmd {
 	if !m.hasSession() {
 		return nil
 	}
@@ -7003,8 +7003,8 @@ func (m *UI) newSession() tea.Cmd {
 	m.pillsView = ""
 	m.historyReset()
 	agenttools.ResetCache()
-	return tea.Batch(
-		func() tea.Msg {
+	return tuiloop.Batch(
+		func() tuiloop.Msg {
 			m.com.Workspace.LSPStopAll(context.Background())
 			return nil
 		},
@@ -7036,7 +7036,7 @@ func (m *UI) checkBangModeAfterPaste() {
 }
 
 // handlePasteMsg handles a paste message.
-func (m *UI) handlePasteMsg(msg tea.PasteMsg) tea.Cmd {
+func (m *UI) handlePasteMsg(msg tuiloop.PasteMsg) tuiloop.Cmd {
 	// Normalize \r\n before the textarea sanitizer sees it.
 	msg.Content = strings.ReplaceAll(msg.Content, "\r\n", "\n")
 
@@ -7049,7 +7049,7 @@ func (m *UI) handlePasteMsg(msg tea.PasteMsg) tea.Cmd {
 	}
 
 	if hasPasteExceededThreshold(msg) {
-		return func() tea.Msg {
+		return func() tuiloop.Msg {
 			content := []byte(msg.Content)
 			if int64(len(content)) > common.MaxAttachmentSize {
 				return util.ReportWarn("Paste is too big (>5mb)")
@@ -7092,11 +7092,11 @@ func (m *UI) handlePasteMsg(msg tea.PasteMsg) tea.Cmd {
 		return cmd
 	}
 
-	var cmds []tea.Cmd
+	var cmds []tuiloop.Cmd
 	for _, path := range paths {
 		cmds = append(cmds, m.handleFilePathPaste(path))
 	}
-	return tea.Batch(cmds...)
+	return tuiloop.Batch(cmds...)
 }
 
 func hasAllowedImageExtension(path string, allowed []string) bool {
@@ -7104,7 +7104,7 @@ func hasAllowedImageExtension(path string, allowed []string) bool {
 	return slices.Contains(allowed, extension)
 }
 
-func hasPasteExceededThreshold(msg tea.PasteMsg) bool {
+func hasPasteExceededThreshold(msg tuiloop.PasteMsg) bool {
 	var (
 		lineCount = 0
 		colCount  = 0
@@ -7121,8 +7121,8 @@ func hasPasteExceededThreshold(msg tea.PasteMsg) bool {
 }
 
 // handleFilePathPaste handles a pasted file path.
-func (m *UI) handleFilePathPaste(path string) tea.Cmd {
-	return func() tea.Msg {
+func (m *UI) handleFilePathPaste(path string) tuiloop.Cmd {
+	return func() tuiloop.Msg {
 		fileName := filepath.Base(path)
 		path, err := fsext.CanonicalPath(path)
 		if err != nil {
@@ -7162,7 +7162,7 @@ func (m *UI) handleFilePathPaste(path string) tea.Cmd {
 // pasteImageFromClipboard reads image data from the system clipboard and
 // creates an attachment. If no image data is found, it falls back to
 // interpreting clipboard text as a file path.
-func (m *UI) pasteImageFromClipboard() tea.Msg {
+func (m *UI) pasteImageFromClipboard() tuiloop.Msg {
 	imageData, err := clipboard.Read(clipboard.FormatImage)
 	if int64(len(imageData)) > m.currentImageSourceLimit() {
 		return util.InfoMsg{
@@ -7248,7 +7248,7 @@ func (m *UI) pasteIdx() int {
 }
 
 // drawSessionDetails draws the session details in compact mode.
-func (m *UI) drawSessionDetails(scr uv.Screen, area uv.Rectangle) {
+func (m *UI) drawSessionDetails(scr termbuf.Screen, area termbuf.Rectangle) {
 	if m.session == nil {
 		return
 	}
@@ -7269,14 +7269,14 @@ func (m *UI) drawSessionDetails(scr uv.Screen, area uv.Rectangle) {
 		blocks = append(blocks, usageBars, "")
 	}
 
-	detailsHeader := lipgloss.JoinVertical(
-		lipgloss.Left,
+	detailsHeader := termstyle.JoinVertical(
+		termstyle.Left,
 		blocks...,
 	)
 
-	version := s.CompactDetails.Version.Width(width).AlignHorizontal(lipgloss.Right).Render(version.Version)
+	version := s.CompactDetails.Version.Width(width).AlignHorizontal(termstyle.Right).Render(version.Version)
 
-	remainingHeight := height - lipgloss.Height(detailsHeader) - lipgloss.Height(version)
+	remainingHeight := height - termstyle.Height(detailsHeader) - termstyle.Height(version)
 
 	const maxSectionWidth = 50
 	sectionWidth := max(1, min(maxSectionWidth, width/4-2)) // account for spacing between sections
@@ -7286,13 +7286,13 @@ func (m *UI) drawSessionDetails(scr uv.Screen, area uv.Rectangle) {
 	mcpSection := m.mcpInfo(sectionWidth, maxItemsPerSection, false)
 	skillsSection := m.skillsInfo(sectionWidth, maxItemsPerSection, false)
 	filesSection := m.filesInfo(m.com.Workspace.WorkingDir(), sectionWidth, maxItemsPerSection, false)
-	sections := lipgloss.JoinHorizontal(lipgloss.Top, filesSection, " ", lspSection, " ", mcpSection, " ", skillsSection)
-	uv.NewStyledString(
+	sections := termstyle.JoinHorizontal(termstyle.Top, filesSection, " ", lspSection, " ", mcpSection, " ", skillsSection)
+	termbuf.NewStyledString(
 		s.CompactDetails.View.
 			Width(area.Dx()).
 			Render(
-				lipgloss.JoinVertical(
-					lipgloss.Left,
+				termstyle.JoinVertical(
+					termstyle.Left,
 					detailsHeader,
 					sections,
 					version,
@@ -7301,8 +7301,8 @@ func (m *UI) drawSessionDetails(scr uv.Screen, area uv.Rectangle) {
 	).Draw(scr, area)
 }
 
-func (m *UI) runMCPPrompt(clientID, promptID string, arguments map[string]string) tea.Cmd {
-	load := func() tea.Msg {
+func (m *UI) runMCPPrompt(clientID, promptID string, arguments map[string]string) tuiloop.Cmd {
+	load := func() tuiloop.Msg {
 		prompt, err := m.com.Workspace.GetMCPPrompt(clientID, promptID, arguments)
 		if err != nil {
 			// TODO: make this better
@@ -7317,19 +7317,19 @@ func (m *UI) runMCPPrompt(clientID, promptID string, arguments map[string]string
 		}
 	}
 
-	var cmds []tea.Cmd
+	var cmds []tuiloop.Cmd
 	if cmd := m.dialog.StartLoading(); cmd != nil {
 		cmds = append(cmds, cmd)
 	}
-	cmds = append(cmds, load, func() tea.Msg {
+	cmds = append(cmds, load, func() tuiloop.Msg {
 		return closeDialogMsg{}
 	})
 
-	return tea.Sequence(cmds...)
+	return tuiloop.Sequence(cmds...)
 }
 
-func (m *UI) handleStateChanged() tea.Cmd {
-	return m.updateAgentModelCmd(func() tea.Msg {
+func (m *UI) handleStateChanged() tuiloop.Cmd {
+	return m.updateAgentModelCmd(func() tuiloop.Msg {
 		cfg := m.com.Config()
 		if cfg == nil {
 			return util.ReportError(errors.New("configuration not found"))()
@@ -7345,28 +7345,28 @@ func (m *UI) handleStateChanged() tea.Cmd {
 	})
 }
 
-func handleMCPPromptsEvent(ws workspace.Workspace, name string) tea.Cmd {
-	return func() tea.Msg {
+func handleMCPPromptsEvent(ws workspace.Workspace, name string) tuiloop.Cmd {
+	return func() tuiloop.Msg {
 		ws.MCPRefreshPrompts(context.Background(), name)
 		return nil
 	}
 }
 
-func handleMCPToolsEvent(ws workspace.Workspace, name string) tea.Cmd {
-	return func() tea.Msg {
+func handleMCPToolsEvent(ws workspace.Workspace, name string) tuiloop.Cmd {
+	return func() tuiloop.Msg {
 		ws.RefreshMCPTools(context.Background(), name)
 		return nil
 	}
 }
 
-func handleMCPResourcesEvent(ws workspace.Workspace, name string) tea.Cmd {
-	return func() tea.Msg {
+func handleMCPResourcesEvent(ws workspace.Workspace, name string) tuiloop.Cmd {
+	return func() tuiloop.Msg {
 		ws.MCPRefreshResources(context.Background(), name)
 		return nil
 	}
 }
 
-func (m *UI) copyChatHighlight() tea.Cmd {
+func (m *UI) copyChatHighlight() tuiloop.Cmd {
 	text := m.chat.HighlightContent()
 	if text == "" {
 		m.chat.ClearMouse()
@@ -7375,13 +7375,13 @@ func (m *UI) copyChatHighlight() tea.Cmd {
 	return common.CopyToClipboardWithCallback(
 		text,
 		"Selected text copied to clipboard",
-		func() tea.Msg {
+		func() tuiloop.Msg {
 			return chatHighlightCopiedMsg{}
 		},
 	)
 }
 
-func (m *UI) enableDockerMCP() tea.Msg {
+func (m *UI) enableDockerMCP() tuiloop.Msg {
 	ctx := context.Background()
 	if err := m.com.Workspace.EnableDockerMCP(ctx); err != nil {
 		return util.ReportError(err)()
@@ -7390,7 +7390,7 @@ func (m *UI) enableDockerMCP() tea.Msg {
 	return util.NewInfoMsg("Docker MCP enabled and started successfully")
 }
 
-func (m *UI) disableDockerMCP() tea.Msg {
+func (m *UI) disableDockerMCP() tuiloop.Msg {
 	if err := m.com.Workspace.DisableDockerMCP(); err != nil {
 		return util.ReportError(err)()
 	}

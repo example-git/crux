@@ -6,9 +6,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/example-git/crux/foundation/bubbles/key"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/tuiloop"
+	"github.com/example-git/crux/foundation/tuiwidgets/key"
 	"github.com/example-git/crux/internal/question"
 	"github.com/example-git/crux/internal/ui/styles"
 )
@@ -34,7 +34,7 @@ func NewSingleChoice(sty *styles.Styles, req question.Question) *SingleChoice {
 
 // HandleKey processes key events. Returns true when the user has
 // made a selection or dismissed the question.
-func (d *SingleChoice) HandleKey(msg tea.KeyPressMsg) (bool, tea.Cmd) {
+func (d *SingleChoice) HandleKey(msg tuiloop.KeyPressMsg) (bool, tuiloop.Cmd) {
 	// Note editor takes priority when active.
 	if d.activeNoteKey != "" && d.noteEditor.Focused() {
 		cmd, handled := d.handleNoteKey(msg, d.keyClose, func() {
@@ -56,11 +56,11 @@ func (d *SingleChoice) HandleKey(msg tea.KeyPressMsg) (bool, tea.Cmd) {
 		}
 	}
 
-	if done, cmd, handled := d.handleFillInFocused(msg, d.keyEnter, func() (bool, tea.Cmd) {
+	if done, cmd, handled := d.handleFillInFocused(msg, d.keyEnter, func() (bool, tuiloop.Cmd) {
 		d.fillIn.Blur()
 		d.answer(d.respond())
 		return true, nil
-	}, func() (bool, tea.Cmd) {
+	}, func() (bool, tuiloop.Cmd) {
 		val := strings.TrimSpace(d.fillIn.Value())
 		if val != "" {
 			d.answer(d.respondFillIn(val))
@@ -157,7 +157,7 @@ func (d *SingleChoice) Height(width int) int { return d.height(width) }
 func (d *SingleChoice) HeightChanged() bool  { return d.heightChanged() }
 func (d *SingleChoice) SetFocused(f bool)    { d.setFocused(f) }
 func (d *SingleChoice) SetHover(x, y int)    { d.setHover(x, y) }
-func (d *SingleChoice) HandlePaste(msg tea.PasteMsg) tea.Cmd {
+func (d *SingleChoice) HandlePaste(msg tuiloop.PasteMsg) tuiloop.Cmd {
 	return d.handlePaste(msg)
 }
 
@@ -197,7 +197,7 @@ func (d *SingleChoice) HandleMouseClick(x, y int) (bool, bool) {
 
 // Draw renders the single-choice question directly to screen.
 // Returns the cursor position relative to area, or nil.
-func (d *SingleChoice) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
+func (d *SingleChoice) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
 	// The fill-in prompt goes pink when the fill-in is the selected
 	// item, mirroring how a selected choice's label is styled. This
 	// lets the pink prompt carry the selection so the gutter bar

@@ -8,7 +8,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 )
 
 const osc99QueryID = "crux-osc99-query"
@@ -94,16 +94,16 @@ func NewOSCBackend(icon []byte, supports99 bool) *OSCBackend {
 	}
 }
 
-// Send returns a [tea.Cmd] that writes OSC escape sequences to the terminal.
+// Send returns a [tuiloop.Cmd] that writes OSC escape sequences to the terminal.
 // Uses OSC 99 if supported, otherwise OSC 777.
-func (b *OSCBackend) Send(n Notification) tea.Cmd {
+func (b *OSCBackend) Send(n Notification) tuiloop.Cmd {
 	if b.supports99 {
 		return b.sendOSC99(n)
 	}
 	return b.sendOSC777(n)
 }
 
-func (b *OSCBackend) sendOSC99(n Notification) tea.Cmd {
+func (b *OSCBackend) sendOSC99(n Notification) tuiloop.Cmd {
 	slog.Debug("Sending OSC 99 notification", "title", n.Title, "message", n.Message)
 
 	var sb strings.Builder
@@ -125,11 +125,11 @@ func (b *OSCBackend) sendOSC99(n Notification) tea.Cmd {
 
 	sb.WriteString(ansi.DesktopNotification("", "i="+id, "d=1", "a="+appName, "t="+notificationType))
 
-	return tea.Raw(sb.String())
+	return tuiloop.Raw(sb.String())
 }
 
-func (b *OSCBackend) sendOSC777(n Notification) tea.Cmd {
+func (b *OSCBackend) sendOSC777(n Notification) tuiloop.Cmd {
 	slog.Debug("Sending OSC 777 notification", "title", n.Title, "message", n.Message)
 
-	return tea.Raw(ansi.URxvtExt("notify", n.Title, n.Message))
+	return tuiloop.Raw(ansi.URxvtExt("notify", n.Title, n.Message))
 }

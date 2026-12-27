@@ -5,11 +5,11 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
-	"github.com/example-git/crux/foundation/bubbles/help"
-	"github.com/example-git/crux/foundation/bubbles/key"
-	"github.com/example-git/crux/foundation/bubbles/textinput"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/tuiloop"
+	"github.com/example-git/crux/foundation/tuiwidgets/help"
+	"github.com/example-git/crux/foundation/tuiwidgets/key"
+	"github.com/example-git/crux/foundation/tuiwidgets/textinput"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/ui/common"
 )
@@ -41,8 +41,8 @@ func NewSummarization(com *common.Common) *Summarization {
 
 func (*Summarization) ID() string { return SummarizationID }
 
-func (d *Summarization) HandleMsg(msg tea.Msg) Action {
-	if press, ok := msg.(tea.KeyPressMsg); ok {
+func (d *Summarization) HandleMsg(msg tuiloop.Msg) Action {
+	if press, ok := msg.(tuiloop.KeyPressMsg); ok {
 		if key.Matches(press, CloseKey) {
 			if d.editing {
 				d.editing = false
@@ -124,14 +124,14 @@ func (d *Summarization) HandleMsg(msg tea.Msg) Action {
 		}
 	}
 	if d.editing {
-		var cmd tea.Cmd
+		var cmd tuiloop.Cmd
 		d.input, cmd = d.input.Update(msg)
 		return ActionCmd{Cmd: cmd}
 	}
 	return nil
 }
 
-func (d *Summarization) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
+func (d *Summarization) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
 	t := d.com.Styles
 	width := max(1, min(70, area.Dx()-t.Dialog.View.GetHorizontalBorderSize()))
 	rc := NewRenderContext(t, width)

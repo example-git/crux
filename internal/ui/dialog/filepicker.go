@@ -10,12 +10,12 @@ import (
 	"strings"
 	"sync"
 
-	"charm.land/lipgloss/v2"
-	"github.com/example-git/crux/foundation/bubbles/filepicker"
-	"github.com/example-git/crux/foundation/bubbles/help"
-	"github.com/example-git/crux/foundation/bubbles/key"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
+	"github.com/example-git/crux/foundation/tuiwidgets/filepicker"
+	"github.com/example-git/crux/foundation/tuiwidgets/help"
+	"github.com/example-git/crux/foundation/tuiwidgets/key"
 	"github.com/example-git/crux/internal/home"
 	"github.com/example-git/crux/internal/ui/common"
 	fimage "github.com/example-git/crux/internal/ui/image"
@@ -61,7 +61,7 @@ func (f *FilePicker) CellSize() fimage.CellSize {
 var _ Dialog = (*FilePicker)(nil)
 
 // NewFilePicker creates a new [FilePicker] dialog.
-func NewFilePicker(com *common.Common, allowedTypes []string, maxSourceBytes int64) (*FilePicker, tea.Cmd) {
+func NewFilePicker(com *common.Common, allowedTypes []string, maxSourceBytes int64) (*FilePicker, tuiloop.Cmd) {
 	f := new(FilePicker)
 	f.com = com
 	f.maxSourceBytes = maxSourceBytes
@@ -171,17 +171,17 @@ func (f *FilePicker) ID() string {
 }
 
 // HandleMsg updates the [FilePicker] dialog based on the given message.
-func (f *FilePicker) HandleMsg(msg tea.Msg) Action {
-	var cmds []tea.Cmd
+func (f *FilePicker) HandleMsg(msg tuiloop.Msg) Action {
+	var cmds []tuiloop.Cmd
 	switch msg := msg.(type) {
-	case tea.KeyPressMsg:
+	case tuiloop.KeyPressMsg:
 		switch {
 		case key.Matches(msg, f.km.Close):
 			return ActionClose{}
 		}
 	}
 
-	var cmd tea.Cmd
+	var cmd tuiloop.Cmd
 	f.fp, cmd = f.fp.Update(msg)
 	if selFile := f.fp.HighlightedPath(); selFile != "" {
 		var allowed bool
@@ -197,9 +197,9 @@ func (f *FilePicker) HandleMsg(msg tea.Msg) Action {
 			f.previewingImage = false
 			img, err := loadImage(selFile)
 			if err == nil {
-				cmds = append(cmds, tea.Sequence(
+				cmds = append(cmds, tuiloop.Sequence(
 					f.imgEnc.Transmit(selFile, img, f.CellSize(), f.imgPrevWidth, f.imgPrevHeight, f.isTmux),
-					func() tea.Msg {
+					func() tuiloop.Msg {
 						f.previewingImage = true
 						return nil
 					},
@@ -215,7 +215,7 @@ func (f *FilePicker) HandleMsg(msg tea.Msg) Action {
 		return ActionFilePickerSelected{Path: path, MaxSourceBytes: f.maxSourceBytes}
 	}
 
-	return ActionCmd{tea.Batch(cmds...)}
+	return ActionCmd{tuiloop.Batch(cmds...)}
 }
 
 const (
@@ -224,7 +224,7 @@ const (
 )
 
 // Draw renders the [FilePicker] dialog as a string.
-func (f *FilePicker) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
+func (f *FilePicker) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
 	t := f.com.Styles
 	width := max(0, min(filePickerMinWidth, area.Dx()-t.Dialog.View.GetHorizontalBorderSize()))
 	height := max(0, min(10, area.Dy()-t.Dialog.View.GetVerticalBorderSize()))
@@ -254,7 +254,7 @@ func (f *FilePicker) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 	rc.Help = renderDialogHelp(t, &f.help, f, innerWidth)
 
 	if imgPrevHeight > 0 {
-		imgPreview := t.Dialog.ImagePreview.Align(lipgloss.Center).Width(innerWidth).Render(f.imagePreview(imgPrevWidth, imgPrevHeight))
+		imgPreview := t.Dialog.ImagePreview.Align(termstyle.Center).Width(innerWidth).Render(f.imagePreview(imgPrevWidth, imgPrevHeight))
 		rc.AddPart(imgPreview)
 	}
 

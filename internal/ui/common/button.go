@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/internal/ui/styles"
 )
 
@@ -46,7 +46,7 @@ func Button(t *styles.Styles, opts ButtonOpts) string {
 	text = style.Padding(0, opts.Padding).Render(text)
 
 	if opts.UnderlineIndex != -1 {
-		text = lipgloss.StyleRanges(text, lipgloss.NewRange(opts.Padding+opts.UnderlineIndex, opts.Padding+opts.UnderlineIndex+1, style.Underline(true)))
+		text = termstyle.StyleRanges(text, termstyle.NewRange(opts.Padding+opts.UnderlineIndex, opts.Padding+opts.UnderlineIndex+1, style.Underline(true)))
 	}
 
 	return text
@@ -78,29 +78,29 @@ func ButtonGroup(t *styles.Styles, buttons []ButtonOpts, spacing string) string 
 // layer per button, positioned horizontally at (x, y). Layer IDs
 // are "btn_0", "btn_1", etc. The spacing parameter must match
 // what was passed to ButtonGroup when rendering.
-func ButtonHitCompositor(sty *styles.Styles, opts []ButtonOpts, spacing string, x, y int) *lipgloss.Compositor {
+func ButtonHitCompositor(sty *styles.Styles, opts []ButtonOpts, spacing string, x, y int) *termstyle.Compositor {
 	if len(opts) == 0 {
 		return nil
 	}
 	if spacing == "" {
 		spacing = "  "
 	}
-	spacingWidth := lipgloss.Width(spacing)
-	var layers []*lipgloss.Layer
+	spacingWidth := termstyle.Width(spacing)
+	var layers []*termstyle.Layer
 	bx := x
 	for i, o := range opts {
 		b := Button(sty, o)
-		w := lipgloss.Width(b)
+		w := termstyle.Width(b)
 		hitStr := strings.Repeat(" ", w)
-		layers = append(layers, lipgloss.NewLayer(hitStr).X(bx).Y(y).ID(fmt.Sprintf("btn_%d", i)))
+		layers = append(layers, termstyle.NewLayer(hitStr).X(bx).Y(y).ID(fmt.Sprintf("btn_%d", i)))
 		bx += w + spacingWidth
 	}
-	return lipgloss.NewCompositor(layers...)
+	return termstyle.NewCompositor(layers...)
 }
 
-func ButtonHitCompositorForView(sty *styles.Styles, opts []ButtonOpts, view string, x, y int) *lipgloss.Compositor {
+func ButtonHitCompositorForView(sty *styles.Styles, opts []ButtonOpts, view string, x, y int) *termstyle.Compositor {
 	lines := strings.Split(ansi.Strip(view), "\n")
-	layers := make([]*lipgloss.Layer, 0, len(opts))
+	layers := make([]*termstyle.Layer, 0, len(opts))
 	lastRow := len(lines) - 1
 	for index := len(opts) - 1; index >= 0; index-- {
 		button := ansi.Strip(Button(sty, opts[index]))
@@ -109,12 +109,12 @@ func ButtonHitCompositorForView(sty *styles.Styles, opts []ButtonOpts, view stri
 			if column < 0 {
 				continue
 			}
-			width := lipgloss.Width(button)
+			width := termstyle.Width(button)
 			if width == 0 {
 				break
 			}
-			layers = append(layers, lipgloss.NewLayer(strings.Repeat(" ", width)).
-				X(x+lipgloss.Width(lines[row][:column])).
+			layers = append(layers, termstyle.NewLayer(strings.Repeat(" ", width)).
+				X(x+termstyle.Width(lines[row][:column])).
 				Y(y+row).
 				ID(fmt.Sprintf("btn_%d", index)))
 			lastRow = row
@@ -124,12 +124,12 @@ func ButtonHitCompositorForView(sty *styles.Styles, opts []ButtonOpts, view stri
 	if len(layers) == 0 {
 		return nil
 	}
-	return lipgloss.NewCompositor(layers...)
+	return termstyle.NewCompositor(layers...)
 }
 
 // HitButtonIndex checks a compositor for a button hit and returns
 // the button index, or -1 if no button was hit.
-func HitButtonIndex(c *lipgloss.Compositor, x, y int) int {
+func HitButtonIndex(c *termstyle.Compositor, x, y int) int {
 	if c == nil {
 		return -1
 	}

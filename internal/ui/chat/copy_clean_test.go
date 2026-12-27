@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"charm.land/lipgloss/v2"
+	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/internal/ui/styles"
 	"github.com/stretchr/testify/require"
 )
@@ -67,7 +67,7 @@ func TestExtractMarkdownSelectionUnwrapsSoftWrapAndStripsChrome(t *testing.T) {
 	rendered := strings.Join([]string{
 		"## Summary",
 		"",
-		"This is a very long sentence with " + lipgloss.NewStyle().Background(st.PanelBackground).Render(" inline_code ") + " and bold text",
+		"This is a very long sentence with " + termstyle.NewStyle().Background(st.PanelBackground).Render(" inline_code ") + " and bold text",
 		"that definitely wraps across multiple visual terminal lines",
 		"when rendered narrow.",
 	}, "\n")

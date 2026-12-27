@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 
 	"github.com/example-git/crux/internal/client"
 	"github.com/example-git/crux/internal/config"
@@ -450,7 +450,7 @@ waitingForRefresh:
 	}
 	t.Cleanup(workspace.SetChannelBackoffForTest(5*time.Millisecond, 25*time.Millisecond))
 	done := make(chan struct{})
-	go func() { w.RunSubscriptionForTest(func(tea.Msg) {}); close(done) }()
+	go func() { w.RunSubscriptionForTest(func(tuiloop.Msg) {}); close(done) }()
 	require.Eventually(t, func() bool { return received.ConnectedClients() == 1 }, 5*time.Second, 10*time.Millisecond)
 	require.NoError(t, c.DeleteWorkspace(t.Context(), created.ID))
 	hs.closeChannelConnections()

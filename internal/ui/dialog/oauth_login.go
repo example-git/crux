@@ -6,14 +6,14 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/example-git/crux/foundation/bubbles/help"
-	"github.com/example-git/crux/foundation/bubbles/key"
-	"github.com/example-git/crux/foundation/bubbles/textinput"
-	"github.com/example-git/crux/foundation/bubbles/viewport"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
+	"github.com/example-git/crux/foundation/tuiwidgets/help"
+	"github.com/example-git/crux/foundation/tuiwidgets/key"
+	"github.com/example-git/crux/foundation/tuiwidgets/textinput"
+	"github.com/example-git/crux/foundation/tuiwidgets/viewport"
 	"github.com/example-git/crux/internal/providerauth"
 	"github.com/example-git/crux/internal/ui/common"
 )
@@ -179,8 +179,8 @@ func (m *OAuthLogin) TakeSource() string {
 	return source
 }
 
-func (m *OAuthLogin) HandleMsg(msg tea.Msg) Action {
-	if press, ok := msg.(tea.KeyPressMsg); ok {
+func (m *OAuthLogin) HandleMsg(msg tuiloop.Msg) Action {
+	if press, ok := msg.(tuiloop.KeyPressMsg); ok {
 		switch {
 		case key.Matches(press, m.close):
 			return ActionClose{}
@@ -212,7 +212,7 @@ func (m *OAuthLogin) HandleMsg(msg tea.Msg) Action {
 		case key.Matches(press, m.submit):
 			return ActionOAuthLoginSubmit{m}
 		case key.Matches(press, m.scroll):
-			var cmd tea.Cmd
+			var cmd tuiloop.Cmd
 			m.details, cmd = m.details.Update(msg)
 			if cmd != nil {
 				return ActionCmd{cmd}
@@ -224,14 +224,14 @@ func (m *OAuthLogin) HandleMsg(msg tea.Msg) Action {
 		return nil
 	}
 	switch msg := msg.(type) {
-	case tea.PasteMsg:
+	case tuiloop.PasteMsg:
 		m.insertSource(msg.Content)
-	case tea.ClipboardMsg:
+	case tuiloop.ClipboardMsg:
 		m.insertSource(msg.String())
-	case tea.KeyPressMsg:
+	case tuiloop.KeyPressMsg:
 		km := m.input.KeyMap
 		if key.Matches(msg, km.Paste) {
-			return ActionCmd{tea.ReadClipboard}
+			return ActionCmd{tuiloop.ReadClipboard}
 		}
 		if !key.Matches(msg, km.CharacterForward, km.CharacterBackward, km.WordForward, km.WordBackward,
 			km.DeleteWordBackward, km.DeleteWordForward, km.DeleteAfterCursor, km.DeleteBeforeCursor,
@@ -274,7 +274,7 @@ func oauthSourceOffset(source string, position int) int {
 	return len(source)
 }
 
-func (m *OAuthLogin) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
+func (m *OAuthLogin) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
 	t := m.com.Styles
 	width := max(0, min(72, area.Dx()-t.Dialog.View.GetHorizontalBorderSize()))
 	inner := max(0, width-t.Dialog.View.GetHorizontalFrameSize())
@@ -306,7 +306,7 @@ func (m *OAuthLogin) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 	for i, label := range labels {
 		style, marker := t.Dialog.PrimaryText, "  "
 		if i == m.selected {
-			selectedLine = lipgloss.Height(strings.Join(body, "\n"))
+			selectedLine = termstyle.Height(strings.Join(body, "\n"))
 			if len(body) == 0 {
 				selectedLine = 0
 			}
@@ -328,16 +328,16 @@ func (m *OAuthLogin) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 	}
 	m.details.SetWidth(inner)
 	m.details.SetContent(strings.Join(body, "\n"))
-	fixed := lipgloss.Height(title) + lipgloss.Height(footer)
+	fixed := termstyle.Height(title) + termstyle.Height(footer)
 	if input != "" {
-		fixed += lipgloss.Height(input)
+		fixed += termstyle.Height(input)
 	}
 	if fixed >= available {
-		fixed -= lipgloss.Height(title)
+		fixed -= termstyle.Height(title)
 		title = ""
 	}
 	if fixed >= available && input != "" {
-		fixed -= lipgloss.Height(input)
+		fixed -= termstyle.Height(input)
 		input = ""
 	}
 	m.details.SetHeight(min(max(0, available-fixed), m.details.TotalLineCount()))
@@ -361,7 +361,7 @@ func (m *OAuthLogin) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 	}
 	parts = append(parts, footer)
 	content := strings.Join(parts, "\n")
-	var cur *tea.Cursor
+	var cur *tuiloop.Cursor
 	if input != "" {
 		cur = InputCursor(t, m.input.Cursor())
 		if cur != nil && title == "" {

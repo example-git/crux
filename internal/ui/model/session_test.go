@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"charm.land/lipgloss/v2"
+	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/internal/history"
 	"github.com/example-git/crux/internal/ui/styles"
 	"github.com/stretchr/testify/require"
@@ -34,7 +34,7 @@ func TestFileList(t *testing.T) {
 		got := fileList(st, "/", files, 10, 10)
 		plain := stripANSI(got)
 		for _, line := range strings.Split(plain, "\n") {
-			require.LessOrEqual(t, lipgloss.Width(line), 10, "line exceeds sidebar width: %q", line)
+			require.LessOrEqual(t, termstyle.Width(line), 10, "line exceeds sidebar width: %q", line)
 		}
 	})
 
@@ -50,7 +50,7 @@ func TestFileList(t *testing.T) {
 		require.Contains(t, plain, "+5")
 		require.Contains(t, plain, "-3")
 		for _, line := range strings.Split(plain, "\n") {
-			require.LessOrEqual(t, lipgloss.Width(line), 20, "line exceeds sidebar width: %q", line)
+			require.LessOrEqual(t, termstyle.Width(line), 20, "line exceeds sidebar width: %q", line)
 		}
 	})
 
@@ -79,7 +79,7 @@ func TestFileList(t *testing.T) {
 		require.Contains(t, plain, "+3")
 		require.NotContains(t, plain, "-0")
 		for _, line := range strings.Split(plain, "\n") {
-			require.LessOrEqual(t, lipgloss.Width(line), 20, "line exceeds sidebar width: %q", line)
+			require.LessOrEqual(t, termstyle.Width(line), 20, "line exceeds sidebar width: %q", line)
 		}
 	})
 
@@ -95,7 +95,7 @@ func TestFileList(t *testing.T) {
 		require.NotContains(t, plain, "+0")
 		require.Contains(t, plain, "-7")
 		for _, line := range strings.Split(plain, "\n") {
-			require.LessOrEqual(t, lipgloss.Width(line), 20, "line exceeds sidebar width: %q", line)
+			require.LessOrEqual(t, termstyle.Width(line), 20, "line exceeds sidebar width: %q", line)
 		}
 	})
 
@@ -113,12 +113,12 @@ func TestFileList(t *testing.T) {
 
 func minimalFileStyles() *styles.Styles {
 	st := styles.CharmtonePantera()
-	st.Files.Path = lipgloss.NewStyle()
-	st.Files.Additions = lipgloss.NewStyle()
-	st.Files.Deletions = lipgloss.NewStyle()
-	st.Files.SectionTitle = lipgloss.NewStyle()
-	st.Files.EmptyMessage = lipgloss.NewStyle()
-	st.Files.TruncationHint = lipgloss.NewStyle()
+	st.Files.Path = termstyle.NewStyle()
+	st.Files.Additions = termstyle.NewStyle()
+	st.Files.Deletions = termstyle.NewStyle()
+	st.Files.SectionTitle = termstyle.NewStyle()
+	st.Files.EmptyMessage = termstyle.NewStyle()
+	st.Files.TruncationHint = termstyle.NewStyle()
 	return &st
 }
 

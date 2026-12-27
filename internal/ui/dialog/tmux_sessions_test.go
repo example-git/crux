@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/tmuxsession"
 	"github.com/example-git/crux/internal/ui/common"
 	"github.com/example-git/crux/internal/ui/styles"
@@ -26,11 +26,11 @@ func TestTmuxSessionsDialogLoadsFiltersAndSelects(t *testing.T) {
 	require.True(t, dialog.loaded)
 	require.Len(t, dialog.list.FilteredItems(), 2)
 
-	action, ok := dialog.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter}).(ActionAttachTmuxSession)
+	action, ok := dialog.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter}).(ActionAttachTmuxSession)
 	require.True(t, ok)
 	require.Equal(t, sessions[0], action.Session)
 
-	dialog.HandleMsg(tea.KeyPressMsg{Code: 'm', Text: "m"})
+	dialog.HandleMsg(tuiloop.KeyPressMsg{Code: 'm', Text: "m"})
 	require.Len(t, dialog.list.FilteredItems(), 1)
 	selected, ok := dialog.list.SelectedItem().(*TmuxSessionItem)
 	require.True(t, ok)
@@ -41,5 +41,5 @@ func TestTmuxSessionsDialogReportsLoadErrorAndEmptySelection(t *testing.T) {
 	dialog := newTmuxSessionsTestDialog()
 	dialog.HandleMsg(tmuxSessionsLoadedMsg{err: errors.New("tmux unavailable")})
 	require.EqualError(t, dialog.loadErr, "tmux unavailable")
-	require.Nil(t, dialog.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter}))
+	require.Nil(t, dialog.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter}))
 }

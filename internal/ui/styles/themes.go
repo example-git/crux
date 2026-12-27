@@ -4,8 +4,8 @@ import (
 	"image/color"
 	"math"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/exp/charmtone"
+	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/internal/ui/brand"
 	"github.com/example-git/crux/internal/ui/diffview"
 )
@@ -122,7 +122,7 @@ func CharmtoneLight() Styles {
 
 	// Override fields hardcoded to dark palettes in quickStyle.
 	s.Diff = diffview.DefaultLightStyle()
-	editorBase := lipgloss.NewStyle().Background(bgBase).Foreground(ink)
+	editorBase := termstyle.NewStyle().Background(bgBase).Foreground(ink)
 	s.Editor.Background = bgBase
 	s.Editor.Textarea.Focused.Base = editorBase
 	s.Editor.Textarea.Focused.Text = editorBase
@@ -139,11 +139,11 @@ func CharmtoneLight() Styles {
 	s.Editor.Textarea.Blurred.Placeholder = editorBase.Foreground(inkMostSubtle)
 	s.Editor.Textarea.Blurred.Prompt = editorBase.Foreground(inkMoreSubtle)
 
-	s.TaskPanel.OutputBackground = lipgloss.Color("#F0EFEA")
+	s.TaskPanel.OutputBackground = termstyle.Color("#F0EFEA")
 	s.TaskPanel.OutputForeground = ink
 	s.TaskPanel.ControlsBackground = bgLess
-	s.TaskPanel.Title = lipgloss.NewStyle().Foreground(ink).Background(panelBackground).Bold(true)
-	s.TaskPanel.Metadata = lipgloss.NewStyle().Foreground(inkMoreSubtle).Background(panelBackground)
+	s.TaskPanel.Title = termstyle.NewStyle().Foreground(ink).Background(panelBackground).Bold(true)
+	s.TaskPanel.Metadata = termstyle.NewStyle().Foreground(inkMoreSubtle).Background(panelBackground)
 
 	ApplyBrandAccents(&s, s.Logo.TitleColorA, s.Logo.TitleColorB, charmtone.Charple)
 	return s

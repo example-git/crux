@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/proto"
 	"github.com/example-git/crux/internal/providerauth"
@@ -90,7 +90,7 @@ func (m *UI) authenticationHistoryCurrent(s *authenticationHistoryUI) bool {
 	return m.authenticationHistoryOpen(s) && s.sourceID != "" && s.workspace.AuthenticationWorkspaceID() == s.sourceID
 }
 
-func (m *UI) openAuthenticationHistory() tea.Cmd {
+func (m *UI) openAuthenticationHistory() tuiloop.Cmd {
 	historian, ok := m.com.Workspace.(workspace.ProviderAuthenticationHistorian)
 	if !ok {
 		return util.ReportError(errors.New("retained authentication publication history requires the owning client workspace"))
@@ -128,7 +128,7 @@ func (m *UI) pruneAuthenticationHistory() {
 	}
 }
 
-func (m *UI) readAuthenticationHistory(s *authenticationHistoryUI) tea.Cmd {
+func (m *UI) readAuthenticationHistory(s *authenticationHistoryUI) tuiloop.Cmd {
 	if s.loading {
 		return nil
 	}
@@ -140,7 +140,7 @@ func (m *UI) readAuthenticationHistory(s *authenticationHistoryUI) tea.Cmd {
 	s.cancel = cancel
 	m.showAuthenticationHistory(s)
 	historian, ws := s.historian, s.workspace
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		defer cancel()
 		id := ws.AuthenticationWorkspaceID()
 		history, err := historian.ProviderAuthenticationHistory(ctx)
@@ -151,7 +151,7 @@ func (m *UI) readAuthenticationHistory(s *authenticationHistoryUI) tea.Cmd {
 	}
 }
 
-func (m *UI) completeAuthenticationHistory(msg authenticationHistoryLoadedMsg) tea.Cmd {
+func (m *UI) completeAuthenticationHistory(msg authenticationHistoryLoadedMsg) tuiloop.Cmd {
 	s := msg.state
 	if s == nil || m.authenticationHistories[s.workspace] != s || !s.loading || s.attempt != msg.attempt {
 		return nil
@@ -461,7 +461,7 @@ func (m *UI) showAuthenticationHistory(s *authenticationHistoryUI) {
 	s.dialog.SetState(s.message, s.loading || selectedBusy)
 }
 
-func (m *UI) handleAuthenticationHistory(action dialog.ActionAuthenticationHistory) tea.Cmd {
+func (m *UI) handleAuthenticationHistory(action dialog.ActionAuthenticationHistory) tuiloop.Cmd {
 	s := m.authenticationHistories[m.com.Workspace]
 	if !m.authenticationHistoryOpen(s) || s.dialog != action.Dialog || s.dialog.Generation() != action.Generation {
 		return nil
@@ -533,7 +533,7 @@ func (m *UI) handleAuthenticationHistory(action dialog.ActionAuthenticationHisto
 	return nil
 }
 
-func (m *UI) openHistoricalAuthenticationReview(s *authenticationHistoryUI, e *authenticationHistoryEntry) tea.Cmd {
+func (m *UI) openHistoricalAuthenticationReview(s *authenticationHistoryUI, e *authenticationHistoryEntry) tuiloop.Cmd {
 	if e.historical(s.sourceID) {
 		return util.ReportError(errors.New("the retained review belongs to the previous workspace; choose fresh saved authentication"))
 	}
@@ -637,7 +637,7 @@ func (m *UI) openHistoricalAuthenticationReview(s *authenticationHistoryUI, e *a
 	return nil
 }
 
-func (m *UI) prepareHistoricalAuthenticationRecovery(s *authenticationHistoryUI, e *authenticationHistoryEntry) tea.Cmd {
+func (m *UI) prepareHistoricalAuthenticationRecovery(s *authenticationHistoryUI, e *authenticationHistoryEntry) tuiloop.Cmd {
 	if e.operation == nil || e.historical(s.sourceID) || e.superseded() {
 		return util.ReportError(providerauth.ErrStale)
 	}
@@ -653,14 +653,14 @@ func (m *UI) prepareHistoricalAuthenticationRecovery(s *authenticationHistoryUI,
 	e.message = "Preparing an explicit recovery attempt for the original operation."
 	m.showAuthenticationHistory(s)
 	generation := s.dialog.Generation()
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		var id [16]byte
 		_, err := rand.Read(id[:])
 		return authenticationHistoryPreparedMsg{s, e, attempt, generation, sequence, hex.EncodeToString(id[:]), err}
 	}
 }
 
-func (m *UI) completeHistoricalAuthenticationPreparation(msg authenticationHistoryPreparedMsg) tea.Cmd {
+func (m *UI) completeHistoricalAuthenticationPreparation(msg authenticationHistoryPreparedMsg) tuiloop.Cmd {
 	s, e := msg.state, msg.entry
 	if s == nil || e == nil || m.authenticationHistories[s.workspace] != s || s.entries[e.key] != e || !e.preparing || e.attempt != msg.attempt {
 		return nil
@@ -685,7 +685,7 @@ func (m *UI) completeHistoricalAuthenticationPreparation(msg authenticationHisto
 	return m.dispatchHistoricalAuthenticationRecovery(s, e, request)
 }
 
-func (m *UI) dispatchHistoricalAuthenticationRecovery(s *authenticationHistoryUI, e *authenticationHistoryEntry, request workspace.ProviderAuthenticationRecoveryRequest) tea.Cmd {
+func (m *UI) dispatchHistoricalAuthenticationRecovery(s *authenticationHistoryUI, e *authenticationHistoryEntry, request workspace.ProviderAuthenticationRecoveryRequest) tuiloop.Cmd {
 	capability, ok := s.workspace.(workspace.ProviderAuthenticationRecoverer)
 	if !ok || !capability.CanRecoverProviderAuthentication() {
 		return util.ReportError(errors.New("original publication recovery is unavailable"))
@@ -700,14 +700,14 @@ func (m *UI) dispatchHistoricalAuthenticationRecovery(s *authenticationHistoryUI
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	e.cancel = cancel
 	m.showAuthenticationHistory(s)
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		defer cancel()
 		outcome, err := capability.RecoverProviderAuthentication(ctx, request)
 		return authenticationHistoryRecoveredMsg{s, e, attempt, request, outcome, err}
 	}
 }
 
-func (m *UI) completeHistoricalAuthenticationRecovery(msg authenticationHistoryRecoveredMsg) tea.Cmd {
+func (m *UI) completeHistoricalAuthenticationRecovery(msg authenticationHistoryRecoveredMsg) tuiloop.Cmd {
 	s, e := msg.state, msg.entry
 	if s == nil || e == nil || m.authenticationHistories[s.workspace] != s || s.entries[e.key] != e || !e.pending || e.attempt != msg.attempt || e.recovery == nil || *e.recovery != msg.request {
 		return nil
@@ -738,12 +738,12 @@ func (m *UI) completeHistoricalAuthenticationRecovery(msg authenticationHistoryR
 		m.invalidateBusyCaches()
 		m.providerUsage = nil
 		m.usageFetchGen++
-		return tea.Batch(util.CmdHandler(util.NewInfoMsg(e.message)), m.dispatchBusyRefresh(), authenticationUsageCommand(s.workspace, m.usageFetchGen))
+		return tuiloop.Batch(util.CmdHandler(util.NewInfoMsg(e.message)), m.dispatchBusyRefresh(), authenticationUsageCommand(s.workspace, m.usageFetchGen))
 	}
 	return util.CmdHandler(util.NewInfoMsg(e.message))
 }
 
-func (m *UI) dispatchHistoricalAuthenticationRepair(s *authenticationHistoryUI, e *authenticationHistoryEntry, apply bool) tea.Cmd {
+func (m *UI) dispatchHistoricalAuthenticationRepair(s *authenticationHistoryUI, e *authenticationHistoryEntry, apply bool) tuiloop.Cmd {
 	if e.operationID() == "" {
 		return util.ReportError(errors.New("fresh saved reviews have no original local operation to repair"))
 	}
@@ -780,14 +780,14 @@ func (m *UI) dispatchHistoricalAuthenticationRepair(s *authenticationHistoryUI, 
 	e.cancel = cancel
 	m.showAuthenticationHistory(s)
 	ws := s.workspace
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		defer cancel()
 		result, err := ws.RepairLocalAuthentication(ctx, request)
 		return authenticationHistoryRepairedMsg{s, e, attempt, request, result, err}
 	}
 }
 
-func (m *UI) completeHistoricalAuthenticationRepair(msg authenticationHistoryRepairedMsg) tea.Cmd {
+func (m *UI) completeHistoricalAuthenticationRepair(msg authenticationHistoryRepairedMsg) tuiloop.Cmd {
 	s, e := msg.state, msg.entry
 	if s == nil || e == nil || m.authenticationHistories[s.workspace] != s || s.entries[e.key] != e || !e.pending || e.attempt != msg.attempt {
 		return nil

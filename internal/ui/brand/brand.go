@@ -3,7 +3,7 @@ package brand
 import (
 	"image/color"
 
-	"charm.land/lipgloss/v2"
+	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/internal/providerregistry"
 )
 
@@ -46,9 +46,9 @@ func FromSurface(surface providerregistry.Surface) *Provider {
 	}
 	return &Provider{
 		Title:  title,
-		GradA:  lipgloss.Color(gradientA),
-		GradB:  lipgloss.Color(gradientB),
-		Accent: lipgloss.Color(accent),
+		GradA:  termstyle.Color(gradientA),
+		GradB:  termstyle.Color(gradientB),
+		Accent: termstyle.Color(accent),
 	}
 }
 

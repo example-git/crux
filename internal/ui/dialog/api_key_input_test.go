@@ -6,8 +6,8 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/ui/common"
 	"github.com/example-git/crux/internal/ui/styles"
@@ -55,7 +55,7 @@ func TestAPIKeyShortTerminalRetainsActionsAndScrollableEvidence(t *testing.T) {
 		d, _ := NewAPIKeyInput(&common.Common{Styles: &theme}, onboarding, ActionSelectModel{})
 		d.SetPresentation(APIKeyPresentation{SaveDispatched: true, Message: strings.Repeat("The configuration was saved but publication is not acknowledged. ", 12), Evidence: "FINAL EVIDENCE", Retry: true, Recover: true, RetryRecovery: true})
 		render := func() string {
-			screen := uv.NewScreenBuffer(40, 12)
+			screen := termbuf.NewScreenBuffer(40, 12)
 			d.Draw(screen, image.Rect(0, 0, 40, 12))
 			return ansi.Strip(screen.Render())
 		}
@@ -72,7 +72,7 @@ func TestAPIKeyShortTerminalRetainsActionsAndScrollableEvidence(t *testing.T) {
 				seen = true
 				break
 			}
-			d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyPgDown})
+			d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyPgDown})
 		}
 		require.True(t, seen, "the full evidence must remain reachable by scrolling")
 		require.Positive(t, d.details.YOffset())

@@ -10,13 +10,13 @@ import (
 	"strings"
 	"time"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/example-git/crux/foundation/bubbles/help"
-	"github.com/example-git/crux/foundation/bubbles/key"
-	"github.com/example-git/crux/foundation/bubbles/textinput"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
+	"github.com/example-git/crux/foundation/tuiwidgets/help"
+	"github.com/example-git/crux/foundation/tuiwidgets/key"
+	"github.com/example-git/crux/foundation/tuiwidgets/textinput"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/home"
 	"github.com/example-git/crux/internal/stats"
@@ -99,11 +99,16 @@ type Settings struct {
 	errMsg string
 
 	// Shared text editor for numeric/list rows.
-	editing bool
-	input   textinput.Model
+	editing            bool
+	confirmResetConfig bool
+	input              textinput.Model
 
 	// Tab 1: General & Permissions (stored at user level).
 	genCursor                int
+	genScroll                int
+	storScroll               int
+	panelScroll              int
+	lastBodyHeight           int
 	deliveryMode             string
 	executionMode            string
 	compactMode              bool
@@ -136,8 +141,8 @@ type Settings struct {
 	toolsScroll       int
 	toolsHoveredRow   int
 	toolsRowSpans     []toolRowSpan
-	toolsModeSpans    []uv.Rectangle
-	toolsScopeSpans   []uv.Rectangle
+	toolsModeSpans    []termbuf.Rectangle
+	toolsScopeSpans   []termbuf.Rectangle
 	toolsGroupSpecs   []config.ToolGroupSpec
 	toolsBuiltinSpecs []config.ToolEntrySpec
 	toolsMCPServers   []string
@@ -174,7 +179,7 @@ type Settings struct {
 	panelCursor int
 	panels      []settingsPanelEntry
 
-	tabSpans   []uv.Rectangle
+	tabSpans   []termbuf.Rectangle
 	hoveredTab int
 
 	help help.Model
@@ -335,10 +340,10 @@ func (s *Settings) buildPanelEntries(cfg *config.Config) []settingsPanelEntry {
 func (*Settings) ID() string { return SettingsID }
 
 // InitialCmd starts asynchronous storage inspection and stats loading.
-func (s *Settings) InitialCmd() tea.Cmd {
+func (s *Settings) InitialCmd() tuiloop.Cmd {
 	s.storageLoading = true
 	s.statsLoading = true
-	return tea.Batch(s.loadStorageCmd(), s.loadStatsCmd(s.statsAllProjects))
+	return tuiloop.Batch(s.loadStorageCmd(), s.loadStatsCmd(s.statsAllProjects))
 }
 
 func (s *Settings) currentDataDir() string {
@@ -348,16 +353,16 @@ func (s *Settings) currentDataDir() string {
 	return ""
 }
 
-func (s *Settings) loadStorageCmd() tea.Cmd {
+func (s *Settings) loadStorageCmd() tuiloop.Cmd {
 	root := config.CentralizedWorkspacesDir()
 	dataDir := s.currentDataDir()
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		report, err := storagecleanup.Inspect(root, dataDir)
 		return settingsStorageLoadedMsg{report: report, err: err}
 	}
 }
 
-func (s *Settings) runCleanupCmd() tea.Cmd {
+func (s *Settings) runCleanupCmd() tuiloop.Cmd {
 	root := config.CentralizedWorkspacesDir()
 	dataDir := s.currentDataDir()
 	enabled := s.cleanupEnabled
@@ -376,7 +381,7 @@ func (s *Settings) runCleanupCmd() tea.Cmd {
 		LogRetentionDays:         &logD,
 		ArchivedSessionPruneDays: &archD,
 	}
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		res, err := storagecleanup.Run(ctx, root, dataDir, cfg, os.Getpid())
@@ -385,10 +390,10 @@ func (s *Settings) runCleanupCmd() tea.Cmd {
 	}
 }
 
-func (s *Settings) loadStatsCmd(allProjects bool) tea.Cmd {
+func (s *Settings) loadStatsCmd(allProjects bool) tuiloop.Cmd {
 	root := config.CentralizedWorkspacesDir()
 	dataDir := s.currentDataDir()
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		var (
@@ -424,9 +429,31 @@ func (s *Settings) FullHelp() [][]key.Binding {
 }
 
 // HandleMsg implements [Dialog].
-func (s *Settings) HandleMsg(msg tea.Msg) Action {
+func (s *Settings) HandleMsg(msg tuiloop.Msg) Action {
+	if delta, ok := wheelDeltaLines(msg); ok {
+		dir := 1
+		if delta < 0 {
+			dir = -1
+		}
+		capRows := max(1, s.lastBodyHeight)
+		switch s.tab {
+		case SettingsTabGeneral:
+			s.genScroll, s.genCursor = applyWheelScroll(s.genScroll, s.genCursor, dir, capRows, 13)
+		case SettingsTabTools:
+			s.handleToolsWheel(dir)
+		case SettingsTabSummarization:
+			s.sumCursor = max(0, min(4, s.sumCursor+dir))
+		case SettingsTabStorage:
+			s.storScroll, s.storCursor = applyWheelScroll(s.storScroll, s.storCursor, dir, capRows, 8)
+		case SettingsTabStats:
+			s.statsScroll = max(0, s.statsScroll+delta)
+		case SettingsTabPanels:
+			s.panelScroll, s.panelCursor = applyWheelScroll(s.panelScroll, s.panelCursor, dir, capRows, len(s.panels))
+		}
+		return nil
+	}
 	switch m := msg.(type) {
-	case tea.MouseMotionMsg:
+	case tuiloop.MouseMotionMsg:
 		s.hoveredTab = hitFullScreenTab(s.tabSpans, m.X, m.Y)
 		s.hoveredBodyRow = -1
 		if s.tab == SettingsTabTools {
@@ -442,8 +469,8 @@ func (s *Settings) HandleMsg(msg tea.Msg) Action {
 			}
 		}
 		return nil
-	case tea.MouseClickMsg:
-		if m.Button == uv.MouseLeft {
+	case tuiloop.MouseClickMsg:
+		if m.Button == termbuf.MouseLeft {
 			if idx := hitFullScreenTab(s.tabSpans, m.X, m.Y); idx >= 0 && idx < len(settingsTabLabels) {
 				if s.editing {
 					s.editing = false
@@ -463,21 +490,6 @@ func (s *Settings) HandleMsg(msg tea.Msg) Action {
 						return s.activateBodyRow(span.rowIdx)
 					}
 				}
-			}
-		}
-		return nil
-	case tea.MouseWheelMsg:
-		if s.tab == SettingsTabTools {
-			if m.Button == uv.MouseWheelUp {
-				s.handleToolsWheel(-1)
-			} else if m.Button == uv.MouseWheelDown {
-				s.handleToolsWheel(1)
-			}
-		} else if s.tab == SettingsTabStats {
-			if m.Button == uv.MouseWheelUp && s.statsScroll > 0 {
-				s.statsScroll = max(0, s.statsScroll-3)
-			} else if m.Button == uv.MouseWheelDown {
-				s.statsScroll += 3
 			}
 		}
 		return nil
@@ -514,10 +526,10 @@ func (s *Settings) HandleMsg(msg tea.Msg) Action {
 		return nil
 	}
 
-	press, ok := msg.(tea.KeyPressMsg)
+	press, ok := msg.(tuiloop.KeyPressMsg)
 	if !ok {
 		if s.editing {
-			var cmd tea.Cmd
+			var cmd tuiloop.Cmd
 			s.input, cmd = s.input.Update(msg)
 			return ActionCmd{Cmd: cmd}
 		}
@@ -526,6 +538,26 @@ func (s *Settings) HandleMsg(msg tea.Msg) Action {
 
 	if s.editing {
 		return s.handleEditingKey(press)
+	}
+	if s.confirmResetConfig {
+		switch strings.ToLower(press.String()) {
+		case "y", "enter":
+			s.confirmResetConfig = false
+			res, err := config.ResetGlobalUserConfig()
+			if err != nil {
+				s.errMsg = err.Error()
+				return nil
+			}
+			s.errMsg = ""
+			if res.BackupDir != "" {
+				s.status = fmt.Sprintf("Reset user config (backup: %s). Restart Crux to reload defaults.", home.Short(res.BackupDir))
+			} else {
+				s.status = "No user config files existed; defaults are active."
+			}
+		case "n", "esc":
+			s.confirmResetConfig = false
+		}
+		return nil
 	}
 	if s.tab == SettingsTabTools && s.toolsFiltering {
 		return s.handleToolsKey(press)
@@ -616,7 +648,7 @@ func (s *Settings) saveWorkspaceField(path string, value any) error {
 	return nil
 }
 
-func (s *Settings) handleEditingKey(press tea.KeyPressMsg) Action {
+func (s *Settings) handleEditingKey(press tuiloop.KeyPressMsg) Action {
 	if key.Matches(press, CloseKey) {
 		s.editing = false
 		s.input.Blur()
@@ -704,7 +736,7 @@ func (s *Settings) handleEditingKey(press tea.KeyPressMsg) Action {
 		}
 		return nil
 	}
-	var cmd tea.Cmd
+	var cmd tuiloop.Cmd
 	s.input, cmd = s.input.Update(press)
 	return ActionCmd{Cmd: cmd}
 }
@@ -730,8 +762,8 @@ func (s *Settings) startEdit(initial string) Action {
 	return ActionCmd{Cmd: s.input.Focus()}
 }
 
-func (s *Settings) handleGeneralKey(press tea.KeyPressMsg) Action {
-	const count = 12
+func (s *Settings) handleGeneralKey(press tuiloop.KeyPressMsg) Action {
+	const count = 13
 	switch press.String() {
 	case "up", "k":
 		s.genCursor = (s.genCursor + count - 1) % count
@@ -807,12 +839,14 @@ func (s *Settings) handleGeneralKey(press tea.KeyPressMsg) Action {
 			s.toolsMode = toolPolicyBlacklist
 			s.tab = SettingsTabTools
 			s.rebuildToolRows()
+		case 12:
+			s.confirmResetConfig = true
 		}
 	}
 	return nil
 }
 
-func (s *Settings) handleSummarizationKey(press tea.KeyPressMsg) Action {
+func (s *Settings) handleSummarizationKey(press tuiloop.KeyPressMsg) Action {
 	const count = 5
 	switch press.String() {
 	case "up", "k":
@@ -845,7 +879,7 @@ func (s *Settings) handleSummarizationKey(press tea.KeyPressMsg) Action {
 	return nil
 }
 
-func (s *Settings) handleStorageKey(press tea.KeyPressMsg) Action {
+func (s *Settings) handleStorageKey(press tuiloop.KeyPressMsg) Action {
 	const count = 8
 	switch press.String() {
 	case "up", "k":
@@ -887,7 +921,7 @@ func (s *Settings) handleStorageKey(press tea.KeyPressMsg) Action {
 	return nil
 }
 
-func (s *Settings) handleStatsKey(press tea.KeyPressMsg) Action {
+func (s *Settings) handleStatsKey(press tuiloop.KeyPressMsg) Action {
 	switch press.String() {
 	case "up", "k":
 		if s.statsScroll > 0 {
@@ -911,7 +945,7 @@ func (s *Settings) handleStatsKey(press tea.KeyPressMsg) Action {
 	return nil
 }
 
-func (s *Settings) handlePanelsKey(press tea.KeyPressMsg) Action {
+func (s *Settings) handlePanelsKey(press tuiloop.KeyPressMsg) Action {
 	if len(s.panels) == 0 {
 		return nil
 	}
@@ -927,19 +961,21 @@ func (s *Settings) handlePanelsKey(press tea.KeyPressMsg) Action {
 }
 
 // Draw implements [Dialog].
-func (s *Settings) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
+func (s *Settings) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
 	t := s.com.Styles
 	g := fullScreenGeometry(area)
 
 	title := common.DialogTitle(t, "Crux Settings & Statistics", g.innerWidth, t.Dialog.TitleGradFromColor, t.Dialog.TitleGradToColor)
 
-	tabY := g.originY + lipgloss.Height(title)
+	tabY := g.originY + termstyle.Height(title)
 	tabBar, spans := renderFullScreenTabs(t, settingsTabLabels, int(s.tab), s.hoveredTab, g.innerWidth, g.originX, tabY)
 	s.tabSpans = spans
 	divider := fullScreenDivider(t, g.innerWidth)
 
 	var banner string
 	switch {
+	case s.confirmResetConfig:
+		banner = t.Dialog.SelectedItem.Render(ansi.Truncate("Reset global user config to defaults (existing files backed up to ~/.ai-cli/backups/)? [y/enter] Yes  [n/esc] Cancel", max(10, g.innerWidth), "…"))
 	case s.errMsg != "":
 		banner = t.Tool.HookDenied.Render("Error: ") + t.Dialog.NormalItem.Render(ansi.Truncate(s.errMsg, max(10, g.innerWidth-8), "…"))
 	case s.status != "":
@@ -949,9 +985,10 @@ func (s *Settings) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 	}
 
 	helpLine := renderDialogHelp(t, &s.help, s, g.innerWidth)
-	chromeLines := lipgloss.Height(title) + lipgloss.Height(tabBar) + lipgloss.Height(divider) + lipgloss.Height(banner) + lipgloss.Height(helpLine) + 1
+	chromeLines := termstyle.Height(title) + termstyle.Height(tabBar) + termstyle.Height(divider) + termstyle.Height(banner) + termstyle.Height(helpLine) + 1
 	bodyHeight := max(6, g.innerH-chromeLines)
-	bodyY := tabY + lipgloss.Height(tabBar) + lipgloss.Height(divider) + lipgloss.Height(banner)
+	s.lastBodyHeight = bodyHeight
+	bodyY := tabY + termstyle.Height(tabBar) + termstyle.Height(divider) + termstyle.Height(banner)
 
 	var body string
 	s.bodyRowSpans = s.bodyRowSpans[:0]
@@ -969,28 +1006,28 @@ func (s *Settings) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 	case SettingsTabPanels:
 		body = s.drawPanelsTab(g.innerWidth, bodyHeight, g.originX, bodyY)
 	}
-	bodyBox := lipgloss.NewStyle().Width(g.innerWidth).Height(bodyHeight).MaxHeight(bodyHeight).Render(body)
+	bodyBox := termstyle.NewStyle().Width(g.innerWidth).Height(bodyHeight).MaxHeight(bodyHeight).Render(body)
 
-	content := lipgloss.JoinVertical(lipgloss.Left, title, tabBar, divider, banner, bodyBox, helpLine)
+	content := termstyle.JoinVertical(termstyle.Left, title, tabBar, divider, banner, bodyBox, helpLine)
 	drawFullScreenView(scr, area, t.Background, g.padX, g.padY, content)
 	return nil
 }
 
-func wrapPaneStyle(width int, st lipgloss.Style, text string) string {
+func wrapPaneStyle(width int, st termstyle.Style, text string) string {
 	inner := max(8, width-st.GetHorizontalFrameSize())
-	return st.Width(width).Render(ansi.Wrap(text, inner, ""))
+	return st.Width(width).MaxWidth(width).Render(ansi.Hardwrap(ansi.Wrap(text, inner, ""), inner, true))
 }
 
 func (s *Settings) drawTwoPane(innerWidth, bodyHeight int, left, right string) string {
 	if innerWidth < 68 {
-		return lipgloss.NewStyle().Width(innerWidth).MaxHeight(bodyHeight).Render(left)
+		return termstyle.NewStyle().Width(innerWidth).MaxHeight(bodyHeight).Render(left)
 	}
 	leftW := (innerWidth - 3) / 2
 	rightW := innerWidth - leftW - 3
-	leftBox := lipgloss.NewStyle().Width(leftW).Height(bodyHeight).MaxHeight(bodyHeight).Render(left)
+	leftBox := termstyle.NewStyle().Width(leftW).Height(bodyHeight).MaxHeight(bodyHeight).Render(left)
 	sep := s.com.Styles.Dialog.SecondaryText.Padding(0, 0).Render(strings.Repeat("│\n", max(0, bodyHeight-1)) + "│")
-	rightBox := lipgloss.NewStyle().Width(rightW).Height(bodyHeight).MaxHeight(bodyHeight).Render(right)
-	return lipgloss.JoinHorizontal(lipgloss.Top, leftBox, " ", sep, " ", rightBox)
+	rightBox := termstyle.NewStyle().Width(rightW).Height(bodyHeight).MaxHeight(bodyHeight).Render(right)
+	return termstyle.JoinHorizontal(termstyle.Top, leftBox, " ", sep, " ", rightBox)
 }
 
 func onOff(v bool) string {
@@ -1008,7 +1045,7 @@ func formatCSVPreview(items []string) string {
 }
 
 func (s *Settings) activateBodyRow(idx int) Action {
-	enter := tea.KeyPressMsg{Code: tea.KeyEnter}
+	enter := tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter}
 	switch s.tab {
 	case SettingsTabGeneral:
 		s.genCursor = idx
@@ -1050,11 +1087,15 @@ func (s *Settings) drawGeneralTab(innerWidth, bodyHeight, originX, bodyY int) st
 		{"Extra Blocked Commands", formatCSVPreview(s.blockedCommands), "Comma-separated additional commands always blocked in bash (honored even if built-in blocklist is Off)."},
 		{"Project Allowed Tools", formatCSVPreview(s.projectAllowedTools), "Per-project allowlist of tool names, * globs, or @group aliases (empty allows all non-blocked tools; tool_palette stays available). Press Enter to edit in the 2 Tools toggle UI."},
 		{"Project Blocked Tools", formatCSVPreview(s.projectBlockedTools), "Per-project denylist of tool names, * globs, or @group aliases (always overrides allowed tools and tool_palette). Press Enter to edit in the 2 Tools toggle UI."},
+		{"Reset User Config", "[Enter to reset]", "Back up user-level crux.json and cruxrc to ~/.ai-cli/backups/ and restore default settings. Conversations, project workspaces, and mTLS keys are preserved (use alt+c → 3 Server Service → [X] to reset server keys)."},
 	}
 
+	s.genScroll = clampScrollForCursor(s.genScroll, s.genCursor, bodyHeight, len(rows))
 	var leftLines []string
 	rowY := bodyY
-	for i, r := range rows {
+	end := min(len(rows), s.genScroll+bodyHeight)
+	for i := s.genScroll; i < end; i++ {
+		r := rows[i]
 		line := fmt.Sprintf(" %-26s %s", r.label+":", r.value)
 		line = ansi.Truncate(line, max(6, leftW), "…")
 		s.bodyRowSpans = append(s.bodyRowSpans, toolRowSpan{rowIdx: i, rect: image.Rect(originX, rowY, originX+leftW, rowY+1)})
@@ -1065,7 +1106,7 @@ func (s *Settings) drawGeneralTab(innerWidth, bodyHeight, originX, bodyY int) st
 				s.input.SetWidth(max(10, leftW-4))
 				rendered := t.Dialog.InputPrompt.Render(s.input.View())
 				leftLines = append(leftLines, rendered)
-				rowY += lipgloss.Height(rendered)
+				rowY += termstyle.Height(rendered)
 			}
 		} else if i == s.hoveredBodyRow {
 			leftLines = append(leftLines, t.Dialog.NormalItem.Underline(true).Width(leftW).Render(line))
@@ -1080,9 +1121,12 @@ func (s *Settings) drawGeneralTab(innerWidth, bodyHeight, originX, bodyY int) st
 	rightW := max(24, innerWidth-leftW-3)
 	scopeLabel := "Global user config"
 	actionHint := "Press Enter to toggle or edit."
-	if s.genCursor >= 10 {
+	switch s.genCursor {
+	case 10, 11:
 		scopeLabel = "Workspace (per-project override)"
 		actionHint = "Press Enter to open interactive checkbox toggles in the 2 Tools tab."
+	case 12:
+		actionHint = "Press Enter to back up and reset global user config."
 	}
 	rightLines := []string{
 		wrapPaneStyle(rightW, t.Dialog.TitleText, cur.label),
@@ -1135,7 +1179,7 @@ func (s *Settings) drawSummarizationTab(innerWidth, bodyHeight, originX, bodyY i
 				s.input.SetWidth(max(10, leftW-4))
 				rendered := t.Dialog.InputPrompt.Render(s.input.View())
 				leftLines = append(leftLines, rendered)
-				rowY += lipgloss.Height(rendered)
+				rowY += termstyle.Height(rendered)
 			}
 		} else if i == s.hoveredBodyRow {
 			leftLines = append(leftLines, t.Dialog.NormalItem.Underline(true).Width(leftW).Render(line))
@@ -1195,9 +1239,12 @@ func (s *Settings) drawStorageTab(innerWidth, bodyHeight, originX, bodyY int) st
 		{runLabel, ""},
 	}
 
+	s.storScroll = clampScrollForCursor(s.storScroll, s.storCursor, bodyHeight, len(rows))
 	var leftLines []string
 	rowY := bodyY
-	for i, r := range rows {
+	end := min(len(rows), s.storScroll+bodyHeight)
+	for i := s.storScroll; i < end; i++ {
+		r := rows[i]
 		line := " " + r.label
 		if r.value != "" {
 			line = fmt.Sprintf(" %-25s %s", r.label+":", r.value)
@@ -1211,7 +1258,7 @@ func (s *Settings) drawStorageTab(innerWidth, bodyHeight, originX, bodyY int) st
 				s.input.SetWidth(max(10, leftW-4))
 				rendered := t.Dialog.InputPrompt.Render(s.input.View())
 				leftLines = append(leftLines, rendered)
-				rowY += lipgloss.Height(rendered)
+				rowY += termstyle.Height(rendered)
 			}
 		} else if i == s.hoveredBodyRow {
 			leftLines = append(leftLines, t.Dialog.NormalItem.Underline(true).Width(leftW).Render(line))
@@ -1381,14 +1428,17 @@ func (s *Settings) drawPanelsTab(innerWidth, bodyHeight, originX, bodyY int) str
 	if innerWidth >= 68 {
 		leftW = (innerWidth - 3) / 2
 	}
+	s.panelScroll = clampScrollForCursor(s.panelScroll, s.panelCursor, bodyHeight, len(s.panels))
 	var leftLines []string
-	for i, p := range s.panels {
+	end := min(len(s.panels), s.panelScroll+bodyHeight)
+	for i := s.panelScroll; i < end; i++ {
+		p := s.panels[i]
 		shortcut := ""
 		if p.shortcut != "" {
 			shortcut = " [" + p.shortcut + "]"
 		}
 		line := ansi.Truncate(" "+p.title+shortcut, max(6, leftW), "…")
-		s.bodyRowSpans = append(s.bodyRowSpans, toolRowSpan{rowIdx: i, rect: image.Rect(originX, bodyY+i, originX+leftW, bodyY+i+1)})
+		s.bodyRowSpans = append(s.bodyRowSpans, toolRowSpan{rowIdx: i, rect: image.Rect(originX, bodyY+(i-s.panelScroll), originX+leftW, bodyY+(i-s.panelScroll)+1)})
 		if i == s.panelCursor {
 			leftLines = append(leftLines, t.Dialog.SelectedItem.Width(leftW).Render(line))
 		} else if i == s.hoveredBodyRow {

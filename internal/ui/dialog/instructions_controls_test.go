@@ -7,8 +7,8 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/providerplugin/manifest"
 	"github.com/example-git/crux/internal/providerregistry"
@@ -100,7 +100,7 @@ func TestInstructionsRuntimeDependentFallbackIsQualifiedUntilExplicitSet(t *test
 			d.cursor = instructionItemIndex(d.items, instrMetadataValue, "vendor.mode")
 			loadInstructionsControls(t, d)
 			draw := func() string {
-				screen := uv.NewScreenBuffer(110, 55)
+				screen := termbuf.NewScreenBuffer(110, 55)
 				d.Draw(screen, image.Rect(0, 0, 110, 55))
 				return ansi.Strip(screen.String())
 			}
@@ -136,7 +136,7 @@ func TestInstructionsRuntimeDependentWithoutConfiguredFallbackRow(t *testing.T) 
 	state.Effective = config.RuntimeControlValue{}
 	state.Source = config.RuntimeControlSource{Kind: "absent"}
 	d.items[d.cursor].controlState = &state
-	screen := uv.NewScreenBuffer(110, 55)
+	screen := termbuf.NewScreenBuffer(110, 55)
 	d.Draw(screen, image.Rect(0, 0, 110, 55))
 	output := ansi.Strip(screen.String())
 	require.Contains(t, output, "At request time · no configured fallback · absent")
@@ -188,7 +188,7 @@ func TestInstructionsRuntimeControlResetDisplaysAcknowledgedInheritance(t *testi
 	state.Source = config.RuntimeControlSource{Kind: "host-option", Key: "options.analysis_effort"}
 	state.GlobalOverride = &config.RuntimeControlOverride{Option: providerregistry.HostAnalysisEffort, ConfigKey: "options.analysis_effort", Value: json.RawMessage(`"low"`)}
 	ws.controlAcknowledgement = &state
-	command := d.HandleMsg(tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl}).(ActionCmd).Cmd
+	command := d.HandleMsg(tuiloop.KeyPressMsg{Code: 'r', Mod: tuiloop.ModCtrl}).(ActionCmd).Cmd
 	require.Contains(t, runtimeControlRowValue(d.items[d.cursor]), "saved")
 	message := command().(ActionInstructionMutationCompleted)
 	require.True(t, ws.controlRemove)

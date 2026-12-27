@@ -12,13 +12,13 @@ import (
 	"strings"
 	"time"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/example-git/crux/foundation/bubbles/help"
-	"github.com/example-git/crux/foundation/bubbles/key"
-	"github.com/example-git/crux/foundation/bubbles/textinput"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
+	"github.com/example-git/crux/foundation/tuiwidgets/help"
+	"github.com/example-git/crux/foundation/tuiwidgets/key"
+	"github.com/example-git/crux/foundation/tuiwidgets/textinput"
 	mcptools "github.com/example-git/crux/internal/agent/tools/mcp"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/ui/common"
@@ -102,7 +102,7 @@ type MCPServers struct {
 
 var _ Dialog = (*MCPServers)(nil)
 
-func NewMCPServers(com *common.Common) (*MCPServers, tea.Cmd) {
+func NewMCPServers(com *common.Common) (*MCPServers, tuiloop.Cmd) {
 	dialog := &MCPServers{
 		com:       com,
 		servers:   cloneMCPServers(com.Config().MCP),
@@ -128,7 +128,7 @@ func (*MCPServers) ID() string {
 	return MCPServersID
 }
 
-func (d *MCPServers) HandleMsg(msg tea.Msg) Action {
+func (d *MCPServers) HandleMsg(msg tuiloop.Msg) Action {
 	switch msg := msg.(type) {
 	case mcpServersStatesMsg:
 		d.states = msg.states
@@ -160,9 +160,9 @@ func (d *MCPServers) HandleMsg(msg tea.Msg) Action {
 		d.mode = mcpServersListMode
 		d.editingName = ""
 		return nil
-	case tea.PasteMsg:
+	case tuiloop.PasteMsg:
 		return d.handlePaste(msg)
-	case tea.KeyPressMsg:
+	case tuiloop.KeyPressMsg:
 		if d.mode == mcpServersFormMode {
 			return d.handleFormKey(msg)
 		}
@@ -171,7 +171,7 @@ func (d *MCPServers) HandleMsg(msg tea.Msg) Action {
 	return nil
 }
 
-func (d *MCPServers) handlePaste(msg tea.PasteMsg) Action {
+func (d *MCPServers) handlePaste(msg tuiloop.PasteMsg) Action {
 	if d.mode != mcpServersFormMode || d.focus == mcpFieldName && d.editingName != "" {
 		return nil
 	}
@@ -182,13 +182,13 @@ func (d *MCPServers) handlePaste(msg tea.PasteMsg) Action {
 	if len(input.Value())+len(msg.Content) > maxMCPFieldPasteBytes {
 		return ActionCmd{Cmd: util.ReportWarn("MCP field paste is too large (max 64KB)")}
 	}
-	var cmd tea.Cmd
+	var cmd tuiloop.Cmd
 	input, cmd = input.Update(msg)
 	d.inputs[d.focus] = input
 	return ActionCmd{Cmd: cmd}
 }
 
-func (d *MCPServers) handleListKey(msg tea.KeyPressMsg) Action {
+func (d *MCPServers) handleListKey(msg tuiloop.KeyPressMsg) Action {
 	names := d.serverNames()
 	switch {
 	case key.Matches(msg, d.keyMap.Close):
@@ -228,7 +228,7 @@ func (d *MCPServers) handleListKey(msg tea.KeyPressMsg) Action {
 	return nil
 }
 
-func (d *MCPServers) handleFormKey(msg tea.KeyPressMsg) Action {
+func (d *MCPServers) handleFormKey(msg tuiloop.KeyPressMsg) Action {
 	fields := d.formFields()
 	switch {
 	case key.Matches(msg, d.keyMap.Close):
@@ -273,7 +273,7 @@ func (d *MCPServers) handleFormKey(msg tea.KeyPressMsg) Action {
 	if !ok || d.focus == mcpFieldName && d.editingName != "" {
 		return nil
 	}
-	var cmd tea.Cmd
+	var cmd tuiloop.Cmd
 	input, cmd = input.Update(msg)
 	d.inputs[d.focus] = input
 	return ActionCmd{Cmd: cmd}
@@ -283,14 +283,14 @@ func isMCPChoiceField(field int) bool {
 	return field == mcpFieldType || field == mcpFieldDisabled || field == mcpFieldOAuth
 }
 
-func (d *MCPServers) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
+func (d *MCPServers) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
 	if d.mode == mcpServersFormMode {
 		return d.drawForm(scr, area)
 	}
 	return d.drawList(scr, area)
 }
 
-func (d *MCPServers) drawList(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
+func (d *MCPServers) drawList(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
 	t := d.com.Styles
 	width := max(0, min(78, area.Dx()-t.Dialog.View.GetHorizontalBorderSize()))
 	innerWidth := max(0, width-t.Dialog.View.GetHorizontalFrameSize())
@@ -314,13 +314,13 @@ func (d *MCPServers) drawList(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 	}
 	rc := NewRenderContext(t, width)
 	rc.Title = "MCP Servers"
-	rc.AddPart(lipgloss.JoinVertical(lipgloss.Left, rows...))
+	rc.AddPart(termstyle.JoinVertical(termstyle.Left, rows...))
 	rc.Help = renderDialogHelp(t, &d.help, d, innerWidth)
 	DrawCenter(scr, area, rc.Render())
 	return nil
 }
 
-func (d *MCPServers) drawForm(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
+func (d *MCPServers) drawForm(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
 	t := d.com.Styles
 	width := max(0, min(88, area.Dx()-t.Dialog.View.GetHorizontalBorderSize()))
 	innerWidth := max(0, width-t.Dialog.View.GetHorizontalFrameSize())
@@ -354,7 +354,7 @@ func (d *MCPServers) drawForm(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 	rc := NewRenderContext(t, width)
 	rc.Title = "MCP Server"
 	rc.TitleInfo = t.Dialog.SecondaryText.Render("Project config")
-	rc.AddPart(lipgloss.JoinVertical(lipgloss.Left, rows...))
+	rc.AddPart(termstyle.JoinVertical(termstyle.Left, rows...))
 	rc.Help = renderDialogHelp(t, &d.help, d, innerWidth)
 	view := rc.Render()
 	if cursorRow < 0 {
@@ -488,7 +488,7 @@ func (d *MCPServers) cycleTransport(forward bool) {
 	d.setFormFocus(mcpFieldType)
 }
 
-func (d *MCPServers) rowStyle(row int) lipgloss.Style {
+func (d *MCPServers) rowStyle(row int) termstyle.Style {
 	if d.mode == mcpServersFormMode && d.focus == row || d.mode == mcpServersListMode && d.selected == row {
 		return d.com.Styles.Dialog.SelectedItem
 	}
@@ -627,9 +627,9 @@ func (d *MCPServers) formConfig() (string, config.MCPConfig, error) {
 	return name, cfg, nil
 }
 
-func (d *MCPServers) saveCmd(name string, cfg config.MCPConfig) tea.Cmd {
+func (d *MCPServers) saveCmd(name string, cfg config.MCPConfig) tuiloop.Cmd {
 	workspace := d.com.Workspace
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		err := workspace.SetConfigField(config.ScopeWorkspace, "mcp."+name, cfg)
 		saved := err == nil
 		if err == nil {
@@ -639,17 +639,17 @@ func (d *MCPServers) saveCmd(name string, cfg config.MCPConfig) tea.Cmd {
 	}
 }
 
-func (d *MCPServers) removeCmd(name string) tea.Cmd {
+func (d *MCPServers) removeCmd(name string) tuiloop.Cmd {
 	workspace := d.com.Workspace
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		err := workspace.RemoveConfigField(config.ScopeWorkspace, "mcp."+name)
 		return mcpServersResultMsg{name: name, states: workspace.MCPGetStates(), removed: err == nil, err: err}
 	}
 }
 
-func (d *MCPServers) refreshCmd() tea.Cmd {
+func (d *MCPServers) refreshCmd() tuiloop.Cmd {
 	workspace := d.com.Workspace
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		return mcpServersStatesMsg{states: workspace.MCPGetStates()}
 	}
 }

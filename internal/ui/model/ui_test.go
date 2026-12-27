@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
 	"github.com/example-git/crux/foundation/catalog"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/agent/notify"
 	mcptools "github.com/example-git/crux/internal/agent/tools/mcp"
 	"github.com/example-git/crux/internal/config"
@@ -319,7 +319,7 @@ func modelSelectionTestUI(t *testing.T, includeSmall bool) (*UI, *testWorkspace,
 	}, state
 }
 
-func collectCommandMessages(command tea.Cmd) []tea.Msg {
+func collectCommandMessages(command tuiloop.Cmd) []tuiloop.Msg {
 	if command == nil {
 		return nil
 	}
@@ -327,17 +327,17 @@ func collectCommandMessages(command tea.Cmd) []tea.Msg {
 	if message == nil {
 		return nil
 	}
-	if batch, ok := message.(tea.BatchMsg); ok {
-		var messages []tea.Msg
+	if batch, ok := message.(tuiloop.BatchMsg); ok {
+		var messages []tuiloop.Msg
 		for _, child := range batch {
 			messages = append(messages, collectCommandMessages(child)...)
 		}
 		return messages
 	}
-	return []tea.Msg{message}
+	return []tuiloop.Msg{message}
 }
 
-func requireCommandError(t *testing.T, messages []tea.Msg, expected string) {
+func requireCommandError(t *testing.T, messages []tuiloop.Msg, expected string) {
 	t.Helper()
 	for _, message := range messages {
 		if result, ok := message.(modelSelectionCompletedMsg); ok && result.err != nil && strings.Contains(result.err.Error(), expected) {
@@ -564,7 +564,7 @@ func TestMCPStateRefreshSkipsUnavailableSelectedProviders(t *testing.T) {
 			sequence := reflect.ValueOf(ui.handleStateChanged()())
 			require.Equal(t, reflect.Slice, sequence.Kind())
 			require.Equal(t, 2, sequence.Len())
-			refresh, ok := sequence.Index(0).Interface().(tea.Cmd)
+			refresh, ok := sequence.Index(0).Interface().(tuiloop.Cmd)
 			require.True(t, ok)
 			result := refresh()
 			require.Equal(t, test.wantUpdates, ws.updateAgentCalls)
@@ -657,7 +657,7 @@ func TestProjectInitializationResolutionKeepsStartupSession(t *testing.T) {
 
 	for _, tc := range []struct {
 		name    string
-		resolve func(*UI) tea.Cmd
+		resolve func(*UI) tuiloop.Cmd
 	}{
 		{name: "initialize", resolve: (*UI).initializeProject},
 		{name: "skip", resolve: (*UI).skipInitializeProject},
@@ -701,11 +701,11 @@ func TestInitializeButtonsRespondToMouseClicks(t *testing.T) {
 				initializePrompt: "initialize",
 			}
 			ui.state = uiInitialize
-			ui.layout.main = uv.Rect(5, 3, 85, 27)
+			ui.layout.main = termbuf.Rect(5, 3, 85, 27)
 			ui.initializeView()
 
 			x, y := findInitializeButtonPoint(t, ui, test.index)
-			cmd, handled := ui.handleInitializeClick(tea.MouseClickMsg(tea.Mouse{X: x, Y: y, Button: uv.MouseLeft}))
+			cmd, handled := ui.handleInitializeClick(tuiloop.MouseClickMsg(tuiloop.Mouse{X: x, Y: y, Button: termbuf.MouseLeft}))
 			require.True(t, handled)
 			require.NotNil(t, cmd)
 			require.Equal(t, test.selected, ui.onboarding.yesInitializeSelected)
@@ -720,11 +720,11 @@ func TestInitializeButtonsIgnoreNonLeftClicks(t *testing.T) {
 	ui := newTestUI()
 	ui.com.Workspace = &testWorkspace{cfg: &config.Config{Options: &config.Options{InitializeAs: "AGENTS.md"}}}
 	ui.state = uiInitialize
-	ui.layout.main = uv.Rect(5, 3, 85, 27)
+	ui.layout.main = termbuf.Rect(5, 3, 85, 27)
 	ui.initializeView()
 	x, y := findInitializeButtonPoint(t, ui, 0)
 
-	cmd, handled := ui.handleInitializeClick(tea.MouseClickMsg(tea.Mouse{X: x, Y: y, Button: uv.MouseRight}))
+	cmd, handled := ui.handleInitializeClick(tuiloop.MouseClickMsg(tuiloop.Mouse{X: x, Y: y, Button: termbuf.MouseRight}))
 	require.False(t, handled)
 	require.Nil(t, cmd)
 	require.Equal(t, uiInitialize, ui.state)
@@ -738,16 +738,16 @@ func TestInitializeButtonHoverDoesNotChangeSelection(t *testing.T) {
 	ui.com.Workspace = &testWorkspace{cfg: &config.Config{Options: &config.Options{InitializeAs: "AGENTS.md"}}}
 	ui.dialog = dialog.NewOverlay()
 	ui.state = uiInitialize
-	ui.layout.main = uv.Rect(5, 3, 85, 27)
+	ui.layout.main = termbuf.Rect(5, 3, 85, 27)
 	ui.initializeView()
 	x, y := findInitializeButtonPoint(t, ui, 1)
 
-	_, _ = ui.Update(tea.MouseMotionMsg(tea.Mouse{X: x, Y: y}))
+	_, _ = ui.Update(tuiloop.MouseMotionMsg(tuiloop.Mouse{X: x, Y: y}))
 	require.Equal(t, 2, ui.onboarding.hoveredInitializeButton)
 	require.False(t, ui.onboarding.yesInitializeSelected)
 	require.Equal(t, uiInitialize, ui.state)
 
-	_, _ = ui.Update(tea.MouseMotionMsg(tea.Mouse{X: -1, Y: -1}))
+	_, _ = ui.Update(tuiloop.MouseMotionMsg(tuiloop.Mouse{X: -1, Y: -1}))
 	require.Zero(t, ui.onboarding.hoveredInitializeButton)
 	require.False(t, ui.onboarding.yesInitializeSelected)
 	require.Equal(t, uiInitialize, ui.state)

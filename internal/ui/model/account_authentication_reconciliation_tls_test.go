@@ -16,7 +16,7 @@ import (
 	"time"
 
 	fantasy "github.com/example-git/crux/foundation"
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/client"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/connection"
@@ -291,12 +291,12 @@ func TestAuthenticationUIReconciliationThroughTLS(t *testing.T) {
 			}).AuthenticationState()
 			var action dialog.ActionAuthenticationSelect
 			for range loaded.rows {
-				candidate := picker.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter}).(dialog.ActionAuthenticationSelect)
+				candidate := picker.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter}).(dialog.ActionAuthenticationSelect)
 				if candidate.Row.Target.Owner.ProviderID == "copilot" && (logout || candidate.Row.AccountID == f.second.ID) {
 					action = candidate
 					break
 				}
-				picker.HandleMsg(tea.KeyPressMsg{Code: tea.KeyDown})
+				picker.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyDown})
 			}
 			require.NotNil(t, action.Dialog)
 			if logout {
@@ -350,14 +350,14 @@ func TestAuthenticationUIReconciliationThroughTLS(t *testing.T) {
 			reviewDialog := openAuthenticationReviewUI(t, ui, picker)
 			// Run through dialog action -> Update preparation -> command -> Update
 			// completion. Neither the UI nor this fixture calls the private ledger.
-			run := func(key tea.KeyPressMsg) tea.Msg {
+			run := func(key tuiloop.KeyPressMsg) tuiloop.Msg {
 				messages := collectCommandMessages(ui.handleDialogAction(reviewDialog.HandleMsg(key)))
 				require.Len(t, messages, 1)
 				if _, ok := messages[0].(authenticationReconciliationPreparedMsg); ok {
 					_, cmd := ui.Update(messages[0])
 					messages = collectCommandMessages(cmd)
 				}
-				var completed []tea.Msg
+				var completed []tuiloop.Msg
 				for _, message := range messages {
 					switch message.(type) {
 					case authenticationReviewCompletedMsg, authenticationApplyCompletedMsg:
@@ -368,20 +368,20 @@ func TestAuthenticationUIReconciliationThroughTLS(t *testing.T) {
 				require.Len(t, completed, 1)
 				return completed[0]
 			}
-			reviewed := run(tea.KeyPressMsg{Code: tea.KeyEnter}).(authenticationReviewCompletedMsg)
+			reviewed := run(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter}).(authenticationReviewCompletedMsg)
 			if effect == "saved-account" {
 				require.ErrorIs(t, reviewed.err, config.ErrAuthenticationReconciliationConflict)
 				_, cmd = ui.Update(reviewed)
 				collectCommandMessages(cmd)
-				ui.handleDialogAction(reviewDialog.HandleMsg(tea.KeyPressMsg{Code: '2', Mod: tea.ModAlt}))
+				ui.handleDialogAction(reviewDialog.HandleMsg(tuiloop.KeyPressMsg{Code: '2', Mod: tuiloop.ModAlt}))
 				for range len(loaded.rows) + 1 {
 					if reviewDialog.Choice().AccountID == f.first.ID {
 						break
 					}
-					ui.handleDialogAction(reviewDialog.HandleMsg(tea.KeyPressMsg{Code: tea.KeyTab}))
+					ui.handleDialogAction(reviewDialog.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyTab}))
 				}
 				require.Equal(t, f.first.ID, reviewDialog.Choice().AccountID)
-				reviewed = run(tea.KeyPressMsg{Code: tea.KeyEnter}).(authenticationReviewCompletedMsg)
+				reviewed = run(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter}).(authenticationReviewCompletedMsg)
 			}
 			require.NoError(t, reviewed.err)
 			_, cmd = ui.Update(reviewed)
@@ -391,7 +391,7 @@ func TestAuthenticationUIReconciliationThroughTLS(t *testing.T) {
 				loseGet := func() { f.getMode.Store(1) }
 				f.afterPut.Store(&loseGet)
 			}
-			applied := run(tea.KeyPressMsg{Code: 'y', Mod: tea.ModCtrl}).(authenticationApplyCompletedMsg)
+			applied := run(tuiloop.KeyPressMsg{Code: 'y', Mod: tuiloop.ModCtrl}).(authenticationApplyCompletedMsg)
 			if effect == "lost-apply" {
 				require.Error(t, applied.err)
 				require.False(t, applied.outcome.Adopted)
@@ -402,7 +402,7 @@ func TestAuthenticationUIReconciliationThroughTLS(t *testing.T) {
 				f.getMode.Store(0)
 				reviewDialog = openAuthenticationReviewUI(t, ui, picker)
 				originalApply := applied.request
-				applied = run(tea.KeyPressMsg{Code: 't', Mod: tea.ModCtrl}).(authenticationApplyCompletedMsg)
+				applied = run(tuiloop.KeyPressMsg{Code: 't', Mod: tuiloop.ModCtrl}).(authenticationApplyCompletedMsg)
 				require.Equal(t, originalApply, applied.request)
 				require.EqualValues(t, 2, f.puts.Load(), "one original rejected command and one reviewed command; UI retry is GET-only")
 			}

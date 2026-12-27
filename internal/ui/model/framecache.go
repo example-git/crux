@@ -3,8 +3,8 @@ package model
 import (
 	"time"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/tuiloop"
 )
 
 const (
@@ -26,8 +26,8 @@ type frameCacheKey struct {
 
 type frameCacheEntry struct {
 	key       frameCacheKey
-	buf       uv.ScreenBuffer
-	cursor    *tea.Cursor
+	buf       termbuf.ScreenBuffer
+	cursor    *tuiloop.Cursor
 	timestamp time.Time
 }
 
@@ -38,7 +38,7 @@ type frameCache struct {
 	entries []frameCacheEntry
 }
 
-func (c *frameCache) get(key frameCacheKey, dst *uv.ScreenBuffer) (*tea.Cursor, bool) {
+func (c *frameCache) get(key frameCacheKey, dst *termbuf.ScreenBuffer) (*tuiloop.Cursor, bool) {
 	if dst == nil || dst.RenderBuffer == nil {
 		return nil, false
 	}
@@ -71,7 +71,7 @@ func (c *frameCache) get(key frameCacheKey, dst *uv.ScreenBuffer) (*tea.Cursor, 
 	return nil, false
 }
 
-func (c *frameCache) put(key frameCacheKey, src *uv.ScreenBuffer, cur *tea.Cursor) {
+func (c *frameCache) put(key frameCacheKey, src *termbuf.ScreenBuffer, cur *tuiloop.Cursor) {
 	if src == nil || src.RenderBuffer == nil || src.Width() <= 0 || src.Height() <= 0 {
 		return
 	}
@@ -79,7 +79,7 @@ func (c *frameCache) put(key frameCacheKey, src *uv.ScreenBuffer, cur *tea.Curso
 	for i := range c.entries {
 		if c.entries[i].key == key {
 			if c.entries[i].buf.RenderBuffer == nil || c.entries[i].buf.Width() != w || c.entries[i].buf.Height() != h {
-				c.entries[i].buf = uv.NewScreenBuffer(w, h)
+				c.entries[i].buf = termbuf.NewScreenBuffer(w, h)
 			}
 			for y := range h {
 				copy(c.entries[i].buf.Lines[y][:w], src.Lines[y][:w])
@@ -95,7 +95,7 @@ func (c *frameCache) put(key frameCacheKey, src *uv.ScreenBuffer, cur *tea.Curso
 		}
 	}
 
-	var buf uv.ScreenBuffer
+	var buf termbuf.ScreenBuffer
 	if len(c.entries) >= maxFrameCacheEntries {
 		// Evict and reuse LRU entry's backing buffer when dimensions match.
 		evicted := c.entries[len(c.entries)-1]
@@ -103,10 +103,10 @@ func (c *frameCache) put(key frameCacheKey, src *uv.ScreenBuffer, cur *tea.Curso
 		if evicted.buf.RenderBuffer != nil && evicted.buf.Width() == w && evicted.buf.Height() == h {
 			buf = evicted.buf
 		} else {
-			buf = uv.NewScreenBuffer(w, h)
+			buf = termbuf.NewScreenBuffer(w, h)
 		}
 	} else {
-		buf = uv.NewScreenBuffer(w, h)
+		buf = termbuf.NewScreenBuffer(w, h)
 	}
 	buf.Method = src.Method
 	for y := range h {
@@ -123,7 +123,7 @@ func (c *frameCache) put(key frameCacheKey, src *uv.ScreenBuffer, cur *tea.Curso
 	c.entries[0] = entry
 }
 
-func cloneCursor(cur *tea.Cursor) *tea.Cursor {
+func cloneCursor(cur *tuiloop.Cursor) *tuiloop.Cursor {
 	if cur == nil {
 		return nil
 	}

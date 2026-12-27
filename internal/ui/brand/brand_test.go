@@ -3,7 +3,7 @@ package brand
 import (
 	"testing"
 
-	"charm.land/lipgloss/v2"
+	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/internal/providerregistry"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -34,7 +34,7 @@ func TestFromSurfaceUsesDeclarativeBrand(t *testing.T) {
 
 	require.NotNil(t, provider)
 	assert.Equal(t, "SYNTH", provider.Title)
-	assert.Equal(t, lipgloss.Color("#123456"), provider.GradA)
-	assert.Equal(t, lipgloss.Color("#123456"), provider.GradB)
-	assert.Equal(t, lipgloss.Color("#123456"), provider.Accent)
+	assert.Equal(t, termstyle.Color("#123456"), provider.GradA)
+	assert.Equal(t, termstyle.Color("#123456"), provider.GradB)
+	assert.Equal(t, termstyle.Color("#123456"), provider.Accent)
 }

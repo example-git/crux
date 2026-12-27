@@ -1,12 +1,12 @@
 package common
 
 import (
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 )
 
 // Model represents a common interface for UI components.
 type Model[T any] interface {
-	Update(msg tea.Msg) (T, tea.Cmd)
+	Update(msg tuiloop.Msg) (T, tuiloop.Cmd)
 	View() string
 }
 
@@ -14,7 +14,7 @@ type Model[T any] interface {
 // terminal wheel samples into one message. DeltaX and DeltaY carry the summed
 // scroll magnitude so handlers can scroll proportionally.
 type CoalescedWheelMsg struct {
-	Mouse  tea.Mouse
+	Mouse  tuiloop.Mouse
 	DeltaX float64
 	DeltaY float64
 }

@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/charmbracelet/x/powernap/pkg/lsp/protocol"
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/agent"
 	"github.com/example-git/crux/internal/agent/notify"
 	"github.com/example-git/crux/internal/agent/tools/mcp"
@@ -1202,7 +1202,7 @@ func (w *ClientWorkspace) MCPAuthURL(name string) string {
 
 // -- Lifecycle --
 
-func (w *ClientWorkspace) Subscribe(program *tea.Program) {
+func (w *ClientWorkspace) Subscribe(program *tuiloop.Program) {
 	defer log.RecoverPanic("ClientWorkspace.Subscribe", func() {
 		slog.Info("TUI subscription panic: attempting graceful shutdown")
 		program.Quit()
@@ -1211,12 +1211,12 @@ func (w *ClientWorkspace) Subscribe(program *tea.Program) {
 	w.SubscribeEvents(program.Send)
 }
 
-func (w *ClientWorkspace) SubscribeEvents(send func(tea.Msg)) {
+func (w *ClientWorkspace) SubscribeEvents(send func(tuiloop.Msg)) {
 	w.runSubscription(send)
 }
 
 func (w *ClientWorkspace) SubscribeProtocolEvents(send func(any), connection func(ConnectionEvent)) {
-	w.runProtocolSubscription(func(event tea.Msg) {
+	w.runProtocolSubscription(func(event tuiloop.Msg) {
 		if state, ok := event.(ConnectionEvent); ok && connection != nil {
 			connection(state)
 		}
@@ -1249,11 +1249,11 @@ var recoveryCreateTimeout = 30 * time.Second
 // loses whatever was published while the client was away, so every
 // re-established channel — even one that reconnects on the first try —
 // re-asserts the client's session and asks the UI to resync.
-func (w *ClientWorkspace) runSubscription(send func(tea.Msg)) {
+func (w *ClientWorkspace) runSubscription(send func(tuiloop.Msg)) {
 	w.runProtocolSubscription(send, nil)
 }
 
-func (w *ClientWorkspace) runProtocolSubscription(send func(tea.Msg), protocolEvents func(any)) {
+func (w *ClientWorkspace) runProtocolSubscription(send func(tuiloop.Msg), protocolEvents func(any)) {
 	w.subStarted.Store(true)
 	defer close(w.subDone)
 
@@ -1429,7 +1429,7 @@ func (w *ClientWorkspace) recreateArgs() proto.Workspace {
 // were away, and tells the UI to resync state published while detached. The
 // Channel handler attaches the client before completing its upgrade, so the presence
 // call cannot be rejected as not-attached here.
-func (w *ClientWorkspace) afterReconnect(send func(tea.Msg), recreatedFrom ...string) error {
+func (w *ClientWorkspace) afterReconnect(send func(tuiloop.Msg), recreatedFrom ...string) error {
 	ctx, cancel := context.WithTimeout(w.subCtx, recoveryCreateTimeout)
 	defer cancel()
 	if a := w.authority; a != nil {
@@ -1488,11 +1488,11 @@ func (w *ClientWorkspace) sleepOrDone(d time.Duration) bool {
 // Subscribe so tests can drive it without a real *tea.Program.
 // ConfigChanged events trigger a workspace refresh; all other events
 // are translated into domain types and forwarded to send.
-func (w *ClientWorkspace) consumeEvents(evc <-chan any, send func(tea.Msg)) {
+func (w *ClientWorkspace) consumeEvents(evc <-chan any, send func(tuiloop.Msg)) {
 	w.consumeProtocolEvents(evc, send, nil)
 }
 
-func (w *ClientWorkspace) consumeProtocolEvents(evc <-chan any, send func(tea.Msg), protocolEvents func(any)) {
+func (w *ClientWorkspace) consumeProtocolEvents(evc <-chan any, send func(tuiloop.Msg), protocolEvents func(any)) {
 	for ev := range evc {
 		if w.HandleClientRefreshEvent(w.subCtx, ev) {
 			continue
@@ -1589,7 +1589,7 @@ func (w *ClientWorkspace) awaitSubscription() {
 // that the TUI's Update() method expects. Skills events also update the
 // process-local skills.Manager so callers reading
 // skills.GetLatestStates see fresh data.
-func (w *ClientWorkspace) translateEvent(ev any) tea.Msg {
+func (w *ClientWorkspace) translateEvent(ev any) tuiloop.Msg {
 	switch e := ev.(type) {
 	case pubsub.Event[proto.LSPEvent]:
 		return pubsub.Event[LSPEvent]{

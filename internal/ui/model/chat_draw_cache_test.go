@@ -5,22 +5,22 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
 	"github.com/example-git/crux/internal/ui/chat"
 	"github.com/stretchr/testify/require"
 )
 
 // drawTestArea is a fixed area used by the cache tests; it must be at least
 // as large as the test items so we can compare every cell.
-func drawTestArea(width, height int) uv.Rectangle {
-	return uv.Rect(0, 0, width, height)
+func drawTestArea(width, height int) termbuf.Rectangle {
+	return termbuf.Rect(0, 0, width, height)
 }
 
 // renderToBuffer mirrors what Chat.Draw does at the screen layer so tests
 // can assert byte-equivalence with a fresh uv.NewStyledString render.
 func renderToBuffer(t *testing.T, c *Chat, w, h int) string {
 	t.Helper()
-	scr := uv.NewScreenBuffer(w, h)
+	scr := termbuf.NewScreenBuffer(w, h)
 	c.Draw(scr, drawTestArea(w, h))
 	return scr.Render()
 }
@@ -112,8 +112,8 @@ func TestChatDrawCache_ReusedAcrossDifferentArea(t *testing.T) {
 	// hold the list width fixed via updateLayoutAndSize and only shrink
 	// the destination area. The cache key is the rendered string + width
 	// method, both unchanged here.
-	smallScr := uv.NewScreenBuffer(40, 10)
-	u.chat.Draw(smallScr, uv.Rect(0, 0, 40, 10))
+	smallScr := termbuf.NewScreenBuffer(40, 10)
+	u.chat.Draw(smallScr, termbuf.Rect(0, 0, 40, 10))
 
 	require.Same(t, firstCache, u.chat.drawCaches[0],
 		"smaller area must still hit the cache")
@@ -156,8 +156,8 @@ func TestChatDrawCache_BoundedSize(t *testing.T) {
 // a fresh ScreenBuffer of the given size. It's the reference implementation
 // used by the cache tests to detect blit drift.
 func freshStyledRender(s string, w, h int) string {
-	scr := uv.NewScreenBuffer(w, h)
-	uv.NewStyledString(s).Draw(scr, uv.Rect(0, 0, w, h))
+	scr := termbuf.NewScreenBuffer(w, h)
+	termbuf.NewStyledString(s).Draw(scr, termbuf.Rect(0, 0, w, h))
 	return scr.Render()
 }
 
@@ -182,22 +182,22 @@ func TestChatDrawCache_InvalidatedByWidthMethodSwap(t *testing.T) {
 	w, h := 80, 5
 
 	// First draw under GraphemeWidth.
-	scrA := uv.ScreenBuffer{
-		RenderBuffer: uv.NewRenderBuffer(w, h),
+	scrA := termbuf.ScreenBuffer{
+		RenderBuffer: termbuf.NewRenderBuffer(w, h),
 		Method:       ansi.GraphemeWidth,
 	}
-	u.chat.Draw(scrA, uv.Rect(0, 0, w, h))
+	u.chat.Draw(scrA, termbuf.Rect(0, 0, w, h))
 	require.NotEmpty(t, u.chat.drawCaches)
 	require.Equal(t, ansi.GraphemeWidth, u.chat.drawCaches[0].method)
 	firstCache := u.chat.drawCaches[0]
 
 	// Same string, swap the method. The cache key includes method, so
 	// this must rebuild even though `rendered` is byte-identical.
-	scrB := uv.ScreenBuffer{
-		RenderBuffer: uv.NewRenderBuffer(w, h),
+	scrB := termbuf.ScreenBuffer{
+		RenderBuffer: termbuf.NewRenderBuffer(w, h),
 		Method:       ansi.WcWidth,
 	}
-	u.chat.Draw(scrB, uv.Rect(0, 0, w, h))
+	u.chat.Draw(scrB, termbuf.Rect(0, 0, w, h))
 	require.NotSame(t, firstCache, u.chat.drawCaches[0],
 		"width method change must invalidate the cache")
 	require.Equal(t, ansi.WcWidth, u.chat.drawCaches[0].method)
@@ -207,11 +207,11 @@ func TestChatDrawCache_InvalidatedByWidthMethodSwap(t *testing.T) {
 // ansi.Method) WidthMethod implementation. Chat.Draw is expected to
 // detect the type-assertion miss and fall through to the uncached path.
 type fixedMethodScreen struct {
-	uv.ScreenBuffer
-	method uv.WidthMethod
+	termbuf.ScreenBuffer
+	method termbuf.WidthMethod
 }
 
-func (s fixedMethodScreen) WidthMethod() uv.WidthMethod { return s.method }
+func (s fixedMethodScreen) WidthMethod() termbuf.WidthMethod { return s.method }
 
 // customWidth is a WidthMethod whose concrete type is intentionally NOT
 // ansi.Method, so the type assertion in Chat.Draw fails. The actual
@@ -240,8 +240,8 @@ func TestChatDrawCache_FallbackOnNonAnsiMethod(t *testing.T) {
 
 	w, h := 40, 10
 	scr := fixedMethodScreen{
-		ScreenBuffer: uv.ScreenBuffer{
-			RenderBuffer: uv.NewRenderBuffer(w, h),
+		ScreenBuffer: termbuf.ScreenBuffer{
+			RenderBuffer: termbuf.NewRenderBuffer(w, h),
 			Method:       ansi.GraphemeWidth,
 		},
 		method: customWidth{},
@@ -252,7 +252,7 @@ func TestChatDrawCache_FallbackOnNonAnsiMethod(t *testing.T) {
 	require.False(t, isAnsiMethod,
 		"test setup must hand Draw a non-ansi.Method WidthMethod")
 
-	u.chat.Draw(scr, uv.Rect(0, 0, w, h))
+	u.chat.Draw(scr, termbuf.Rect(0, 0, w, h))
 
 	// The fallback path uses uv.NewStyledString(rendered).Draw — same
 	// thing freshStyledRender does — so output must match the
@@ -286,11 +286,11 @@ func TestRenderedBounds_MatchesPrintStringTallyForZWJ(t *testing.T) {
 		w, h := renderedBounds(sample, m)
 		// Tally what printString would actually write.
 		// Use an oversized buffer so nothing gets clipped.
-		scr := uv.ScreenBuffer{
-			RenderBuffer: uv.NewRenderBuffer(64, 4),
+		scr := termbuf.ScreenBuffer{
+			RenderBuffer: termbuf.NewRenderBuffer(64, 4),
 			Method:       m,
 		}
-		uv.NewStyledString(sample).Draw(scr, uv.Rect(0, 0, 64, 4))
+		termbuf.NewStyledString(sample).Draw(scr, termbuf.Rect(0, 0, 64, 4))
 
 		// Tally width: rightmost non-empty cell + its width, per row.
 		gotW := 0
@@ -302,7 +302,7 @@ func TestRenderedBounds_MatchesPrintStringTallyForZWJ(t *testing.T) {
 				cell := scr.CellAt(x, y)
 				if cell == nil || cell.IsZero() ||
 					cell.Content == " " && cell.Width == 1 &&
-						cell.Style == (uv.Style{}) {
+						cell.Style == (termbuf.Style{}) {
 					continue
 				}
 				rowHasContent = true

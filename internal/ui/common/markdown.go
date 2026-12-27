@@ -4,8 +4,8 @@ import (
 	"image/color"
 	"sync"
 
-	"charm.land/glamour/v2"
 	"github.com/alecthomas/chroma/v2/formatters"
+	"github.com/example-git/crux/foundation/mdrender"
 	"github.com/example-git/crux/internal/ui/styles"
 	"github.com/example-git/crux/internal/ui/xchroma"
 )
@@ -27,12 +27,12 @@ func init() {
 // hold rendererLocksMu while acquiring mdCacheMu.
 var (
 	mdCacheMu       sync.Mutex
-	mdCache         = map[int]*glamour.TermRenderer{}
-	quietMDCache    = map[int]*glamour.TermRenderer{}
-	thinkingMDCache = map[int]*glamour.TermRenderer{}
+	mdCache         = map[int]*mdrender.TermRenderer{}
+	quietMDCache    = map[int]*mdrender.TermRenderer{}
+	thinkingMDCache = map[int]*mdrender.TermRenderer{}
 )
 
-// MarkdownRenderer returns a glamour [glamour.TermRenderer] configured with
+// MarkdownRenderer returns a glamour [mdrender.TermRenderer] configured with
 // the given styles and width. Renderers are memoized per width and shared
 // across callers; call InvalidateMarkdownRendererCache when the active
 // styles change.
@@ -43,50 +43,50 @@ var (
 // contends, but parallel callers (most notably parallel tests)
 // must serialize via [LockMarkdownRenderer]. Treat the renderer
 // as effectively pinned to one goroutine at a time.
-func MarkdownRenderer(sty *styles.Styles, width int) *glamour.TermRenderer {
+func MarkdownRenderer(sty *styles.Styles, width int) *mdrender.TermRenderer {
 	mdCacheMu.Lock()
 	defer mdCacheMu.Unlock()
 	if r, ok := mdCache[width]; ok {
 		return r
 	}
-	r, _ := glamour.NewTermRenderer(
-		glamour.WithStyles(sty.Markdown),
-		glamour.WithWordWrap(width),
-		glamour.WithChromaFormatter(formatterName),
+	r, _ := mdrender.NewTermRenderer(
+		mdrender.WithStyles(sty.Markdown),
+		mdrender.WithWordWrap(width),
+		mdrender.WithChromaFormatter(formatterName),
 	)
 	mdCache[width] = r
 	return r
 }
 
-// QuietMarkdownRenderer returns a glamour [glamour.TermRenderer] with no colors
+// QuietMarkdownRenderer returns a glamour [mdrender.TermRenderer] with no colors
 // (plain text with structure) and the given width. Renderers are memoized per
 // width and shared across callers. Same concurrency contract as
 // [MarkdownRenderer]: serialize via [LockMarkdownRenderer].
-func QuietMarkdownRenderer(sty *styles.Styles, width int) *glamour.TermRenderer {
+func QuietMarkdownRenderer(sty *styles.Styles, width int) *mdrender.TermRenderer {
 	mdCacheMu.Lock()
 	defer mdCacheMu.Unlock()
 	if r, ok := quietMDCache[width]; ok {
 		return r
 	}
-	r, _ := glamour.NewTermRenderer(
-		glamour.WithStyles(sty.QuietMarkdown),
-		glamour.WithWordWrap(width),
-		glamour.WithChromaFormatter(formatterName),
+	r, _ := mdrender.NewTermRenderer(
+		mdrender.WithStyles(sty.QuietMarkdown),
+		mdrender.WithWordWrap(width),
+		mdrender.WithChromaFormatter(formatterName),
 	)
 	quietMDCache[width] = r
 	return r
 }
 
-func ThinkingMarkdownRenderer(sty *styles.Styles, width int) *glamour.TermRenderer {
+func ThinkingMarkdownRenderer(sty *styles.Styles, width int) *mdrender.TermRenderer {
 	mdCacheMu.Lock()
 	defer mdCacheMu.Unlock()
 	if r, ok := thinkingMDCache[width]; ok {
 		return r
 	}
-	r, _ := glamour.NewTermRenderer(
-		glamour.WithStyles(sty.ThinkingMarkdown),
-		glamour.WithWordWrap(width),
-		glamour.WithChromaFormatter(formatterName),
+	r, _ := mdrender.NewTermRenderer(
+		mdrender.WithStyles(sty.ThinkingMarkdown),
+		mdrender.WithWordWrap(width),
+		mdrender.WithChromaFormatter(formatterName),
 	)
 	thinkingMDCache[width] = r
 	return r
@@ -110,10 +110,10 @@ func InvalidateMarkdownRendererCache() {
 	rendererLocksMu.Lock()
 	defer rendererLocksMu.Unlock()
 
-	mdCache = map[int]*glamour.TermRenderer{}
-	quietMDCache = map[int]*glamour.TermRenderer{}
-	thinkingMDCache = map[int]*glamour.TermRenderer{}
-	rendererLocks = map[*glamour.TermRenderer]*sync.Mutex{}
+	mdCache = map[int]*mdrender.TermRenderer{}
+	quietMDCache = map[int]*mdrender.TermRenderer{}
+	thinkingMDCache = map[int]*mdrender.TermRenderer{}
+	rendererLocks = map[*mdrender.TermRenderer]*sync.Mutex{}
 }
 
 // rendererLocksMu guards rendererLocks. We key per-renderer
@@ -126,12 +126,12 @@ func InvalidateMarkdownRendererCache() {
 // mdCacheMu FIRST, then rendererLocksMu.
 var (
 	rendererLocksMu sync.Mutex
-	rendererLocks   = map[*glamour.TermRenderer]*sync.Mutex{}
+	rendererLocks   = map[*mdrender.TermRenderer]*sync.Mutex{}
 )
 
 // LockMarkdownRenderer returns the per-renderer mutex used to
 // serialize concurrent Render calls on a shared
-// [glamour.TermRenderer] instance. The returned [*sync.Mutex] is
+// [mdrender.TermRenderer] instance. The returned [*sync.Mutex] is
 // stable for the lifetime of the renderer (i.e. until
 // [InvalidateMarkdownRendererCache] is called).
 //
@@ -144,7 +144,7 @@ var (
 // render are safe without locking under the single-threaded
 // TUI Update loop, but should adopt this lock if they ever run
 // in parallel (e.g. background prerender workers).
-func LockMarkdownRenderer(r *glamour.TermRenderer) *sync.Mutex {
+func LockMarkdownRenderer(r *mdrender.TermRenderer) *sync.Mutex {
 	rendererLocksMu.Lock()
 	defer rendererLocksMu.Unlock()
 	if mu, ok := rendererLocks[r]; ok {

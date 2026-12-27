@@ -5,12 +5,12 @@ import (
 	"fmt"
 	"strings"
 
-	"charm.land/lipgloss/v2"
-	"github.com/example-git/crux/foundation/bubbles/help"
-	"github.com/example-git/crux/foundation/bubbles/key"
-	"github.com/example-git/crux/foundation/bubbles/spinner"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
+	"github.com/example-git/crux/foundation/tuiwidgets/help"
+	"github.com/example-git/crux/foundation/tuiwidgets/key"
+	"github.com/example-git/crux/foundation/tuiwidgets/spinner"
 	mcptools "github.com/example-git/crux/internal/agent/tools/mcp"
 	"github.com/example-git/crux/internal/ui/common"
 	"github.com/pkg/browser"
@@ -55,7 +55,7 @@ type MCPAuth struct {
 var _ Dialog = (*MCPAuth)(nil)
 
 // NewMCPAuth creates a new MCP authentication dialog.
-func NewMCPAuth(com *common.Common, pending []mcptools.PendingAuthServer, authURLFn func(string) string) (*MCPAuth, tea.Cmd) {
+func NewMCPAuth(com *common.Common, pending []mcptools.PendingAuthServer, authURLFn func(string) string) (*MCPAuth, tuiloop.Cmd) {
 	t := com.Styles
 	m := &MCPAuth{
 		com:       com,
@@ -104,23 +104,23 @@ func (m *MCPAuth) CancelAuth() {
 }
 
 // HandleMsg processes messages and returns actions.
-func (m *MCPAuth) HandleMsg(msg tea.Msg) Action {
+func (m *MCPAuth) HandleMsg(msg tuiloop.Msg) Action {
 	switch msg := msg.(type) {
 	case spinner.TickMsg:
 		switch m.state {
 		case MCPAuthStatePrompt, MCPAuthStateAuthenticating:
-			var cmd tea.Cmd
+			var cmd tuiloop.Cmd
 			m.spinner, cmd = m.spinner.Update(msg)
-			cmds := []tea.Cmd{}
+			cmds := []tuiloop.Cmd{}
 			if cmd != nil {
 				cmds = append(cmds, cmd)
 			}
 			if len(cmds) > 0 {
-				return ActionCmd{tea.Batch(cmds...)}
+				return ActionCmd{tuiloop.Batch(cmds...)}
 			}
 		}
 
-	case tea.KeyPressMsg:
+	case tuiloop.KeyPressMsg:
 		switch {
 		case key.Matches(msg, m.keyMap.Submit):
 			switch m.state {
@@ -179,9 +179,9 @@ func (m *MCPAuth) startAuth() Action {
 	ctx, cancel := context.WithCancel(context.Background())
 	m.cancelAuth = cancel
 
-	return ActionCmd{tea.Batch(
+	return ActionCmd{tuiloop.Batch(
 		m.spinner.Tick,
-		func() tea.Msg {
+		func() tuiloop.Msg {
 			return ActionMCPAuthStarted{Name: name, Ctx: ctx}
 		},
 	)}
@@ -222,7 +222,7 @@ func (m *MCPAuth) currentServer() mcptools.PendingAuthServer {
 
 // Draw renders the dialog, sizing it to the available area so it never
 // overflows a narrow terminal.
-func (m *MCPAuth) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
+func (m *MCPAuth) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
 	t := m.com.Styles
 	m.width = max(0, min(60, area.Dx()-t.Dialog.View.GetHorizontalBorderSize()))
 	dialogStyle := t.Dialog.View.Width(m.width)
@@ -268,7 +268,7 @@ func (m *MCPAuth) innerContent() string {
 	server := m.currentServer()
 
 	block := func(s string) string {
-		return lipgloss.NewStyle().Width(innerWidth).Padding(0, 1).Render(s)
+		return termstyle.NewStyle().Width(innerWidth).Padding(0, 1).Render(s)
 	}
 
 	progress := ""
@@ -281,7 +281,7 @@ func (m *MCPAuth) innerContent() string {
 			return ""
 		}
 		link := linkStyle.Hyperlink(u, "id=mcp-oauth").Render(u)
-		return lipgloss.NewStyle().
+		return termstyle.NewStyle().
 			Width(innerWidth).
 			Padding(0, 1).
 			Render(link)
@@ -293,8 +293,8 @@ func (m *MCPAuth) innerContent() string {
 			enterStyle.Render("enter") +
 			instructionStyle.Render(" to open your browser.") +
 			statusStyle.Render(progress)
-		return lipgloss.JoinVertical(
-			lipgloss.Left,
+		return termstyle.JoinVertical(
+			termstyle.Left,
 			"",
 			block(instructions),
 			"",
@@ -305,8 +305,8 @@ func (m *MCPAuth) innerContent() string {
 	case MCPAuthStateAuthenticating:
 		waiting := successStyle.Render(m.spinner.View()) +
 			statusStyle.Render(" Waiting for authorization...")
-		return lipgloss.JoinVertical(
-			lipgloss.Left,
+		return termstyle.JoinVertical(
+			termstyle.Left,
 			"",
 			block(waiting),
 			"",

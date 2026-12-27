@@ -26,7 +26,18 @@ var (
 var serverPairCmd = &cobra.Command{
 	Use:   "pair",
 	Short: "Pair an additional client with a running server (zero downtime)",
-	Args:  cobra.NoArgs,
+	Long: `Generate a one-time pairing code for an already-running Crux server.
+
+Opens a temporary ephemeral enrollment listener without restarting the server daemon.
+Once the client completes pairing, the running server admits it immediately.
+Single-use setup tokens authorize automatically by default; pass --require-confirm
+for interactive [y/N] approval on the server.`,
+	Example: `  # Pair a new client with the installed daemon (auto-detects advertise IP interactively)
+  crux server pair
+
+  # Explicit target and advertise address
+  crux server pair --server-host tcp://0.0.0.0:9090 --advertise tcp://192.0.2.10:9090`,
+	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		serverHost := strings.TrimSpace(serverPairHost)
 		if serverHost == "" {

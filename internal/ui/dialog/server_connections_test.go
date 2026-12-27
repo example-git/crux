@@ -3,8 +3,8 @@ package dialog
 import (
 	"testing"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/connection"
 	"github.com/example-git/crux/internal/ui/common"
@@ -29,18 +29,18 @@ func TestServerConnectionsTabsAndDraw(t *testing.T) {
 		ifaces:  []connection.NetworkInterfaceAddr{{Interface: "en0", IP: "192.0.2.10"}},
 	})
 
-	area := uv.Rect(0, 0, 110, 32)
+	area := termbuf.Rect(0, 0, 110, 32)
 	for i, k := range []string{"1", "2", "3", "4"} {
-		d.HandleMsg(tea.KeyPressMsg{Code: rune(k[0]), Text: k})
+		d.HandleMsg(tuiloop.KeyPressMsg{Code: rune(k[0]), Text: k})
 		require.Equal(t, ServerConnectionsTab(i), d.tab)
-		scr := uv.NewScreenBuffer(110, 32)
+		scr := termbuf.NewScreenBuffer(110, 32)
 		require.Nil(t, d.Draw(scr, area))
 	}
 	require.True(t, d.FullScreen())
 	require.Len(t, d.tabSpans, 4)
 	target := d.tabSpans[int(ServerTabLocalDaemon)]
 	require.True(t, d.PointerAt(target.Min.X, target.Min.Y))
-	d.HandleMsg(tea.MouseClickMsg{X: target.Min.X, Y: target.Min.Y, Button: uv.MouseLeft})
+	d.HandleMsg(tuiloop.MouseClickMsg{X: target.Min.X, Y: target.Min.Y, Button: termbuf.MouseLeft})
 	require.Equal(t, ServerTabLocalDaemon, d.tab)
 }
 
@@ -50,14 +50,14 @@ func TestServerConnectionsWorkspaceQuickSwitch(t *testing.T) {
 	d := NewServerConnections(&common.Common{Styles: &theme}, ServerTabWorkspaces)
 
 	// Row 0 -> Local In-Process
-	act := d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter})
+	act := d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})
 	sw, ok := act.(ActionSwitchWorkspaceTarget)
 	require.True(t, ok)
 	require.Equal(t, workspace.EndpointInProcess, sw.Mode)
 
 	// Row 1 -> Local Persistent Daemon
-	d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyDown})
-	act = d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter})
+	d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyDown})
+	act = d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})
 	sw, ok = act.(ActionSwitchWorkspaceTarget)
 	require.True(t, ok)
 	require.Equal(t, workspace.EndpointLocalDaemon, sw.Mode)

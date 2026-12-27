@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
 	"github.com/example-git/crux/internal/agent"
 	"github.com/example-git/crux/internal/agent/tools"
 	"github.com/example-git/crux/internal/message"
@@ -152,8 +152,8 @@ func TestExpandedEditDiffFillsWrappedRows(t *testing.T) {
 			}
 			require.GreaterOrEqual(t, first, 0)
 			require.Greater(t, last, first)
-			screen := uv.NewScreenBuffer(width, len(lines))
-			uv.NewStyledString(view).Draw(screen, screen.Bounds())
+			screen := termbuf.NewScreenBuffer(width, len(lines))
+			termbuf.NewStyledString(view).Draw(screen, screen.Bounds())
 			checked := 0
 			for x := 0; x < width; x++ {
 				background := screen.CellAt(x, first).Style.Bg

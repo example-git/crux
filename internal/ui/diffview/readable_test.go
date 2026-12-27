@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
 	"github.com/example-git/crux/internal/ui/diffview"
 	"github.com/stretchr/testify/require"
 )
@@ -21,8 +21,8 @@ func TestWrappedSplitDiffFillsShorterSideBackground(t *testing.T) {
 			patch := "@@ -1 +1 @@\n-" + before + "\n+" + after + "\n"
 			view := diffview.New().Patch(patch).Width(width).Split().Wrap(true).String()
 			lines := strings.Split(view, "\n")
-			screen := uv.NewScreenBuffer(width, len(lines))
-			uv.NewStyledString(view).Draw(screen, screen.Bounds())
+			screen := termbuf.NewScreenBuffer(width, len(lines))
+			termbuf.NewStyledString(view).Draw(screen, screen.Bounds())
 			require.Greater(t, len(lines), 3)
 			for y := 2; y < len(lines); y++ {
 				for x := 0; x < width; x++ {

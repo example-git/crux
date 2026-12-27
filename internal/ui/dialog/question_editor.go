@@ -4,11 +4,11 @@ import (
 	"image"
 	"strings"
 
-	"charm.land/lipgloss/v2"
-	"github.com/example-git/crux/foundation/bubbles/key"
-	"github.com/example-git/crux/foundation/bubbles/textarea"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
+	"github.com/example-git/crux/foundation/tuiwidgets/key"
+	"github.com/example-git/crux/foundation/tuiwidgets/textarea"
 	"github.com/example-git/crux/internal/ui/styles"
 )
 
@@ -68,7 +68,7 @@ func newQuestionEditor(sty *styles.Styles) questionEditor {
 
 // openNote opens the note editor for the given key, pre-populating
 // it with any existing note text.
-func (e *questionEditor) openNote(noteKey string) tea.Cmd {
+func (e *questionEditor) openNote(noteKey string) tuiloop.Cmd {
 	e.activeNoteKey = noteKey
 	if existing, ok := e.notes[noteKey]; ok {
 		e.noteEditor.SetValue(existing)
@@ -94,7 +94,7 @@ func (e *questionEditor) closeNote(noteKey string) {
 // Returns (cmd, handled). When handled is true the caller should
 // not process the key further. onClose is called for the close
 // key so the caller can control what happens after closing.
-func (e *questionEditor) handleNoteKey(msg tea.KeyPressMsg, closeKey key.Binding, onClose func()) (tea.Cmd, bool) {
+func (e *questionEditor) handleNoteKey(msg tuiloop.KeyPressMsg, closeKey key.Binding, onClose func()) (tuiloop.Cmd, bool) {
 	switch {
 	case key.Matches(msg, closeKey):
 		onClose()
@@ -107,7 +107,7 @@ func (e *questionEditor) handleNoteKey(msg tea.KeyPressMsg, closeKey key.Binding
 			onClose()
 			return nil, true
 		}
-		var cmd tea.Cmd
+		var cmd tuiloop.Cmd
 		e.noteEditor, cmd = e.noteEditor.Update(msg)
 		return cmd, true
 	}
@@ -116,14 +116,14 @@ func (e *questionEditor) handleNoteKey(msg tea.KeyPressMsg, closeKey key.Binding
 // handlePaste forwards a paste message to the currently focused
 // textarea (note editor or fill-in). Returns nil if no textarea
 // is focused.
-func (e *questionEditor) handlePaste(msg tea.PasteMsg) tea.Cmd {
+func (e *questionEditor) handlePaste(msg tuiloop.PasteMsg) tuiloop.Cmd {
 	if e.activeNoteKey != "" && e.noteEditor.Focused() {
-		var cmd tea.Cmd
+		var cmd tuiloop.Cmd
 		e.noteEditor, cmd = e.noteEditor.Update(msg)
 		return cmd
 	}
 	if e.fillIn.Focused() {
-		var cmd tea.Cmd
+		var cmd tuiloop.Cmd
 		e.fillIn, cmd = e.fillIn.Update(msg)
 		return cmd
 	}
@@ -137,7 +137,7 @@ func (e *questionEditor) handlePaste(msg tea.PasteMsg) tea.Cmd {
 // fill-in IS the answer; false for multi-choice where it's supplementary.
 func (e *questionEditor) drawFillIn(lines *[]contentLine, innerWidth int, bar, barInactive, fillPrefix string, isActive bool, styleFilled bool) {
 	bodyStyle := e.Styles.Editor.QuestionBody
-	prefixWidth := lipgloss.Width(fillPrefix)
+	prefixWidth := termstyle.Width(fillPrefix)
 
 	if isActive && e.fillIn.Focused() {
 		e.fillIn.SetWidth(innerWidth - 2 - prefixWidth)
@@ -173,7 +173,7 @@ func (e *questionEditor) drawNote(lines *[]contentLine, innerWidth int, bar, bar
 	const notePrefix = "> "
 
 	if isEditing && e.noteEditor.Focused() {
-		prefixWidth := lipgloss.Width(notePrefix)
+		prefixWidth := termstyle.Width(notePrefix)
 		e.noteEditor.SetWidth(innerWidth - 2 - prefixWidth)
 		indent := strings.Repeat(" ", prefixWidth)
 		for j, tl := range strings.Split(e.noteEditor.View(), "\n") {
@@ -197,7 +197,7 @@ func (e *questionEditor) drawNote(lines *[]contentLine, innerWidth int, bar, bar
 // fillInCursor returns the hardware cursor position for the fill-in
 // textarea when it's focused. areaMinX is the left edge of the
 // content area; prefixWidth is the visual width of the "> " prompt.
-func (e *questionEditor) fillInCursor(screenRow, areaMinX, prefixWidth int) *tea.Cursor {
+func (e *questionEditor) fillInCursor(screenRow, areaMinX, prefixWidth int) *tuiloop.Cursor {
 	if !e.fillIn.Focused() {
 		return nil
 	}
@@ -212,7 +212,7 @@ func (e *questionEditor) fillInCursor(screenRow, areaMinX, prefixWidth int) *tea
 
 // noteCursor returns the hardware cursor position for the note
 // editor when it's focused.
-func (e *questionEditor) noteCursor(screenRow, areaMinX, prefixWidth int) *tea.Cursor {
+func (e *questionEditor) noteCursor(screenRow, areaMinX, prefixWidth int) *tuiloop.Cursor {
 	if !e.noteEditor.Focused() {
 		return nil
 	}
@@ -228,15 +228,15 @@ func (e *questionEditor) noteCursor(screenRow, areaMinX, prefixWidth int) *tea.C
 // drawStandaloneNote draws a note editor or saved note directly
 // onto the screen (not via line list). Used by YesNo which doesn't
 // use the line-list model. Returns the cursor or nil.
-func (e *questionEditor) drawStandaloneNote(scr uv.Screen, area uv.Rectangle, y int, noteKey string) (*tea.Cursor, int) {
+func (e *questionEditor) drawStandaloneNote(scr termbuf.Screen, area termbuf.Rectangle, y int, noteKey string) (*tuiloop.Cursor, int) {
 	const notePrefix = "> "
 
 	if e.activeNoteKey != "" && e.noteEditor.Focused() {
 		y++
-		prefixWidth := lipgloss.Width(notePrefix)
+		prefixWidth := termstyle.Width(notePrefix)
 		e.noteEditor.SetWidth(area.Dx() - 2 - prefixWidth)
 		noteView := e.noteEditor.View()
-		var cur *tea.Cursor
+		var cur *tuiloop.Cursor
 		for j, ln := range strings.Split(noteView, "\n") {
 			text := notePrefix + ln
 			if j > 0 {

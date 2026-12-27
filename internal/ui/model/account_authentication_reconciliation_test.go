@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/ui/dialog"
 	"github.com/example-git/crux/internal/workspace"
@@ -73,7 +73,7 @@ func newAuthenticationReconciliationUI(t *testing.T) (*UI, *authenticationReconc
 
 func openAuthenticationReviewUI(t *testing.T, ui *UI, d *dialog.AccountAuthentication) *dialog.AuthenticationReconciliation {
 	t.Helper()
-	action := d.HandleMsg(tea.KeyPressMsg{Code: 'v', Mod: tea.ModAlt})
+	action := d.HandleMsg(tuiloop.KeyPressMsg{Code: 'v', Mod: tuiloop.ModAlt})
 	require.IsType(t, dialog.ActionAuthenticationReviewOpen{}, action)
 	require.Empty(t, collectCommandMessages(ui.handleDialogAction(action)))
 	review, ok := ui.dialog.Dialog(dialog.AuthenticationReconciliationID).(*dialog.AuthenticationReconciliation)
@@ -81,7 +81,7 @@ func openAuthenticationReviewUI(t *testing.T, ui *UI, d *dialog.AccountAuthentic
 	return review
 }
 
-func runAuthenticationReconciliationKey(t *testing.T, ui *UI, w *authenticationUIWorkspace, d *dialog.AuthenticationReconciliation, key tea.KeyPressMsg) []tea.Msg {
+func runAuthenticationReconciliationKey(t *testing.T, ui *UI, w *authenticationUIWorkspace, d *dialog.AuthenticationReconciliation, key tuiloop.KeyPressMsg) []tuiloop.Msg {
 	t.Helper()
 	action := d.HandleMsg(key)
 	require.IsType(t, dialog.ActionAuthenticationReconciliation{}, action)
@@ -101,18 +101,18 @@ func TestAuthenticationUIReconciliationRetainsSeparateIdentities(t *testing.T) {
 	originalID, originalMessage := original.id, original.message
 	d := openAuthenticationReviewUI(t, ui, picker)
 	require.Empty(t, w.reviews)
-	review := runAuthenticationReconciliationKey(t, ui, base, d, tea.KeyPressMsg{Code: tea.KeyEnter})[0].(authenticationReviewCompletedMsg)
+	review := runAuthenticationReconciliationKey(t, ui, base, d, tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})[0].(authenticationReviewCompletedMsg)
 	require.Equal(t, originalID, review.request.OperationID)
 	require.EqualValues(t, 1, review.request.ReviewSequence)
 	require.NotEqual(t, originalID, review.request.ReviewID)
 	_, cmd := ui.Update(review)
 	runAuthenticationCmd(base, cmd)
-	retryReview := runAuthenticationReconciliationKey(t, ui, base, d, tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl})[0].(authenticationReviewCompletedMsg)
+	retryReview := runAuthenticationReconciliationKey(t, ui, base, d, tuiloop.KeyPressMsg{Code: 'r', Mod: tuiloop.ModCtrl})[0].(authenticationReviewCompletedMsg)
 	require.Equal(t, w.reviews[0], w.reviews[1])
 	_, cmd = ui.Update(retryReview)
 	runAuthenticationCmd(base, cmd)
 	w.applyMode = "error"
-	apply := runAuthenticationReconciliationKey(t, ui, base, d, tea.KeyPressMsg{Code: 'y', Mod: tea.ModCtrl})[0].(authenticationApplyCompletedMsg)
+	apply := runAuthenticationReconciliationKey(t, ui, base, d, tuiloop.KeyPressMsg{Code: 'y', Mod: tuiloop.ModCtrl})[0].(authenticationApplyCompletedMsg)
 	require.Equal(t, review.request.ReviewID, apply.request.ReviewID)
 	require.Equal(t, review.summary.PreviewID, apply.request.PreviewID)
 	require.NotEqual(t, originalID, apply.request.ApplyID)
@@ -122,7 +122,7 @@ func TestAuthenticationUIReconciliationRetainsSeparateIdentities(t *testing.T) {
 	ui.dialog.CloseDialog(d.ID())
 	d = openAuthenticationReviewUI(t, ui, picker)
 	w.applyMode = ""
-	retryApply := runAuthenticationReconciliationKey(t, ui, base, d, tea.KeyPressMsg{Code: 't', Mod: tea.ModCtrl})[0].(authenticationApplyCompletedMsg)
+	retryApply := runAuthenticationReconciliationKey(t, ui, base, d, tuiloop.KeyPressMsg{Code: 't', Mod: tuiloop.ModCtrl})[0].(authenticationApplyCompletedMsg)
 	require.Equal(t, w.applies[0], w.applies[1])
 	_, cmd = ui.Update(apply)
 	require.Empty(t, runAuthenticationCmd(base, cmd), "late older attempt must not finish the retry")
@@ -147,9 +147,9 @@ func TestAuthenticationUIReconciliationChoicesAndInvalidOutcomes(t *testing.T) {
 	base := w.authenticationUIWorkspace
 	d := openAuthenticationReviewUI(t, ui, picker)
 	for index, choiceKey := range []rune{'1', '2', '3'} {
-		runAuthenticationReconciliationKey(t, ui, base, d, tea.KeyPressMsg{Code: choiceKey, Mod: tea.ModAlt})
-		require.Nil(t, d.HandleMsg(tea.KeyPressMsg{Code: 'y', Mod: tea.ModCtrl}), "changing the choice must remove apply authority")
-		messages := runAuthenticationReconciliationKey(t, ui, base, d, tea.KeyPressMsg{Code: tea.KeyEnter})
+		runAuthenticationReconciliationKey(t, ui, base, d, tuiloop.KeyPressMsg{Code: choiceKey, Mod: tuiloop.ModAlt})
+		require.Nil(t, d.HandleMsg(tuiloop.KeyPressMsg{Code: 'y', Mod: tuiloop.ModCtrl}), "changing the choice must remove apply authority")
+		messages := runAuthenticationReconciliationKey(t, ui, base, d, tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})
 		msg := messages[0].(authenticationReviewCompletedMsg)
 		require.EqualValues(t, index+1, msg.request.ReviewSequence)
 		if choiceKey == '2' {
@@ -160,13 +160,13 @@ func TestAuthenticationUIReconciliationChoicesAndInvalidOutcomes(t *testing.T) {
 	}
 	require.Empty(t, w.applies)
 	w.reviewMode = "wrong"
-	msg := runAuthenticationReconciliationKey(t, ui, base, d, tea.KeyPressMsg{Code: tea.KeyEnter})[0]
+	msg := runAuthenticationReconciliationKey(t, ui, base, d, tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})[0]
 	_, cmd := ui.Update(msg)
 	runAuthenticationCmd(base, cmd)
 	require.Nil(t, ui.authenticationReconciliations[original].summary)
-	require.Nil(t, d.HandleMsg(tea.KeyPressMsg{Code: 'y', Mod: tea.ModCtrl}))
+	require.Nil(t, d.HandleMsg(tuiloop.KeyPressMsg{Code: 'y', Mod: tuiloop.ModCtrl}))
 	w.reviewMode = "error"
-	msg = runAuthenticationReconciliationKey(t, ui, base, d, tea.KeyPressMsg{Code: tea.KeyEnter})[0]
+	msg = runAuthenticationReconciliationKey(t, ui, base, d, tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})[0]
 	_, cmd = ui.Update(msg)
 	require.Contains(t, authenticationInfo(runAuthenticationCmd(base, cmd)), "reload saved configuration")
 	require.True(t, original.blockNew)
@@ -179,7 +179,7 @@ func TestAuthenticationUIReconciliationPreparationCancellation(t *testing.T) {
 			ui, w, original, picker := newAuthenticationReconciliationUI(t)
 			base := w.authenticationUIWorkspace
 			d := openAuthenticationReviewUI(t, ui, picker)
-			action := d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter})
+			action := d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})
 			prepared := runAuthenticationCmd(base, ui.handleDialogAction(action))
 			require.Len(t, prepared, 1)
 			switch change {
@@ -210,17 +210,17 @@ func TestAuthenticationUIReconciliationCancellationRetainsReview(t *testing.T) {
 	base := w.authenticationUIWorkspace
 	d := openAuthenticationReviewUI(t, ui, picker)
 	w.entered = make(chan context.Context, 1)
-	prepared := runAuthenticationCmd(base, ui.handleDialogAction(d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter})))
+	prepared := runAuthenticationCmd(base, ui.handleDialogAction(d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})))
 	_, cmd := ui.Update(prepared[0])
 	base.allowIO = true
-	done := make(chan tea.Msg, 1)
+	done := make(chan tuiloop.Msg, 1)
 	go func() { done <- cmd() }()
 	select {
 	case <-w.entered:
 	case <-time.After(time.Second):
 		t.Fatal("review command did not begin")
 	}
-	ui.handleDialogAction(d.HandleMsg(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}))
+	ui.handleDialogAction(d.HandleMsg(tuiloop.KeyPressMsg{Code: 'c', Mod: tuiloop.ModCtrl}))
 	var msg authenticationReviewCompletedMsg
 	select {
 	case value := <-done:
@@ -233,7 +233,7 @@ func TestAuthenticationUIReconciliationCancellationRetainsReview(t *testing.T) {
 	_, cmd = ui.Update(msg)
 	runAuthenticationCmd(base, cmd)
 	w.entered = nil
-	retry := runAuthenticationReconciliationKey(t, ui, base, d, tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl})[0].(authenticationReviewCompletedMsg)
+	retry := runAuthenticationReconciliationKey(t, ui, base, d, tuiloop.KeyPressMsg{Code: 'r', Mod: tuiloop.ModCtrl})[0].(authenticationReviewCompletedMsg)
 	require.Equal(t, msg.request, retry.request)
 	require.True(t, original.blockNew)
 	require.Len(t, w.switches, 1)
@@ -246,7 +246,7 @@ func TestAuthenticationUIReconciliationUnsupportedIsVisible(t *testing.T) {
 	completed := prepareAndDispatchAuthentication(t, ui, w, d)
 	_, cmd := ui.Update(completed)
 	runAuthenticationCmd(w, cmd)
-	action := d.HandleMsg(tea.KeyPressMsg{Code: 'v', Mod: tea.ModAlt})
+	action := d.HandleMsg(tuiloop.KeyPressMsg{Code: 'v', Mod: tuiloop.ModAlt})
 	require.IsType(t, dialog.ActionAuthenticationReviewOpen{}, action)
 	require.Contains(t, authenticationInfo(runAuthenticationCmd(w, ui.handleDialogAction(action))), "Server-owned and local workspaces are not supported")
 	require.Len(t, w.switches, 1)
@@ -257,7 +257,7 @@ func TestAuthenticationUIReconciliationDelayedPreviousWorkspace(t *testing.T) {
 	ui, w, original, picker := newAuthenticationReconciliationUI(t)
 	base := w.authenticationUIWorkspace
 	d := openAuthenticationReviewUI(t, ui, picker)
-	msg := runAuthenticationReconciliationKey(t, ui, base, d, tea.KeyPressMsg{Code: tea.KeyEnter})[0].(authenticationReviewCompletedMsg)
+	msg := runAuthenticationReconciliationKey(t, ui, base, d, tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})[0].(authenticationReviewCompletedMsg)
 	_, other := newAuthenticationUI(t)
 	ui.com.Workspace = other
 	_, cmd := ui.Update(msg)
@@ -274,14 +274,14 @@ func TestAuthenticationUIReconciliationDelayedPreviousWorkspace(t *testing.T) {
 	}).AuthenticationState()
 	d = openAuthenticationReviewUI(t, ui, picker)
 	w.applyMode = "wrong"
-	applied := runAuthenticationReconciliationKey(t, ui, base, d, tea.KeyPressMsg{Code: 'y', Mod: tea.ModCtrl})[0].(authenticationApplyCompletedMsg)
+	applied := runAuthenticationReconciliationKey(t, ui, base, d, tuiloop.KeyPressMsg{Code: 'y', Mod: tuiloop.ModCtrl})[0].(authenticationApplyCompletedMsg)
 	_, cmd = ui.Update(applied)
 	text := authenticationInfo(runAuthenticationCmd(base, cmd))
 	require.NotContains(t, text, "The receiver acknowledged", "a malformed acknowledgement is not remote proof")
 	require.True(t, original.blockNew)
 	require.False(t, ui.authenticationReconciliations[original].resolved)
 	w.applyMode = ""
-	retried := runAuthenticationReconciliationKey(t, ui, base, d, tea.KeyPressMsg{Code: 't', Mod: tea.ModCtrl})[0].(authenticationApplyCompletedMsg)
+	retried := runAuthenticationReconciliationKey(t, ui, base, d, tuiloop.KeyPressMsg{Code: 't', Mod: tuiloop.ModCtrl})[0].(authenticationApplyCompletedMsg)
 	ui.com.Workspace = other
 	_, cmd = ui.Update(retried)
 	require.Contains(t, authenticationInfo(runAuthenticationCmd(base, cmd)), "Previous workspace")
@@ -295,19 +295,19 @@ func TestAuthenticationUIReconciliationChoiceRoundTripRequiresFreshReview(t *tes
 			ui, w, original, picker := newAuthenticationReconciliationUI(t)
 			base := w.authenticationUIWorkspace
 			d := openAuthenticationReviewUI(t, ui, picker)
-			first := runAuthenticationReconciliationKey(t, ui, base, d, tea.KeyPressMsg{Code: tea.KeyEnter})[0].(authenticationReviewCompletedMsg)
+			first := runAuthenticationReconciliationKey(t, ui, base, d, tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})[0].(authenticationReviewCompletedMsg)
 			_, cmd := ui.Update(first)
 			runAuthenticationCmd(base, cmd)
 			if attempted {
 				w.applyMode = "error"
-				applied := runAuthenticationReconciliationKey(t, ui, base, d, tea.KeyPressMsg{Code: 'y', Mod: tea.ModCtrl})[0]
+				applied := runAuthenticationReconciliationKey(t, ui, base, d, tuiloop.KeyPressMsg{Code: 'y', Mod: tuiloop.ModCtrl})[0]
 				_, cmd = ui.Update(applied)
 				runAuthenticationCmd(base, cmd)
 			}
 			state := ui.authenticationReconciliations[original]
 			retainedRequest, retainedApply := state.request, state.apply
 			for _, choice := range []rune{'2', '1'} {
-				runAuthenticationReconciliationKey(t, ui, base, d, tea.KeyPressMsg{Code: choice, Mod: tea.ModAlt})
+				runAuthenticationReconciliationKey(t, ui, base, d, tuiloop.KeyPressMsg{Code: choice, Mod: tuiloop.ModAlt})
 			}
 			require.Equal(t, first.request.Choice, d.Choice())
 			require.Same(t, retainedRequest, state.request)
@@ -315,15 +315,15 @@ func TestAuthenticationUIReconciliationChoiceRoundTripRequiresFreshReview(t *tes
 			ui.dialog.CloseDialog(d.ID())
 			d = openAuthenticationReviewUI(t, ui, picker)
 			for _, key := range []rune{'r', 'y', 't'} {
-				require.Nil(t, d.HandleMsg(tea.KeyPressMsg{Code: key, Mod: tea.ModCtrl}), "returning to a value and reopening cannot revive stale preview authority")
+				require.Nil(t, d.HandleMsg(tuiloop.KeyPressMsg{Code: key, Mod: tuiloop.ModCtrl}), "returning to a value and reopening cannot revive stale preview authority")
 			}
 			require.Nil(t, ui.handleDialogAction(dialog.ActionAuthenticationReconciliation{Dialog: d, Kind: "apply", Choice: d.Choice()}))
-			second := runAuthenticationReconciliationKey(t, ui, base, d, tea.KeyPressMsg{Code: tea.KeyEnter})[0].(authenticationReviewCompletedMsg)
+			second := runAuthenticationReconciliationKey(t, ui, base, d, tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})[0].(authenticationReviewCompletedMsg)
 			require.Equal(t, first.request.ReviewSequence+1, second.request.ReviewSequence)
 			require.NotEqual(t, first.request.ReviewID, second.request.ReviewID)
 			_, cmd = ui.Update(second)
 			runAuthenticationCmd(base, cmd)
-			require.IsType(t, dialog.ActionAuthenticationReconciliation{}, d.HandleMsg(tea.KeyPressMsg{Code: 'y', Mod: tea.ModCtrl}))
+			require.IsType(t, dialog.ActionAuthenticationReconciliation{}, d.HandleMsg(tuiloop.KeyPressMsg{Code: 'y', Mod: tuiloop.ModCtrl}))
 		})
 	}
 }
@@ -334,10 +334,10 @@ func TestAuthenticationUIReconciliationRefreshesOnlyInitiatingPicker(t *testing.
 			ui, w, _, picker := newAuthenticationReconciliationUI(t)
 			base := w.authenticationUIWorkspace
 			d := openAuthenticationReviewUI(t, ui, picker)
-			msg := runAuthenticationReconciliationKey(t, ui, base, d, tea.KeyPressMsg{Code: tea.KeyEnter})[0]
+			msg := runAuthenticationReconciliationKey(t, ui, base, d, tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})[0]
 			_, cmd := ui.Update(msg)
 			runAuthenticationCmd(base, cmd)
-			applied := runAuthenticationReconciliationKey(t, ui, base, d, tea.KeyPressMsg{Code: 'y', Mod: tea.ModCtrl})[0]
+			applied := runAuthenticationReconciliationKey(t, ui, base, d, tuiloop.KeyPressMsg{Code: 'y', Mod: tuiloop.ModCtrl})[0]
 			ui.dialog.CloseDialog(d.ID())
 			if replacement {
 				ui.dialog.CloseDialog(picker.ID())

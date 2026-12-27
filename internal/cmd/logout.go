@@ -6,8 +6,8 @@ import (
 	"os"
 	"os/signal"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/internal/client"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/oauth/accounts"
@@ -16,9 +16,9 @@ import (
 )
 
 var (
-	logoutHeaderStyle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("205"))
-	logoutItemStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("252"))
-	logoutPromptStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("215"))
+	logoutHeaderStyle = termstyle.NewStyle().Bold(true).Foreground(termstyle.Color("205"))
+	logoutItemStyle   = termstyle.NewStyle().Foreground(termstyle.Color("252"))
+	logoutPromptStyle = termstyle.NewStyle().Foreground(termstyle.Color("215"))
 )
 
 var logoutCmd = &cobra.Command{

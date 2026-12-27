@@ -5,11 +5,11 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/example-git/crux/foundation/bubbles/textinput"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
+	"github.com/example-git/crux/foundation/tuiwidgets/textinput"
 	"github.com/example-git/crux/internal/pathtranslate"
 	"github.com/example-git/crux/internal/ui/common"
 )
@@ -36,7 +36,7 @@ type pathTranslationRow struct {
 }
 
 type pathTranslationHit struct {
-	area  uv.Rectangle
+	area  termbuf.Rectangle
 	field int
 }
 
@@ -57,7 +57,7 @@ type PathTranslation struct {
 
 var _ Dialog = (*PathTranslation)(nil)
 
-func NewPathTranslation(com *common.Common, sessionID string) (*PathTranslation, tea.Cmd) {
+func NewPathTranslation(com *common.Common, sessionID string) (*PathTranslation, tuiloop.Cmd) {
 	d := &PathTranslation{com: com, busy: true, editing: -1}
 	d.label = textinput.New()
 	d.label.SetVirtualCursor(true)
@@ -76,7 +76,7 @@ func (*PathTranslation) ID() string { return PathTranslationID }
 
 func (d *PathTranslation) SessionID() string { return d.scope.SessionID }
 
-func (d *PathTranslation) HandleMsg(msg tea.Msg) Action {
+func (d *PathTranslation) HandleMsg(msg tuiloop.Msg) Action {
 	if d.browser != nil {
 		return d.handleFolderMsg(msg)
 	}
@@ -103,7 +103,7 @@ func (d *PathTranslation) HandleMsg(msg tea.Msg) Action {
 			d.status = "Saved"
 		}
 		d.focus = min(d.focus, pathTranslationFolders+2*len(d.policy.Settings.Targets)-1)
-	case tea.KeyPressMsg:
+	case tuiloop.KeyPressMsg:
 		if msg.String() == "esc" || msg.String() == "ctrl+c" {
 			return ActionClose{}
 		}
@@ -124,8 +124,8 @@ func (d *PathTranslation) HandleMsg(msg tea.Msg) Action {
 			d.busy = true
 			return ActionCmd{Cmd: d.loadCmd()}
 		}
-	case tea.MouseClickMsg:
-		if msg.Button == uv.MouseLeft && !d.busy {
+	case tuiloop.MouseClickMsg:
+		if msg.Button == termbuf.MouseLeft && !d.busy {
 			for _, hit := range d.hits {
 				if msg.X >= hit.area.Min.X && msg.X < hit.area.Max.X && msg.Y >= hit.area.Min.Y && msg.Y < hit.area.Max.Y {
 					d.focus = hit.field
@@ -184,8 +184,8 @@ func (d *PathTranslation) selectField() Action {
 	return d.save()
 }
 
-func (d *PathTranslation) editLabel(msg tea.Msg) Action {
-	if press, ok := msg.(tea.KeyPressMsg); ok {
+func (d *PathTranslation) editLabel(msg tuiloop.Msg) Action {
+	if press, ok := msg.(tuiloop.KeyPressMsg); ok {
 		switch press.String() {
 		case "esc":
 			d.editing = -1
@@ -206,7 +206,7 @@ func (d *PathTranslation) editLabel(msg tea.Msg) Action {
 			return d.save()
 		}
 	}
-	var cmd tea.Cmd
+	var cmd tuiloop.Cmd
 	d.label, cmd = d.label.Update(msg)
 	return ActionCmd{Cmd: cmd}
 }
@@ -224,21 +224,21 @@ func (d *PathTranslation) save() Action {
 	d.busy = true
 	d.lastError = ""
 	ws := d.com.Workspace
-	return ActionCmd{Cmd: func() tea.Msg {
+	return ActionCmd{Cmd: func() tuiloop.Msg {
 		saved, err := ws.SavePathTranslation(context.Background(), policy)
 		return pathTranslationResultMsg{owner: d, policy: saved, err: err, saved: err == nil}
 	}}
 }
 
-func (d *PathTranslation) loadCmd() tea.Cmd {
+func (d *PathTranslation) loadCmd() tuiloop.Cmd {
 	scope, ws := d.scope, d.com.Workspace
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		policy, err := ws.LoadPathTranslation(context.Background(), scope)
 		return pathTranslationResultMsg{owner: d, policy: policy, err: err}
 	}
 }
 
-func (d *PathTranslation) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
+func (d *PathTranslation) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
 	if d.browser != nil {
 		return d.browser.Draw(scr, area)
 	}
@@ -284,11 +284,11 @@ func (d *PathTranslation) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 	return nil
 }
 
-func drawPathTranslationRows(com *common.Common, scr uv.Screen, area uv.Rectangle, title string, rows []pathTranslationRow, focus int, status, hint string) []pathTranslationHit {
+func drawPathTranslationRows(com *common.Common, scr termbuf.Screen, area termbuf.Rectangle, title string, rows []pathTranslationRow, focus int, status, hint string) []pathTranslationHit {
 	t := com.Styles
 	width := max(0, min(88, area.Dx()))
 	inner := max(0, width-t.Dialog.View.GetHorizontalFrameSize())
-	titleHeight := lipgloss.Height(t.Dialog.Title.Render("x"))
+	titleHeight := termstyle.Height(t.Dialog.Title.Render("x"))
 	available := max(1, area.Dy()-t.Dialog.View.GetVerticalFrameSize()-titleHeight-2)
 	selected := 0
 	for index, row := range rows {
@@ -319,18 +319,18 @@ func drawPathTranslationRows(com *common.Common, scr uv.Screen, area uv.Rectangl
 	parts = append(parts, t.Dialog.SecondaryText.Render(ansi.Truncate(status, inner, "…")), t.Dialog.SecondaryText.Render(ansi.Truncate(hint, inner, "…")))
 	rc := NewRenderContext(t, width)
 	rc.Title = title
-	rc.AddPart(lipgloss.JoinVertical(lipgloss.Left, parts...))
+	rc.AddPart(termstyle.JoinVertical(termstyle.Left, parts...))
 	view := rc.Render()
-	w, h := lipgloss.Size(view)
+	w, h := termstyle.Size(view)
 	rect := common.CenterRect(area, min(w, area.Dx()), min(h, area.Dy()))
-	uv.NewStyledString(view).Draw(scr, rect)
+	termbuf.NewStyledString(view).Draw(scr, rect)
 	y := rect.Min.Y + t.Dialog.View.GetBorderTopSize() + t.Dialog.View.GetPaddingTop() + titleHeight
 	x := rect.Min.X + t.Dialog.View.GetBorderLeftSize() + t.Dialog.View.GetPaddingLeft()
 	var hits []pathTranslationHit
 	for index, row := range rows[start:end] {
-		height := lipgloss.Height(parts[index])
+		height := termstyle.Height(parts[index])
 		if row.field >= 0 {
-			hits = append(hits, pathTranslationHit{area: uv.Rect(x, y, inner, height), field: row.field})
+			hits = append(hits, pathTranslationHit{area: termbuf.Rect(x, y, inner, height), field: row.field})
 		}
 		y += height
 	}

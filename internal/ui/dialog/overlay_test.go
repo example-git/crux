@@ -4,30 +4,30 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/stretchr/testify/require"
 )
 
 // stubDialog is a minimal Dialog for testing Overlay behavior.
 type stubDialog struct {
 	id       string
-	received []tea.Msg
+	received []tuiloop.Msg
 }
 
 func (s *stubDialog) ID() string { return s.id }
-func (s *stubDialog) HandleMsg(msg tea.Msg) Action {
+func (s *stubDialog) HandleMsg(msg tuiloop.Msg) Action {
 	s.received = append(s.received, msg)
 	return nil
 }
-func (s *stubDialog) Draw(_ uv.Screen, _ uv.Rectangle) *tea.Cursor { return nil }
+func (s *stubDialog) Draw(_ termbuf.Screen, _ termbuf.Rectangle) *tuiloop.Cursor { return nil }
 
-func keyMsg(r rune) tea.KeyPressMsg {
-	return tea.KeyPressMsg{Code: r, Text: string(r)}
+func keyMsg(r rune) tuiloop.KeyPressMsg {
+	return tuiloop.KeyPressMsg{Code: r, Text: string(r)}
 }
 
-func ctrlCMsg() tea.KeyPressMsg {
-	return tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}
+func ctrlCMsg() tuiloop.KeyPressMsg {
+	return tuiloop.KeyPressMsg{Code: 'c', Mod: tuiloop.ModCtrl}
 }
 
 func TestOverlay_CtrlCClosesFrontDialog(t *testing.T) {
@@ -180,7 +180,7 @@ func TestOverlay_NonKeyMessagesPassDuringGrace(t *testing.T) {
 	o := NewOverlay()
 	o.OpenDialogWithGrace(d)
 
-	o.Update(tea.MouseWheelMsg{})
+	o.Update(tuiloop.MouseWheelMsg{})
 	require.Len(t, d.received, 1, "non-key messages should pass through during grace")
 }
 

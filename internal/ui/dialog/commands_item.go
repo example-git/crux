@@ -3,8 +3,8 @@ package dialog
 import (
 	"strings"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/internal/ui/list"
 	"github.com/example-git/crux/internal/ui/styles"
 	"github.com/sahilm/fuzzy"
@@ -158,12 +158,12 @@ func (c *CommandItem) Render(width int) string {
 		}
 		contentWidth := max(0, width-descStyle.GetHorizontalFrameSize()+1)
 		description := ansi.Truncate(strings.TrimSpace(c.description), contentWidth, "...")
-		descVisWidth := lipgloss.Width(description)
+		descVisWidth := termstyle.Width(description)
 		gap := strings.Repeat(" ", max(0, contentWidth-descVisWidth))
 		if description == "" {
 			description = " "
 		}
-		rendered = lipgloss.JoinVertical(lipgloss.Left, rendered, descStyle.Render(description+gap))
+		rendered = termstyle.JoinVertical(termstyle.Left, rendered, descStyle.Render(description+gap))
 	}
 	return rendered
 }

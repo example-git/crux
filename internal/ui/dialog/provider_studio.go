@@ -6,14 +6,14 @@ import (
 	"slices"
 	"strings"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/example-git/crux/foundation/bubbles/help"
-	"github.com/example-git/crux/foundation/bubbles/key"
-	"github.com/example-git/crux/foundation/bubbles/textinput"
-	tea "github.com/example-git/crux/foundation/bubbletea"
 	"github.com/example-git/crux/foundation/catalog"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
+	"github.com/example-git/crux/foundation/tuiwidgets/help"
+	"github.com/example-git/crux/foundation/tuiwidgets/key"
+	"github.com/example-git/crux/foundation/tuiwidgets/textinput"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/providerplugin"
 	"github.com/example-git/crux/internal/providerregistry"
@@ -124,7 +124,7 @@ type ProviderStudio struct {
 	importRef    textinput.Model
 	importReport *providerplugin.DiagnosticReport
 
-	tabSpans   []uv.Rectangle
+	tabSpans   []termbuf.Rectangle
 	hoveredTab int
 
 	help help.Model
@@ -218,9 +218,9 @@ func NewProviderStudioWithService(com *common.Common, isOnboarding bool, svc pro
 }
 
 // InitialCmd loads the host plugin snapshot off-thread.
-func (s *ProviderStudio) InitialCmd() tea.Cmd {
+func (s *ProviderStudio) InitialCmd() tuiloop.Cmd {
 	svc := s.service
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		snap, err := svc.Snapshot(context.Background())
 		return providerStudioSnapshotMsg{snapshot: snap, err: err}
 	}
@@ -230,7 +230,7 @@ func (s *ProviderStudio) InitialCmd() tea.Cmd {
 func (*ProviderStudio) ID() string { return ProviderStudioID }
 
 // RefreshFromReload updates studio state after a provider install/removal/reload.
-func (s *ProviderStudio) RefreshFromReload(msg ActionProviderStudioReloaded) tea.Cmd {
+func (s *ProviderStudio) RefreshFromReload(msg ActionProviderStudioReloaded) tuiloop.Cmd {
 	s.busy = false
 	s.confirmRemoveActive = false
 	if msg.Err != nil {
@@ -536,7 +536,26 @@ func (s *ProviderStudio) isTemplateInstalled(entry providertemplates.TemplateEnt
 }
 
 // HandleMsg implements [Dialog].
-func (s *ProviderStudio) HandleMsg(msg tea.Msg) Action {
+func (s *ProviderStudio) HandleMsg(msg tuiloop.Msg) Action {
+	if delta, ok := wheelDeltaLines(msg); ok {
+		if !s.confirmRemoveActive {
+			step := 1
+			if delta < 0 {
+				step = -1
+			}
+			switch s.tab {
+			case studioTabInstalled:
+				if len(s.installedView) > 0 {
+					s.installedCursor = max(0, min(len(s.installedView)-1, s.installedCursor+step))
+				}
+			case studioTabQuickSetup:
+				if len(s.setupView) > 0 {
+					s.setupCursor = max(0, min(len(s.setupView)-1, s.setupCursor+step))
+				}
+			}
+		}
+		return nil
+	}
 	switch msg := msg.(type) {
 	case providerStudioSnapshotMsg:
 		if msg.err != nil {
@@ -577,11 +596,11 @@ func (s *ProviderStudio) HandleMsg(msg tea.Msg) Action {
 			}
 		}
 		return nil
-	case tea.MouseMotionMsg:
+	case tuiloop.MouseMotionMsg:
 		s.hoveredTab = hitFullScreenTab(s.tabSpans, msg.X, msg.Y)
 		return nil
-	case tea.MouseClickMsg:
-		if msg.Button == uv.MouseLeft {
+	case tuiloop.MouseClickMsg:
+		if msg.Button == termbuf.MouseLeft {
 			if idx := hitFullScreenTab(s.tabSpans, msg.X, msg.Y); idx >= 0 && idx < len(studioTabLabels) {
 				if !s.confirmRemoveActive {
 					s.setTab(studioTab(idx))
@@ -589,13 +608,13 @@ func (s *ProviderStudio) HandleMsg(msg tea.Msg) Action {
 			}
 		}
 		return nil
-	case tea.KeyPressMsg:
+	case tuiloop.KeyPressMsg:
 		return s.handleKey(msg)
 	}
 	return nil
 }
 
-func (s *ProviderStudio) handleKey(msg tea.KeyPressMsg) Action {
+func (s *ProviderStudio) handleKey(msg tuiloop.KeyPressMsg) Action {
 	if s.confirmRemoveActive {
 		return s.handleRemoveConfirmKey(msg)
 	}
@@ -648,7 +667,7 @@ func (s *ProviderStudio) handleKey(msg tea.KeyPressMsg) Action {
 	return nil
 }
 
-func (s *ProviderStudio) handleRemoveConfirmKey(msg tea.KeyPressMsg) Action {
+func (s *ProviderStudio) handleRemoveConfirmKey(msg tuiloop.KeyPressMsg) Action {
 	switch {
 	case msg.String() == "esc" || msg.String() == "alt+esc":
 		s.confirmRemoveActive = false
@@ -677,7 +696,7 @@ func (s *ProviderStudio) handleRemoveConfirmKey(msg tea.KeyPressMsg) Action {
 		s.status = fmt.Sprintf("Removing %s...", target.name)
 		svc := s.service
 		ws := s.com.Workspace
-		return ActionCmd{Cmd: func() tea.Msg {
+		return ActionCmd{Cmd: func() tuiloop.Msg {
 			err := svc.RemoveProvider(context.Background(), target.pluginID, target.providerID, target.owner, target.ownerSet, mode, ws)
 			return ActionProviderStudioReloaded{
 				Message: fmt.Sprintf("%s: %s", label, target.name),
@@ -688,7 +707,7 @@ func (s *ProviderStudio) handleRemoveConfirmKey(msg tea.KeyPressMsg) Action {
 	return nil
 }
 
-func (s *ProviderStudio) handleInstalledKey(msg tea.KeyPressMsg) Action {
+func (s *ProviderStudio) handleInstalledKey(msg tuiloop.KeyPressMsg) Action {
 	switch {
 	case IsNextItemKey(msg):
 		if len(s.installedView) > 0 {
@@ -756,14 +775,14 @@ func (s *ProviderStudio) handleInstalledKey(msg tea.KeyPressMsg) Action {
 		s.errMsg = ""
 		return nil
 	default:
-		var cmd tea.Cmd
+		var cmd tuiloop.Cmd
 		s.installedFilter, cmd = s.installedFilter.Update(msg)
 		s.applyInstalledFilter()
 		return ActionCmd{Cmd: cmd}
 	}
 }
 
-func (s *ProviderStudio) handleQuickSetupKey(msg tea.KeyPressMsg) Action {
+func (s *ProviderStudio) handleQuickSetupKey(msg tuiloop.KeyPressMsg) Action {
 	switch {
 	case IsNextItemKey(msg):
 		if len(s.setupView) > 0 {
@@ -781,7 +800,7 @@ func (s *ProviderStudio) handleQuickSetupKey(msg tea.KeyPressMsg) Action {
 		}
 		return s.installTemplateCmd(s.setupView[s.setupCursor])
 	default:
-		var cmd tea.Cmd
+		var cmd tuiloop.Cmd
 		s.setupFilter, cmd = s.setupFilter.Update(msg)
 		s.applySetupFilter()
 		return ActionCmd{Cmd: cmd}
@@ -794,7 +813,7 @@ func (s *ProviderStudio) installTemplateCmd(entry providertemplates.TemplateEntr
 	s.status = fmt.Sprintf("Installing %s...", entry.Name)
 	svc := s.service
 	ws := s.com.Workspace
-	return ActionCmd{Cmd: func() tea.Msg {
+	return ActionCmd{Cmd: func() tuiloop.Msg {
 		discovered, err := svc.InstallTemplate(context.Background(), entry, ws)
 		msg := fmt.Sprintf("Installed %s — press Enter to configure key/login or ctrl+o to choose model", entry.Name)
 		if entry.IsLocalServer {
@@ -812,7 +831,7 @@ func (s *ProviderStudio) installTemplateCmd(entry providertemplates.TemplateEntr
 	}}
 }
 
-func (s *ProviderStudio) handleCustomBuilderKey(msg tea.KeyPressMsg) Action {
+func (s *ProviderStudio) handleCustomBuilderKey(msg tuiloop.KeyPressMsg) Action {
 	const numFields = 9
 	protos := providertemplates.CustomProtocols()
 
@@ -830,7 +849,7 @@ func (s *ProviderStudio) handleCustomBuilderKey(msg tea.KeyPressMsg) Action {
 		s.busy = true
 		s.errMsg = ""
 		s.status = "Probing /models..."
-		return ActionCmd{Cmd: func() tea.Msg {
+		return ActionCmd{Cmd: func() tuiloop.Msg {
 			models, err := providertemplates.ProbeOpenAICompatModels(context.Background(), baseURL, "")
 			if err != nil {
 				return providerStudioProbeMsg{err: err}
@@ -874,7 +893,7 @@ func (s *ProviderStudio) handleCustomBuilderKey(msg tea.KeyPressMsg) Action {
 		s.status = "Building and installing custom provider..."
 		svc := s.service
 		ws := s.com.Workspace
-		return ActionCmd{Cmd: func() tea.Msg {
+		return ActionCmd{Cmd: func() tuiloop.Msg {
 			providerID, err := svc.InstallCustom(context.Background(), spec, ws)
 			return ActionProviderStudioReloaded{
 				ProviderID: providerID,
@@ -884,7 +903,7 @@ func (s *ProviderStudio) handleCustomBuilderKey(msg tea.KeyPressMsg) Action {
 		}}
 	}
 
-	var cmd tea.Cmd
+	var cmd tuiloop.Cmd
 	switch s.customField {
 	case 1:
 		s.customName, cmd = s.customName.Update(msg)
@@ -913,7 +932,7 @@ func parseBrandInput(raw string) (short, colorHex string) {
 	return short, colorHex
 }
 
-func (s *ProviderStudio) handleImportBundleKey(msg tea.KeyPressMsg) Action {
+func (s *ProviderStudio) handleImportBundleKey(msg tuiloop.KeyPressMsg) Action {
 	const numFields = 4
 	switch {
 	case IsNextItemKey(msg):
@@ -940,7 +959,7 @@ func (s *ProviderStudio) handleImportBundleKey(msg tea.KeyPressMsg) Action {
 			s.errMsg = ""
 			s.status = "Inspecting bundle manifest & digest..."
 			svc := s.service
-			return ActionCmd{Cmd: func() tea.Msg {
+			return ActionCmd{Cmd: func() tuiloop.Msg {
 				report, err := svc.DiagnoseSource(context.Background(), source)
 				return providerStudioDiagnoseMsg{source: source, report: report, err: err}
 			}}
@@ -955,7 +974,7 @@ func (s *ProviderStudio) handleImportBundleKey(msg tea.KeyPressMsg) Action {
 		s.status = "Installing and trusting bundle..."
 		svc := s.service
 		ws := s.com.Workspace
-		return ActionCmd{Cmd: func() tea.Msg {
+		return ActionCmd{Cmd: func() tuiloop.Msg {
 			snap, err := svc.InstallSource(context.Background(), source, ref, expectedDigest, ws)
 			providerID := ""
 			if err == nil && s.importReport != nil {
@@ -971,7 +990,7 @@ func (s *ProviderStudio) handleImportBundleKey(msg tea.KeyPressMsg) Action {
 		}}
 	}
 
-	var cmd tea.Cmd
+	var cmd tuiloop.Cmd
 	switch s.importField {
 	case 0:
 		prev := s.importSource.Value()
@@ -986,7 +1005,7 @@ func (s *ProviderStudio) handleImportBundleKey(msg tea.KeyPressMsg) Action {
 }
 
 // Draw implements [Dialog].
-func (s *ProviderStudio) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
+func (s *ProviderStudio) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
 	t := s.com.Styles
 	g := fullScreenGeometry(area)
 
@@ -996,7 +1015,7 @@ func (s *ProviderStudio) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 	}
 	title := common.DialogTitle(t, titleText, g.innerWidth, t.Dialog.TitleGradFromColor, t.Dialog.TitleGradToColor)
 
-	tabY := g.originY + lipgloss.Height(title)
+	tabY := g.originY + termstyle.Height(title)
 	tabBar, spans := renderFullScreenTabs(t, studioTabLabels, int(s.tab), s.hoveredTab, g.innerWidth, g.originX, tabY)
 	s.tabSpans = spans
 	divider := fullScreenDivider(t, g.innerWidth)
@@ -1013,9 +1032,9 @@ func (s *ProviderStudio) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 	}
 
 	helpLine := renderDialogHelp(t, &s.help, s, g.innerWidth)
-	chromeLines := lipgloss.Height(title) + lipgloss.Height(tabBar) + lipgloss.Height(divider) + lipgloss.Height(helpLine) + 1
+	chromeLines := termstyle.Height(title) + termstyle.Height(tabBar) + termstyle.Height(divider) + termstyle.Height(helpLine) + 1
 	if banner != "" {
-		chromeLines += lipgloss.Height(banner)
+		chromeLines += termstyle.Height(banner)
 	}
 	bodyHeight := max(6, g.innerH-chromeLines)
 
@@ -1030,28 +1049,28 @@ func (s *ProviderStudio) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 	case studioTabImportBundle:
 		body = s.drawImportBundleTab(g.innerWidth, bodyHeight)
 	}
-	bodyBox := lipgloss.NewStyle().Width(g.innerWidth).Height(bodyHeight).MaxHeight(bodyHeight).Render(body)
+	bodyBox := termstyle.NewStyle().Width(g.innerWidth).Height(bodyHeight).MaxHeight(bodyHeight).Render(body)
 
 	parts := []string{title, tabBar, divider}
 	if banner != "" {
 		parts = append(parts, banner)
 	}
 	parts = append(parts, bodyBox, helpLine)
-	content := lipgloss.JoinVertical(lipgloss.Left, parts...)
+	content := termstyle.JoinVertical(termstyle.Left, parts...)
 	drawFullScreenView(scr, area, t.Background, g.padX, g.padY, content)
 	return nil
 }
 
 func (s *ProviderStudio) drawTwoPane(innerWidth, bodyHeight int, left, right string) string {
 	if innerWidth < 68 {
-		return lipgloss.NewStyle().Width(innerWidth).MaxHeight(bodyHeight).Render(left)
+		return termstyle.NewStyle().Width(innerWidth).MaxHeight(bodyHeight).Render(left)
 	}
 	leftW := (innerWidth - 3) / 2
 	rightW := innerWidth - leftW - 3
-	leftBox := lipgloss.NewStyle().Width(leftW).Height(bodyHeight).MaxHeight(bodyHeight).Render(left)
+	leftBox := termstyle.NewStyle().Width(leftW).Height(bodyHeight).MaxHeight(bodyHeight).Render(left)
 	sep := s.com.Styles.Dialog.SecondaryText.Render(strings.Repeat("│\n", max(0, bodyHeight-1)) + "│")
-	rightBox := lipgloss.NewStyle().Width(rightW).Height(bodyHeight).MaxHeight(bodyHeight).PaddingLeft(1).Render(right)
-	return lipgloss.JoinHorizontal(lipgloss.Top, leftBox, " ", sep, " ", rightBox)
+	rightBox := termstyle.NewStyle().Width(rightW).Height(bodyHeight).MaxHeight(bodyHeight).PaddingLeft(1).Render(right)
+	return termstyle.JoinHorizontal(termstyle.Top, leftBox, " ", sep, " ", rightBox)
 }
 
 func (s *ProviderStudio) drawInstalledTab(innerWidth, bodyHeight int) string {
@@ -1271,7 +1290,7 @@ func (s *ProviderStudio) drawCustomBuilderTab(innerWidth, bodyHeight int) string
 		"",
 		"  " + btn,
 	}
-	return lipgloss.NewStyle().Width(innerWidth).MaxHeight(bodyHeight).Render(strings.Join(lines, "\n"))
+	return termstyle.NewStyle().Width(innerWidth).MaxHeight(bodyHeight).Render(strings.Join(lines, "\n"))
 }
 
 func (s *ProviderStudio) drawImportBundleTab(innerWidth, bodyHeight int) string {

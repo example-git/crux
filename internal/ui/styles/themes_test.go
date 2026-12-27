@@ -5,7 +5,7 @@ import (
 	"math"
 	"testing"
 
-	"charm.land/lipgloss/v2"
+	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/stretchr/testify/require"
 )
 
@@ -13,10 +13,10 @@ func TestBrandHeadingContrastPreservesDecorativeColors(t *testing.T) {
 	for _, hex := range []string{"#1B3B8B", "#1E8E3E", "#000000", "#202026", "#7FC4FF", "#FF8A3D"} {
 		t.Run(hex, func(t *testing.T) {
 			theme := CharmtonePantera()
-			gradientA := lipgloss.Color(hex)
-			gradientB := lipgloss.Color("#8CE99A")
+			gradientA := termstyle.Color(hex)
+			gradientB := termstyle.Color("#8CE99A")
 			ApplyBrandAccents(&theme, gradientA, gradientB, gradientB)
-			for _, style := range []lipgloss.Style{theme.Dialog.Title, theme.Dialog.TitleText, theme.Dialog.PrimaryText} {
+			for _, style := range []termstyle.Style{theme.Dialog.Title, theme.Dialog.TitleText, theme.Dialog.PrimaryText} {
 				foreground := style.GetForeground()
 				require.GreaterOrEqual(t, testContrast(foreground, theme.Background), 4.5)
 				if testContrast(gradientA, theme.Background) >= 4.5 {
@@ -35,11 +35,11 @@ func TestBrandHeadingContrastPreservesDecorativeColors(t *testing.T) {
 
 func TestSecondaryAndSelectedTextContrast(t *testing.T) {
 	theme := CharmtonePantera()
-	for _, style := range []lipgloss.Style{theme.Dialog.SecondaryText, theme.Tool.SummaryMeta, theme.Tool.StateWaiting, theme.Tool.ParamKey} {
+	for _, style := range []termstyle.Style{theme.Dialog.SecondaryText, theme.Tool.SummaryMeta, theme.Tool.StateWaiting, theme.Tool.ParamKey} {
 		require.GreaterOrEqual(t, testContrast(style.GetForeground(), theme.Tool.SummaryPanel.GetBackground()), 4.5)
 	}
-	ApplyBrandAccents(&theme, lipgloss.Color("#1B3B8B"), lipgloss.Color("#7FC4FF"), lipgloss.Color("#7FC4FF"))
-	for _, style := range []lipgloss.Style{theme.Dialog.ListItem.InfoFocused, theme.Dialog.Sessions.InfoFocused} {
+	ApplyBrandAccents(&theme, termstyle.Color("#1B3B8B"), termstyle.Color("#7FC4FF"), termstyle.Color("#7FC4FF"))
+	for _, style := range []termstyle.Style{theme.Dialog.ListItem.InfoFocused, theme.Dialog.Sessions.InfoFocused} {
 		require.GreaterOrEqual(t, testContrast(style.GetForeground(), theme.Dialog.SelectedItem.GetBackground()), 4.5)
 	}
 }

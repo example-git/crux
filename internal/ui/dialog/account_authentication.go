@@ -6,9 +6,9 @@ import (
 	"reflect"
 	"strings"
 
-	"github.com/example-git/crux/foundation/bubbles/key"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/tuiloop"
+	"github.com/example-git/crux/foundation/tuiwidgets/key"
 	"github.com/example-git/crux/internal/providerauth"
 	"github.com/example-git/crux/internal/ui/common"
 	"github.com/example-git/crux/internal/ui/list"
@@ -149,8 +149,8 @@ type (
 	}
 )
 
-func (d *AccountAuthentication) HandleMsg(msg tea.Msg) Action {
-	kp, ok := msg.(tea.KeyPressMsg)
+func (d *AccountAuthentication) HandleMsg(msg tuiloop.Msg) Action {
+	kp, ok := msg.(tuiloop.KeyPressMsg)
 	if !ok {
 		return nil
 	}
@@ -186,11 +186,11 @@ func (d *AccountAuthentication) HandleMsg(msg tea.Msg) Action {
 	return d.handleFilter(kp)
 }
 
-func (d *AccountAuthentication) Cursor() *tea.Cursor {
+func (d *AccountAuthentication) Cursor() *tuiloop.Cursor {
 	return InputCursor(d.com.Styles, d.input.Cursor())
 }
 
-func (d *AccountAuthentication) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
+func (d *AccountAuthentication) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
 	title := "Switch Account"
 	if d.id == LogoutID {
 		title = "Log Out"

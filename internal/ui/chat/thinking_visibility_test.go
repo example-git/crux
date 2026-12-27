@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/internal/message"
 	"github.com/example-git/crux/internal/ui/anim"
 	"github.com/example-git/crux/internal/ui/styles"
@@ -54,7 +54,7 @@ func TestSingleNonblankThinkingLineStaysVisible(t *testing.T) {
 					require.Contains(t, plain, "One thought")
 					require.Len(t, lines, 3)
 				}
-				require.Equal(t, lipgloss.Height(rendered), item.thinkingBoxHeight)
+				require.Equal(t, termstyle.Height(rendered), item.thinkingBoxHeight)
 				require.False(t, item.ToggleExpanded())
 				require.False(t, item.HandleMouseClick(ansi.MouseLeft, 4, 0))
 			}

@@ -12,8 +12,8 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/client"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/proto"
@@ -61,8 +61,8 @@ func TestAuthenticationPickerConstructionAndInputArePure(t *testing.T) {
 	for _, d := range []*AccountAuthentication{NewAccountSwitcher(com).AuthenticationState(), NewLogout(com).AuthenticationState()} {
 		require.True(t, d.loading)
 		require.Empty(t, d.list.FilteredItems())
-		require.Nil(t, d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter}))
-		d.Draw(uv.NewScreenBuffer(80, 24), uv.Rect(0, 0, 80, 24))
+		require.Nil(t, d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter}))
+		d.Draw(termbuf.NewScreenBuffer(80, 24), termbuf.Rect(0, 0, 80, 24))
 		fixture := authenticationRowsFixture()
 		generation := d.BeginRead()
 		rows, err := LoadAuthenticationRows(t.Context(), fixture, false)
@@ -71,12 +71,12 @@ func TestAuthenticationPickerConstructionAndInputArePure(t *testing.T) {
 		require.Empty(t, d.list.FilteredItems())
 		require.False(t, d.CompleteRead(generation-1, rows, nil))
 		require.True(t, d.CompleteRead(generation, rows, nil))
-		action, ok := d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter}).(ActionAuthenticationSelect)
+		action, ok := d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter}).(ActionAuthenticationSelect)
 		require.True(t, ok)
 		require.Equal(t, fixture.accounts.Target, action.Row.Target)
 		require.Equal(t, "opaque-account", action.Row.AccountID)
 		d.SetOperation("pending", true, false)
-		require.Nil(t, d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter}))
+		require.Nil(t, d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter}))
 	}
 }
 
@@ -177,7 +177,7 @@ func TestAuthenticationRowsThroughWorkspaceSDK(t *testing.T) {
 	require.EqualValues(t, 2, calls.Load())
 	require.Empty(t, d.list.FilteredItems())
 	require.True(t, d.CompleteRead(generation, rows, nil))
-	action := d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter}).(ActionAuthenticationSelect)
+	action := d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter}).(ActionAuthenticationSelect)
 	require.Equal(t, fixture.accounts.Target, action.Row.Target)
 	require.Equal(t, "opaque-account", action.Row.AccountID)
 }
@@ -187,8 +187,8 @@ func TestAuthenticationRecoveryHintsRemainVisible(t *testing.T) {
 	d := NewAccountSwitcher(&common.Common{Styles: &theme}).AuthenticationState()
 	d.CompleteRead(d.Generation(), nil, nil)
 	d.SetOperation("Authentication result could not be confirmed. "+strings.Repeat("Detailed local progress. ", 20), false, true)
-	screen := uv.NewScreenBuffer(80, 24)
-	d.Draw(screen, uv.Rect(0, 0, 80, 24))
+	screen := termbuf.NewScreenBuffer(80, 24)
+	d.Draw(screen, termbuf.Rect(0, 0, 80, 24))
 	output := ansi.Strip(screen.String())
 	require.Contains(t, output, "ctrl+t")
 	require.Contains(t, output, "retry original")
@@ -203,14 +203,14 @@ func TestAuthenticationPublicationRecoveryKeysAndHints(t *testing.T) {
 	d.CompleteRead(d.Generation(), nil, nil)
 	d.SetOperation("Authentication result could not be confirmed. "+strings.Repeat("Saved progress details. ", 20), false, true)
 	d.SetRecovery(true, true)
-	require.Equal(t, ActionAuthenticationRecover{Dialog: d}, d.HandleMsg(tea.KeyPressMsg{Code: 'r', Mod: tea.ModAlt}))
-	require.Equal(t, ActionAuthenticationRecover{Dialog: d, Retry: true}, d.HandleMsg(tea.KeyPressMsg{Code: 't', Mod: tea.ModAlt}))
-	screen := uv.NewScreenBuffer(80, 24)
-	d.Draw(screen, uv.Rect(0, 0, 80, 24))
+	require.Equal(t, ActionAuthenticationRecover{Dialog: d}, d.HandleMsg(tuiloop.KeyPressMsg{Code: 'r', Mod: tuiloop.ModAlt}))
+	require.Equal(t, ActionAuthenticationRecover{Dialog: d, Retry: true}, d.HandleMsg(tuiloop.KeyPressMsg{Code: 't', Mod: tuiloop.ModAlt}))
+	screen := termbuf.NewScreenBuffer(80, 24)
+	d.Draw(screen, termbuf.Rect(0, 0, 80, 24))
 	output := ansi.Strip(screen.String())
 	require.Contains(t, output, "Alt+R attempt recovery")
 	require.Contains(t, output, "Alt+T retry recovery")
 	d.SetOperation("Waiting for recovery…", true, true)
-	require.NotEqual(t, ActionAuthenticationRecover{Dialog: d}, d.HandleMsg(tea.KeyPressMsg{Code: 'r', Mod: tea.ModAlt}))
-	require.NotEqual(t, ActionAuthenticationRecover{Dialog: d, Retry: true}, d.HandleMsg(tea.KeyPressMsg{Code: 't', Mod: tea.ModAlt}))
+	require.NotEqual(t, ActionAuthenticationRecover{Dialog: d}, d.HandleMsg(tuiloop.KeyPressMsg{Code: 'r', Mod: tuiloop.ModAlt}))
+	require.NotEqual(t, ActionAuthenticationRecover{Dialog: d, Retry: true}, d.HandleMsg(tuiloop.KeyPressMsg{Code: 't', Mod: tuiloop.ModAlt}))
 }

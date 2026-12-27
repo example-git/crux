@@ -7,14 +7,14 @@ import (
 	"os"
 
 	"github.com/charmbracelet/x/ansi"
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/ui/anim"
 )
 
 // Spinner wraps the bubbles spinner for non-interactive mode
 type Spinner struct {
 	done chan struct{}
-	prog *tea.Program
+	prog *tuiloop.Program
 }
 
 type model struct {
@@ -22,17 +22,17 @@ type model struct {
 	anim   *anim.Anim
 }
 
-func (m model) Init() tea.Cmd  { return m.anim.Start() }
-func (m model) View() tea.View { return tea.NewView(m.anim.Render()) }
+func (m model) Init() tuiloop.Cmd  { return m.anim.Start() }
+func (m model) View() tuiloop.View { return tuiloop.NewView(m.anim.Render()) }
 
 // Update implements tea.Model.
-func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+func (m model) Update(msg tuiloop.Msg) (tuiloop.Model, tuiloop.Cmd) {
 	switch msg := msg.(type) {
-	case tea.KeyPressMsg:
+	case tuiloop.KeyPressMsg:
 		switch msg.String() {
 		case "ctrl+c", "esc":
 			m.cancel()
-			return m, tea.Quit
+			return m, tuiloop.Quit
 		}
 	case anim.StepMsg:
 		cmd := m.anim.Animate(msg)
@@ -48,7 +48,7 @@ func NewSpinner(ctx context.Context, cancel context.CancelFunc, animSettings ani
 		cancel: cancel,
 	}
 
-	p := tea.NewProgram(m, tea.WithOutput(os.Stderr), tea.WithContext(ctx))
+	p := tuiloop.NewProgram(m, tuiloop.WithOutput(os.Stderr), tuiloop.WithContext(ctx))
 
 	return &Spinner{
 		prog: p,
@@ -63,7 +63,7 @@ func (s *Spinner) Start() {
 		_, err := s.prog.Run()
 		// ensures line is cleared
 		fmt.Fprint(os.Stderr, ansi.EraseEntireLine)
-		if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, tea.ErrInterrupted) {
+		if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, tuiloop.ErrInterrupted) {
 			fmt.Fprintf(os.Stderr, "Error running spinner: %v\n", err)
 		}
 	}()

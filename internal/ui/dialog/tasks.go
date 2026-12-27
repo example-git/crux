@@ -8,13 +8,13 @@ import (
 	"strings"
 	"time"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/example-git/crux/foundation/bubbles/help"
-	"github.com/example-git/crux/foundation/bubbles/key"
-	"github.com/example-git/crux/foundation/bubbles/textinput"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
+	"github.com/example-git/crux/foundation/tuiwidgets/help"
+	"github.com/example-git/crux/foundation/tuiwidgets/key"
+	"github.com/example-git/crux/foundation/tuiwidgets/textinput"
 	"github.com/example-git/crux/internal/message"
 	"github.com/example-git/crux/internal/pubsub"
 	managedtask "github.com/example-git/crux/internal/task"
@@ -90,7 +90,7 @@ type Tasks struct {
 	actionRequest             uint64
 	panelLines                []string
 	panelMaxWidth             int
-	panelRect                 uv.Rectangle
+	panelRect                 termbuf.Rectangle
 	panelListStart            int
 	panelButtons              []taskPanelButton
 	panelNotificationsRequest uint64
@@ -116,7 +116,7 @@ type Tasks struct {
 	terminalXOffset           int
 	terminalContentWidth      int
 	terminalViewportHeight    int
-	terminalRect              uv.Rectangle
+	terminalRect              termbuf.Rectangle
 	keyMap                    struct {
 		Select        key.Binding
 		Next          key.Binding
@@ -161,16 +161,16 @@ func (d *Tasks) ID() string {
 	return TasksID
 }
 
-func (d *Tasks) InitialCmd() tea.Cmd {
+func (d *Tasks) InitialCmd() tuiloop.Cmd {
 	return d.loadCmd()
 }
 
-func (d *Tasks) loadCmd() tea.Cmd {
+func (d *Tasks) loadCmd() tuiloop.Cmd {
 	if d.panel && d.listLoading {
 		return nil
 	}
 	d.listLoading = true
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		tasks, err := d.com.Workspace.ListTasks(d.ctx)
 		if err != nil {
 			return tasksLoadedMsg{err: err}
@@ -179,7 +179,7 @@ func (d *Tasks) loadCmd() tea.Cmd {
 	}
 }
 
-func (d *Tasks) HandleMsg(msg tea.Msg) Action {
+func (d *Tasks) HandleMsg(msg tuiloop.Msg) Action {
 	switch msg := msg.(type) {
 	case taskPanelListTickMsg:
 		if d.panel && d.mode == taskDialogList && !d.loading {
@@ -246,14 +246,14 @@ func (d *Tasks) HandleMsg(msg tea.Msg) Action {
 				d.notifications = msg.notifications
 			}
 			d.replaceTask(msg.result.Task)
-			var commands []tea.Cmd
+			var commands []tuiloop.Cmd
 			if d.panel {
 				commands = append(commands, d.loadPanelNotifications(msg.result.Task))
 			}
 			if !msg.result.Task.State.Status.Terminal() {
 				commands = append(commands, scheduleTaskDetailRefresh(msg.result.Task.ID))
 			}
-			return ActionCmd{Cmd: tea.Batch(commands...)}
+			return ActionCmd{Cmd: tuiloop.Batch(commands...)}
 		}
 		if d.panel {
 			if task, ok := d.selectedTask(); ok {
@@ -351,17 +351,17 @@ func (d *Tasks) HandleMsg(msg tea.Msg) Action {
 			d.scrollTerminal(-int(msg.DeltaY))
 			d.scrollTerminalHorizontal(int(msg.DeltaX))
 		}
-	case tea.MouseClickMsg:
+	case tuiloop.MouseClickMsg:
 		if d.panel {
 			return d.handlePanelClick(msg)
 		}
-	case tea.MouseWheelMsg:
+	case tuiloop.MouseWheelMsg:
 		return d.handleMouseWheel(msg)
-	case tea.KeyPressMsg:
+	case tuiloop.KeyPressMsg:
 		return d.handleKey(msg)
 	default:
 		if d.mode == taskDialogContinue {
-			var cmd tea.Cmd
+			var cmd tuiloop.Cmd
 			d.input, cmd = d.input.Update(msg)
 			return ActionCmd{Cmd: cmd}
 		}
@@ -390,12 +390,12 @@ func (d *Tasks) scrollTerminalHorizontal(delta int) {
 	d.terminalXOffset = min(maximum, max(0, d.terminalXOffset+delta))
 }
 
-func (d *Tasks) handleMouseWheel(msg tea.MouseWheelMsg) Action {
+func (d *Tasks) handleMouseWheel(msg tuiloop.MouseWheelMsg) Action {
 	if d.panel && d.mode == taskDialogList && image.Pt(msg.X, msg.Y).In(d.terminalRect) {
 		switch msg.Button {
-		case tea.MouseWheelUp:
+		case tuiloop.MouseWheelUp:
 			d.selected = max(0, d.selected-1)
-		case tea.MouseWheelDown:
+		case tuiloop.MouseWheelDown:
 			d.selected = min(max(0, len(d.tasks)-1), d.selected+1)
 		}
 		return nil
@@ -405,15 +405,15 @@ func (d *Tasks) handleMouseWheel(msg tea.MouseWheelMsg) Action {
 		return nil
 	}
 	switch msg.Button {
-	case tea.MouseWheelUp:
+	case tuiloop.MouseWheelUp:
 		d.scrollTerminal(3)
-	case tea.MouseWheelDown:
+	case tuiloop.MouseWheelDown:
 		d.scrollTerminal(-3)
 	}
 	return nil
 }
 
-func (d *Tasks) handleTerminalKey(msg tea.KeyPressMsg) bool {
+func (d *Tasks) handleTerminalKey(msg tuiloop.KeyPressMsg) bool {
 	if !d.terminalFocused {
 		return false
 	}
@@ -441,7 +441,7 @@ func (d *Tasks) handleTerminalKey(msg tea.KeyPressMsg) bool {
 	return true
 }
 
-func (d *Tasks) handleKey(msg tea.KeyPressMsg) Action {
+func (d *Tasks) handleKey(msg tuiloop.KeyPressMsg) Action {
 	if d.panel && msg.String() == "ctrl+c" {
 		return ActionClose{}
 	}
@@ -471,12 +471,12 @@ func (d *Tasks) handleKey(msg tea.KeyPressMsg) Action {
 			d.actionErr = nil
 			d.actionRequest++
 			request := d.actionRequest
-			return ActionCmd{Cmd: func() tea.Msg {
+			return ActionCmd{Cmd: func() tuiloop.Msg {
 				continued, err := d.com.Workspace.ContinueTask(d.ctx, task.ID, task.Ownership.ParentSessionID, prompt)
 				return taskContinuedMsg{request: request, task: continued, err: err}
 			}}
 		default:
-			var cmd tea.Cmd
+			var cmd tuiloop.Cmd
 			d.input, cmd = d.input.Update(msg)
 			return ActionCmd{Cmd: cmd}
 		}
@@ -535,7 +535,7 @@ func (d *Tasks) handleKey(msg tea.KeyPressMsg) Action {
 				d.outputCancel()
 			}
 			request := d.actionRequest
-			return ActionCmd{Cmd: func() tea.Msg {
+			return ActionCmd{Cmd: func() tuiloop.Msg {
 				restarted, err := d.com.Workspace.RestartTask(d.ctx, task.ID)
 				return taskRestartedMsg{request: request, task: restarted, err: err}
 			}}
@@ -548,7 +548,7 @@ func (d *Tasks) handleKey(msg tea.KeyPressMsg) Action {
 			d.actionErr = nil
 			d.actionRequest++
 			request := d.actionRequest
-			return ActionCmd{Cmd: func() tea.Msg {
+			return ActionCmd{Cmd: func() tuiloop.Msg {
 				stopped, err := d.com.Workspace.StopTask(d.ctx, task.ID)
 				return taskStoppedMsg{request: request, task: stopped, err: err}
 			}}
@@ -620,8 +620,8 @@ func (d *Tasks) loadSelectedOutput(initial bool) Action {
 	}
 	d.actionErr = nil
 	panel := d.panel
-	var commands []tea.Cmd
-	commands = append(commands, func() tea.Msg {
+	var commands []tuiloop.Cmd
+	commands = append(commands, func() tuiloop.Msg {
 		result, err := d.com.Workspace.TaskOutput(ctx, task.ID, false, 0)
 		if err != nil {
 			return taskOutputLoadedMsg{request: request, result: result, err: err}
@@ -657,7 +657,7 @@ func (d *Tasks) loadSelectedOutput(initial bool) Action {
 		lines, maxWidth := prepareTaskPanelOutput(result, messages)
 		return taskOutputLoadedMsg{request: request, result: result, messages: messages, notifications: selectedNotifications, lines: lines, maxWidth: maxWidth}
 	})
-	return ActionCmd{Cmd: tea.Batch(commands...)}
+	return ActionCmd{Cmd: tuiloop.Batch(commands...)}
 }
 
 func (d *Tasks) selectedTask() (managedtask.View, bool) {
@@ -727,7 +727,7 @@ func (d *Tasks) dialogTitle() string {
 	return "Agent details"
 }
 
-func (d *Tasks) taskStatusStyle(status managedtask.Status) lipgloss.Style {
+func (d *Tasks) taskStatusStyle(status managedtask.Status) termstyle.Style {
 	styles := d.com.Styles.Dialog.TaskStatus
 	switch status {
 	case managedtask.StatusPending:
@@ -743,17 +743,17 @@ func (d *Tasks) taskStatusStyle(status managedtask.Status) lipgloss.Style {
 	case managedtask.StatusLost:
 		return styles.Lost
 	default:
-		return lipgloss.NewStyle()
+		return termstyle.NewStyle()
 	}
 }
 
-func (d *Tasks) updateTerminalRect(area uv.Rectangle, view string) {
-	d.terminalRect = uv.Rectangle{}
+func (d *Tasks) updateTerminalRect(area termbuf.Rectangle, view string) {
+	d.terminalRect = termbuf.Rectangle{}
 	task, ok := d.selectedTask()
 	if d.mode != taskDialogDetail || !ok || task.Type != managedtask.TypeShell {
 		return
 	}
-	viewWidth, viewHeight := lipgloss.Size(view)
+	viewWidth, viewHeight := termstyle.Size(view)
 	center := common.CenterRect(area, min(viewWidth, area.Dx()), min(viewHeight, area.Dy()))
 	lines := strings.Split(ansi.Strip(view), "\n")
 	for index, line := range lines {
@@ -762,15 +762,15 @@ func (d *Tasks) updateTerminalRect(area uv.Rectangle, view string) {
 		if left < 0 || right <= left {
 			continue
 		}
-		x := center.Min.X + lipgloss.Width(line[:left])
-		panelWidth := lipgloss.Width(line[left : right+len("┐")])
+		x := center.Min.X + termstyle.Width(line[:left])
+		panelWidth := termstyle.Width(line[left : right+len("┐")])
 		top := center.Min.Y + index
 		d.terminalRect = image.Rect(x, top, x+panelWidth, top+d.terminalViewportHeight+2)
 		return
 	}
 }
 
-func (d *Tasks) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
+func (d *Tasks) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
 	t := d.com.Styles
 	width := max(0, min(tasksDialogMaxWidth, area.Dx()-t.Dialog.View.GetHorizontalBorderSize()))
 	height := max(0, min(tasksDialogMaxHeight, area.Dy()-t.Dialog.View.GetVerticalBorderSize()))
@@ -798,7 +798,7 @@ func (d *Tasks) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 	}
 	renderContext.Help = renderDialogHelp(t, &d.help, d, innerWidth)
 	view := renderContext.Render()
-	var cursor *tea.Cursor
+	var cursor *tuiloop.Cursor
 	if d.mode == taskDialogContinue {
 		cursor = InputCursor(t, d.input.Cursor())
 	}
@@ -945,7 +945,7 @@ func (d *Tasks) drawShellDetail(width, height int, task managedtask.View) string
 	if task.State.LostReason != "" {
 		outcome = append(outcome, "Lost: "+task.State.LostReason)
 	}
-	usedHeight := len(metadata) + lipgloss.Height(commandPanel) + len(outcome) + 2
+	usedHeight := len(metadata) + termstyle.Height(commandPanel) + len(outcome) + 2
 	remaining := max(5, height-usedHeight)
 	parts := []string{strings.Join(metadata, "\n"), commandPanel}
 	if len(outcome) > 0 {
@@ -955,8 +955,8 @@ func (d *Tasks) drawShellDetail(width, height int, task managedtask.View) string
 	return strings.Join(parts, "\n")
 }
 
-func scheduleTaskDetailRefresh(taskID string) tea.Cmd {
-	return tea.Tick(taskDetailRefresh, func(time.Time) tea.Msg {
+func scheduleTaskDetailRefresh(taskID string) tuiloop.Cmd {
+	return tuiloop.Tick(taskDetailRefresh, func(time.Time) tuiloop.Msg {
 		return taskDetailTickMsg{taskID: taskID}
 	})
 }
@@ -1071,7 +1071,7 @@ func tailLines(lines []string, count int) []string {
 	return lines[len(lines)-count:]
 }
 
-func (d *Tasks) Cursor() *tea.Cursor {
+func (d *Tasks) Cursor() *tuiloop.Cursor {
 	if d.mode != taskDialogContinue {
 		return nil
 	}

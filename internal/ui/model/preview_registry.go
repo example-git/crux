@@ -35,6 +35,33 @@ var previewModalRegistry = []previewModalEntry{
 	{PreviewMenu{"reasoning", "Reasoning effort"}, func(p *Preview) (dialog.Dialog, error) { return dialog.NewReasoning(p.ui.com) }},
 	{PreviewMenu{"notifications", "Notification settings"}, func(p *Preview) (dialog.Dialog, error) { return dialog.NewNotifications(p.ui.com), nil }},
 	{PreviewMenu{"summarization", "Summarization settings"}, func(p *Preview) (dialog.Dialog, error) { return dialog.NewSummarization(p.ui.com), nil }},
+	{PreviewMenu{"settings", "Settings & Statistics"}, func(p *Preview) (dialog.Dialog, error) {
+		return dialog.NewSettings(p.ui.com, dialog.SettingsTabGeneral), nil
+	}},
+	{PreviewMenu{"settings-tools", "Settings · Tool Policies"}, func(p *Preview) (dialog.Dialog, error) {
+		return dialog.NewSettings(p.ui.com, dialog.SettingsTabTools), nil
+	}},
+	{PreviewMenu{"server-connections", "Server & Connections"}, func(p *Preview) (dialog.Dialog, error) {
+		return dialog.NewPreviewServerConnections(p.ui.com, dialog.ServerTabConnections), nil
+	}},
+	{PreviewMenu{"server-workspaces", "Server & Connections · Workspaces"}, func(p *Preview) (dialog.Dialog, error) {
+		return dialog.NewPreviewServerConnections(p.ui.com, dialog.ServerTabWorkspaces), nil
+	}},
+	{PreviewMenu{"server-daemon", "Server & Connections · Server Service"}, func(p *Preview) (dialog.Dialog, error) {
+		return dialog.NewPreviewServerConnections(p.ui.com, dialog.ServerTabLocalDaemon), nil
+	}},
+	{PreviewMenu{"server-pairing", "Server & Connections · Pair Incoming Clients"}, func(p *Preview) (dialog.Dialog, error) {
+		return dialog.NewPreviewServerConnections(p.ui.com, dialog.ServerTabHostPairing), nil
+	}},
+	{PreviewMenu{"server-menu", "Remote Server Workspaces"}, func(p *Preview) (dialog.Dialog, error) {
+		return dialog.NewPreviewServerMenu(p.ui.com.Styles, false), nil
+	}},
+	{PreviewMenu{"server-menu-browse", "Remote Server · Browse & Create"}, func(p *Preview) (dialog.Dialog, error) {
+		return dialog.NewPreviewServerMenu(p.ui.com.Styles, true), nil
+	}},
+	{PreviewMenu{"provider-studio", "Provider Studio"}, func(p *Preview) (dialog.Dialog, error) {
+		return dialog.NewProviderStudio(p.ui.com, false), nil
+	}},
 	{PreviewMenu{"quit", "Quit confirmation"}, func(p *Preview) (dialog.Dialog, error) { return dialog.NewQuit(p.ui.com), nil }},
 }
 

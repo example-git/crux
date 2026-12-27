@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/client"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/csync"
@@ -95,9 +95,9 @@ func selectInstructionNative(t *testing.T, instructions *dialog.Instructions) di
 	t.Helper()
 	// The existing three instruction-mode choices precede the native checkbox.
 	for range 3 {
-		require.Nil(t, instructions.HandleMsg(tea.KeyPressMsg{Code: tea.KeyDown}))
+		require.Nil(t, instructions.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyDown}))
 	}
-	return instructions.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter})
+	return instructions.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})
 }
 
 func TestInstructionMutationCompletionDeliveredThroughUI(t *testing.T) {
@@ -170,9 +170,9 @@ func TestInstructionProviderEditorExitPublishesBeforeRebuild(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			ui, ws, instructions := newInstructionMutationUI(t)
 			for range 4 {
-				instructions.HandleMsg(tea.KeyPressMsg{Code: tea.KeyDown})
+				instructions.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyDown})
 			}
-			action := instructions.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter}).(dialog.ActionCmd)
+			action := instructions.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter}).(dialog.ActionCmd)
 			prepared := action.Cmd().(dialog.ActionInstructionEditorPrepared)
 			require.NoError(t, prepared.Err)
 			require.NotNil(t, prepared.Cmd)

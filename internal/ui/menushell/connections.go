@@ -3,8 +3,8 @@ package menushell
 import (
 	"strings"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/ui/common"
 	"github.com/example-git/crux/internal/ui/dialog"
 	"github.com/example-git/crux/internal/ui/styles"
@@ -38,15 +38,15 @@ func (m *ConnectionsModel) Target() *dialog.ActionSwitchWorkspaceTarget {
 	return m.target
 }
 
-// Init implements [tea.Model].
-func (m *ConnectionsModel) Init() tea.Cmd {
+// Init implements [tuiloop.Model].
+func (m *ConnectionsModel) Init() tuiloop.Cmd {
 	m.overlay = dialog.NewOverlay(m.dlg)
 	return m.dlg.InitialCmd()
 }
 
-// Update implements [tea.Model].
-func (m *ConnectionsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if ws, ok := msg.(tea.WindowSizeMsg); ok {
+// Update implements [tuiloop.Model].
+func (m *ConnectionsModel) Update(msg tuiloop.Msg) (tuiloop.Model, tuiloop.Cmd) {
+	if ws, ok := msg.(tuiloop.WindowSizeMsg); ok {
 		m.width = ws.Width
 		m.height = ws.Height
 		return m, nil
@@ -60,26 +60,26 @@ func (m *ConnectionsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cp := a
 		m.target = &cp
 		m.done = true
-		return m, tea.Quit
+		return m, tuiloop.Quit
 	case dialog.ActionClose:
 		m.dlg.CloseResources()
 		m.done = true
-		return m, tea.Quit
+		return m, tuiloop.Quit
 	case dialog.ActionCmd:
 		return m, a.Cmd
 	}
 	return m, nil
 }
 
-// View implements [tea.Model].
-func (m *ConnectionsModel) View() tea.View {
-	var v tea.View
+// View implements [tuiloop.Model].
+func (m *ConnectionsModel) View() tuiloop.View {
+	var v tuiloop.View
 	v.AltScreen = true
 	v.BackgroundColor = m.styles.Background
 	v.WindowTitle = "crux connections"
-	v.MouseMode = tea.MouseModeCellMotion
+	v.MouseMode = tuiloop.MouseModeCellMotion
 
-	canvas := uv.NewScreenBuffer(m.width, m.height)
+	canvas := termbuf.NewScreenBuffer(m.width, m.height)
 	if m.overlay != nil {
 		v.Cursor = m.overlay.Draw(canvas, canvas.Bounds())
 	}

@@ -3,24 +3,24 @@ package model
 import (
 	"image"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/ui/common"
 	"github.com/example-git/crux/internal/ui/dialog"
 )
 
 type taskPanelReplyMsg struct {
 	panel *dialog.Tasks
-	msg   tea.Msg
+	msg   tuiloop.Msg
 }
 
-func wrapTaskPanelCmd(panel *dialog.Tasks, cmd tea.Cmd) tea.Cmd {
+func wrapTaskPanelCmd(panel *dialog.Tasks, cmd tuiloop.Cmd) tuiloop.Cmd {
 	if cmd == nil {
 		return nil
 	}
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		msg := cmd()
-		if batch, ok := msg.(tea.BatchMsg); ok {
-			commands := make(tea.BatchMsg, len(batch))
+		if batch, ok := msg.(tuiloop.BatchMsg); ok {
+			commands := make(tuiloop.BatchMsg, len(batch))
 			for i, child := range batch {
 				commands[i] = wrapTaskPanelCmd(panel, child)
 			}
@@ -34,7 +34,7 @@ func (m *UI) taskPanelVisible() bool {
 	return m.taskPanel != nil && !m.taskPanelHidden
 }
 
-func (m *UI) hideTaskPanel() tea.Cmd {
+func (m *UI) hideTaskPanel() tuiloop.Cmd {
 	m.cancelTaskPanelOpen()
 	m.taskPanelHidden = true
 	return m.restoreTaskPanelEditor()
@@ -45,7 +45,7 @@ func (m *UI) cancelTaskPanelOpen() {
 	m.taskPanelOpenPending = false
 }
 
-func (m *UI) restoreTaskPanelEditor() tea.Cmd {
+func (m *UI) restoreTaskPanelEditor() tuiloop.Cmd {
 	m.focus = uiFocusEditor
 	m.updateLayoutAndSize()
 	if m.activeInline != nil {
@@ -55,7 +55,7 @@ func (m *UI) restoreTaskPanelEditor() tea.Cmd {
 	return m.textarea.Focus()
 }
 
-func (m *UI) handleTaskPanelMsg(msg tea.Msg) tea.Cmd {
+func (m *UI) handleTaskPanelMsg(msg tuiloop.Msg) tuiloop.Cmd {
 	if m.taskPanel == nil {
 		return nil
 	}
@@ -78,21 +78,21 @@ func (m *UI) handleTaskPanelMsg(msg tea.Msg) tea.Cmd {
 	return nil
 }
 
-func (m *UI) routeTaskPanelInput(msg tea.Msg) (bool, tea.Cmd) {
+func (m *UI) routeTaskPanelInput(msg tuiloop.Msg) (bool, tuiloop.Cmd) {
 	if !m.taskPanelVisible() {
 		return false, nil
 	}
 	var point image.Point
 	switch event := msg.(type) {
-	case tea.PasteMsg:
+	case tuiloop.PasteMsg:
 		return true, m.handleTaskPanelMsg(msg)
-	case tea.MouseClickMsg:
+	case tuiloop.MouseClickMsg:
 		point = image.Pt(event.X, event.Y)
-	case tea.MouseReleaseMsg:
+	case tuiloop.MouseReleaseMsg:
 		point = image.Pt(event.X, event.Y)
-	case tea.MouseMotionMsg:
+	case tuiloop.MouseMotionMsg:
 		point = image.Pt(event.X, event.Y)
-	case tea.MouseWheelMsg:
+	case tuiloop.MouseWheelMsg:
 		point = image.Pt(event.X, event.Y)
 	case common.CoalescedWheelMsg:
 		point = image.Pt(event.Mouse.X, event.Mouse.Y)

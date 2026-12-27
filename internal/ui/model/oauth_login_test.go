@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/providerauth"
 	"github.com/example-git/crux/internal/providerregistry"
@@ -126,9 +126,9 @@ func newOAuthUI(t *testing.T) (*UI, *oauthUIWorkspace, dialog.ActionSelectModel)
 	return ui, ws, selection
 }
 
-func oauthUICommand(ws *oauthUIWorkspace, cmd tea.Cmd) []tea.Msg {
+func oauthUICommand(ws *oauthUIWorkspace, cmd tuiloop.Cmd) []tuiloop.Msg {
 	messages := runCheckedKeyCmd(ws.checkedKeyUIWorkspace, cmd)
-	var relevant []tea.Msg
+	var relevant []tuiloop.Msg
 	for _, msg := range messages {
 		switch msg.(type) {
 		case busyStateMsg, lspStatesMsg:
@@ -141,7 +141,7 @@ func oauthUICommand(ws *oauthUIWorkspace, cmd tea.Cmd) []tea.Msg {
 	return relevant
 }
 
-func oauthUIUpdate(ui *UI, ws *oauthUIWorkspace, msg tea.Msg) []tea.Msg {
+func oauthUIUpdate(ui *UI, ws *oauthUIWorkspace, msg tuiloop.Msg) []tuiloop.Msg {
 	// Status-dismissal timers are unrelated to login state transitions.
 	if _, ok := msg.(util.InfoMsg); ok {
 		return nil
@@ -153,7 +153,7 @@ func oauthUIUpdate(ui *UI, ws *oauthUIWorkspace, msg tea.Msg) []tea.Msg {
 	return oauthUICommand(ws, cmd)
 }
 
-func openOAuthUI(t *testing.T, ui *UI, ws *oauthUIWorkspace, selection dialog.ActionSelectModel) (*dialog.OAuthLogin, []tea.Msg) {
+func openOAuthUI(t *testing.T, ui *UI, ws *oauthUIWorkspace, selection dialog.ActionSelectModel) (*dialog.OAuthLogin, []tuiloop.Msg) {
 	t.Helper()
 	owner := providerauth.PublicOwner(selection.ProviderOwner)
 	messages := oauthUICommand(ws, ui.openOAuthAuthentication(&selection, &owner))
@@ -166,7 +166,7 @@ func openOAuthUI(t *testing.T, ui *UI, ws *oauthUIWorkspace, selection dialog.Ac
 	return d, messages
 }
 
-func settleOAuthUI(t *testing.T, ui *UI, ws *oauthUIWorkspace, messages []tea.Msg) {
+func settleOAuthUI(t *testing.T, ui *UI, ws *oauthUIWorkspace, messages []tuiloop.Msg) {
 	t.Helper()
 	for steps := 0; len(messages) > 0; steps++ {
 		require.Less(t, steps, 40, "UI commands must reach a wait or terminal result")
@@ -176,10 +176,10 @@ func settleOAuthUI(t *testing.T, ui *UI, ws *oauthUIWorkspace, messages []tea.Ms
 	}
 }
 
-func submitOAuthUI(t *testing.T, ui *UI, ws *oauthUIWorkspace, d *dialog.OAuthLogin, input string) []tea.Msg {
+func submitOAuthUI(t *testing.T, ui *UI, ws *oauthUIWorkspace, d *dialog.OAuthLogin, input string) []tuiloop.Msg {
 	t.Helper()
-	d.HandleMsg(tea.PasteMsg{Content: input})
-	action := d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter})
+	d.HandleMsg(tuiloop.PasteMsg{Content: input})
+	action := d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})
 	require.IsType(t, dialog.ActionOAuthLoginSubmit{}, action)
 	return oauthUICommand(ws, ui.handleDialogAction(action))
 }
@@ -266,7 +266,7 @@ func TestOAuthUIUnacknowledgedClosedOrStaleCompletionNeverContinues(t *testing.T
 			case "new-selection":
 				ui.modelSelectionGen++
 			}
-			settleOAuthUI(t, ui, ws, []tea.Msg{completed})
+			settleOAuthUI(t, ui, ws, []tuiloop.Msg{completed})
 			require.Zero(t, ws.preferredModelCalls)
 			require.Empty(t, ws.cancels, "dispatched completion survives dialog closure")
 		})
@@ -293,7 +293,7 @@ func TestOAuthUIRawPasteArrivesBeforeInlineEditorAndNormalization(t *testing.T) 
 		settleOAuthUI(t, ui, ws, messages)
 		ui.activeInline = dialog.NewQuestionForm(ui.com.Styles, question.Request{Questions: []question.Question{{ID: "unrelated", Type: question.TypeFreeText, Text: "An unrelated prompt"}}})
 		ui.focus = uiFocusEditor
-		oauthUIUpdate(ui, ws, tea.PasteMsg{Content: source})
+		oauthUIUpdate(ui, ws, tuiloop.PasteMsg{Content: source})
 		require.Equal(t, source, d.TakeSource(), "main UI must preserve original bytes before validation")
 		require.Empty(t, ws.submissions)
 		settleOAuthUI(t, ui, ws, oauthUICommand(ws, ui.handleDialogAction(dialog.ActionClose{})))
@@ -321,7 +321,7 @@ func TestOAuthUIUnavailableBeforeSaveAllowsExplicitReload(t *testing.T) {
 	d, messages := openOAuthUI(t, ui, ws, selection)
 	settleOAuthUI(t, ui, ws, messages)
 	require.True(t, ui.oauthLogins[ws].ended)
-	_, ok := d.HandleMsg(tea.KeyPressMsg{Code: 'n', Mod: tea.ModCtrl}).(dialog.ActionOAuthLoginReload)
+	_, ok := d.HandleMsg(tuiloop.KeyPressMsg{Code: 'n', Mod: tuiloop.ModCtrl}).(dialog.ActionOAuthLoginReload)
 	require.True(t, ok, "reload action must be reachable")
 	ws.failure = ""
 	reloaded := oauthUICommand(ws, ui.handleDialogAction(dialog.ActionOAuthLoginReload{Dialog: d}))
@@ -358,7 +358,7 @@ func TestOAuthUIGenericReloadReturnsToProviderPicker(t *testing.T) {
 	status := oauthUICommand(ws, ui.openLoginDialog())
 	settleOAuthUI(t, ui, ws, oauthUIUpdate(ui, ws, status[0]))
 	d := ui.dialog.Dialog(dialog.LoginID).(*dialog.OAuthLogin)
-	choice := d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter})
+	choice := d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})
 	settleOAuthUI(t, ui, ws, oauthUICommand(ws, ui.handleDialogAction(choice)))
 	require.True(t, ui.oauthLogins[ws].chooseProvider)
 	settleOAuthUI(t, ui, ws, oauthUICommand(ws, ui.handleDialogAction(dialog.ActionClose{})))
@@ -366,7 +366,7 @@ func TestOAuthUIGenericReloadReturnsToProviderPicker(t *testing.T) {
 	d = ui.dialog.Dialog(dialog.LoginID).(*dialog.OAuthLogin)
 	settleOAuthUI(t, ui, ws, oauthUICommand(ws, ui.handleDialogAction(dialog.ActionOAuthLoginReload{Dialog: d})))
 	d = ui.dialog.Dialog(dialog.LoginID).(*dialog.OAuthLogin)
-	require.IsType(t, dialog.ActionOAuthLoginSelect{}, d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter}))
+	require.IsType(t, dialog.ActionOAuthLoginSelect{}, d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter}))
 	require.Len(t, ws.begins, 1, "reload does not silently restart the previously chosen owner")
 }
 
@@ -431,6 +431,6 @@ func TestOAuthUIMissingRequestedOwnerIsReloadableWithoutSubstitution(t *testing.
 	require.Len(t, results, 1)
 	require.Contains(t, results[0].(util.InfoMsg).Msg, "original owner")
 	d := ui.dialog.Dialog(dialog.LoginID).(*dialog.OAuthLogin)
-	require.IsType(t, dialog.ActionOAuthLoginReload{}, d.HandleMsg(tea.KeyPressMsg{Code: 'n', Mod: tea.ModCtrl}))
+	require.IsType(t, dialog.ActionOAuthLoginReload{}, d.HandleMsg(tuiloop.KeyPressMsg{Code: 'n', Mod: tuiloop.ModCtrl}))
 	require.Empty(t, ws.begins)
 }

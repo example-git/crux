@@ -4,9 +4,9 @@ import (
 	"strings"
 	"testing"
 
-	"charm.land/glamour/v2"
-	glamouransi "charm.land/glamour/v2/ansi"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/mdrender"
+	mdansi "github.com/example-git/crux/foundation/mdrender/ansi"
 )
 
 // Blockquote continuation lines must keep the "│ " indent token and its
@@ -25,16 +25,16 @@ func TestBlockquoteWrappedLinesKeepIndentToken(t *testing.T) {
 		"plain trailing paragraph"
 
 	sty := CharmtonePantera()
-	for name, cfg := range map[string]glamouransi.StyleConfig{
+	for name, cfg := range map[string]mdansi.StyleConfig{
 		"markdown":      sty.Markdown,
 		"quietMarkdown": sty.QuietMarkdown,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			r, err := glamour.NewTermRenderer(
-				glamour.WithStyles(cfg),
-				glamour.WithWordWrap(width),
+			r, err := mdrender.NewTermRenderer(
+				mdrender.WithStyles(cfg),
+				mdrender.WithWordWrap(width),
 			)
 			if err != nil {
 				t.Fatal(err)

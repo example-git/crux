@@ -17,11 +17,21 @@ var (
 	connectionsRevokeForce     bool
 	connectionsRevokeOperation string
 	connectionsListProbe       bool
+	connectionsRemoveAll       bool
+	connectionsRemoveOffline   bool
+	connectionsRemoveForce     bool
 )
 
 var connectionsCmd = &cobra.Command{
 	Use:   "connections",
-	Short: "Manage authenticated network connections",
+	Short: "Manage saved client connections and server client authorizations",
+	Long: `Low-level CLI for inspecting and administering mTLS pairing state.
+
+For normal onboarding and connecting, prefer:
+  Server host (first time):  crux server setup
+  Server host (add client):  crux server pair
+  Client machine:            crux connect <name> --pair <setup-code>
+  Browse / open remote:      crux connect <name>   (or alt+c in the TUI)`,
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		defaultConn := readGlobalConfigString("options.default_connection")
 		if connectionsListProbe {
@@ -68,27 +78,107 @@ var connectionsCmd = &cobra.Command{
 }
 
 var connectionsRemoveCmd = &cobra.Command{
-	Use:     "remove <name>",
-	Aliases: []string{"rm", "delete"},
-	Short:   "Remove a saved client connection",
-	Args:    cobra.ExactArgs(1),
+	Use:     "remove [name...]",
+	GroupID: "client",
+	Aliases: []string{"rm", "delete", "del"},
+	Short:   "Remove one or more saved client connections (or --offline / --all)",
+	Args:    cobra.ArbitraryArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		name := strings.TrimSpace(args[0])
-		if err := connection.Remove(cmd.Context(), name); err != nil {
-			return err
+		if connectionsRemoveAll && connectionsRemoveOffline {
+			return errors.New("--all and --offline are mutually exclusive")
 		}
-		if readGlobalConfigString("options.default_connection") == name {
-			_ = clearGlobalDefaultConnection()
+		if (connectionsRemoveAll || connectionsRemoveOffline) && len(args) > 0 {
+			return errors.New("cannot specify connection names with --all or --offline")
 		}
-		cmd.Printf("Removed saved connection %s. (To revoke access on the server, run `crux connections revoke <client-name>` there.)\n", name)
+		if !connectionsRemoveAll && !connectionsRemoveOffline && len(args) == 0 {
+			return errors.New("specify at least one connection name, --offline, or --all")
+		}
+
+		ctx := commandContext(cmd)
+		var (
+			removed []string
+			err     error
+		)
+		switch {
+		case connectionsRemoveAll:
+			if !connectionsRemoveForce {
+				input, ok := cmd.InOrStdin().(*os.File)
+				if !ok || !term.IsTerminal(input.Fd()) {
+					return errors.New("removing all connections requires confirmation; rerun with --force in non-interactive use")
+				}
+				if _, err := fmt.Fprint(cmd.ErrOrStderr(), "Remove all saved client connections? [y/N] "); err != nil {
+					return err
+				}
+				answer, err := readEnrollmentApproval(ctx, input)
+				if err != nil {
+					return err
+				}
+				answer = strings.ToLower(strings.TrimSpace(answer))
+				if answer != "y" && answer != "yes" {
+					return errors.New("removal cancelled")
+				}
+			}
+			removed, err = connection.RemoveAll(ctx)
+			if err != nil {
+				return err
+			}
+			if len(removed) == 0 {
+				cmd.Println("No saved connections.")
+				return nil
+			}
+		case connectionsRemoveOffline:
+			results, probeErr := connection.ProbeAll(ctx)
+			if probeErr != nil {
+				return probeErr
+			}
+			var targets []string
+			for _, r := range results {
+				if !r.Authorized {
+					targets = append(targets, r.Name)
+				}
+			}
+			if len(targets) == 0 {
+				cmd.Println("No offline saved connections.")
+				return nil
+			}
+			removed, err = connection.RemoveMany(ctx, targets)
+			if err != nil {
+				return err
+			}
+		case len(args) == 1:
+			name := strings.TrimSpace(args[0])
+			if err := connection.Remove(ctx, name); err != nil {
+				return err
+			}
+			removed = []string{name}
+		default:
+			removed, err = connection.RemoveMany(ctx, args)
+			if err != nil {
+				return err
+			}
+		}
+
+		defaultConn := readGlobalConfigString("options.default_connection")
+		for _, name := range removed {
+			if defaultConn == name && defaultConn != "" {
+				_ = clearGlobalDefaultConnection()
+				break
+			}
+		}
+		if len(removed) == 1 {
+			cmd.Printf("Removed saved connection %s. (To revoke access on the server, run `crux connections revoke <client-name>` there.)\n", removed[0])
+		} else {
+			cmd.Printf("Removed %d saved connection(s): %s.\n", len(removed), strings.Join(removed, ", "))
+		}
 		return nil
 	},
 }
 
 var connectionsRenameCmd = &cobra.Command{
-	Use:   "rename <old-name> <new-name>",
-	Short: "Rename a saved client connection",
-	Args:  cobra.ExactArgs(2),
+	Use:     "rename <old-name> <new-name>",
+	GroupID: "client",
+	Short:   "Rename a saved client connection",
+	Args:    cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		oldName := strings.TrimSpace(args[0])
 		newName := strings.TrimSpace(args[1])
@@ -104,9 +194,10 @@ var connectionsRenameCmd = &cobra.Command{
 }
 
 var connectionsTestCmd = &cobra.Command{
-	Use:   "test [name]",
-	Short: "Probe reachability and mTLS authorization for saved connections",
-	Args:  cobra.MaximumNArgs(1),
+	Use:     "test [name]",
+	GroupID: "client",
+	Short:   "Probe reachability and mTLS authorization for saved connections",
+	Args:    cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		var (
 			results []connection.ProbeResult
@@ -145,9 +236,10 @@ var connectionsTestCmd = &cobra.Command{
 }
 
 var connectionsServerInitCmd = &cobra.Command{
-	Use:   "server-init",
-	Short: "Create the server identity and print its public pairing code",
-	Args:  cobra.NoArgs,
+	Use:     "server-init",
+	GroupID: "manual",
+	Short:   "Create the server identity and print its public pairing code",
+	Args:    cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		code, err := connection.EnsureServerIdentity(cmd.Context())
 		if err != nil {
@@ -159,9 +251,10 @@ var connectionsServerInitCmd = &cobra.Command{
 }
 
 var connectionsAddCmd = &cobra.Command{
-	Use:   "add <name> <tcp://host:port> <server-pairing-code>",
-	Short: "Save a server and create a client identity",
-	Args:  cobra.ExactArgs(3),
+	Use:     "add <name> <tcp://host:port> <server-pairing-code>",
+	GroupID: "manual",
+	Short:   "Save a server and create a client identity",
+	Args:    cobra.ExactArgs(3),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		_, clientCode, err := connection.Add(cmd.Context(), args[0], args[1], args[2])
 		if err != nil {
@@ -173,9 +266,10 @@ var connectionsAddCmd = &cobra.Command{
 }
 
 var connectionsAuthorizeCmd = &cobra.Command{
-	Use:   "authorize <name> <client-pairing-code>",
-	Short: "Authorize a client public key on this server",
-	Args:  cobra.ExactArgs(2),
+	Use:     "authorize <name> <client-pairing-code>",
+	GroupID: "manual",
+	Short:   "Authorize a client public key on this server",
+	Args:    cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if err := connection.AuthorizeClientWithApproval(cmd.Context(), args[0], args[1], commandEnrollmentApprover(cmd)); err != nil {
 			return err
@@ -186,9 +280,10 @@ var connectionsAuthorizeCmd = &cobra.Command{
 }
 
 var connectionsPairCmd = &cobra.Command{
-	Use:   "pair <name> <setup-code>",
-	Short: "Pair with a server using a one-time setup code",
-	Args:  cobra.ExactArgs(2),
+	Use:     "pair <name> <setup-code>",
+	GroupID: "client",
+	Short:   "Pair with a server using a one-time setup code",
+	Args:    cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		saved, err := connection.Pair(cmd.Context(), args[0], args[1])
 		if err != nil {
@@ -203,9 +298,10 @@ var connectionsPairCmd = &cobra.Command{
 }
 
 var connectionsAuthorizedCmd = &cobra.Command{
-	Use:   "authorized",
-	Short: "List clients authorized by this server",
-	Args:  cobra.NoArgs,
+	Use:     "authorized",
+	GroupID: "server",
+	Short:   "List clients authorized by this server",
+	Args:    cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		clients, err := connection.ListAuthorizationRecords(cmd.Context())
 		if err != nil {
@@ -230,9 +326,10 @@ var connectionsAuthorizedCmd = &cobra.Command{
 }
 
 var connectionsRevokeCmd = &cobra.Command{
-	Use:   "revoke <name>",
-	Short: "Revoke a client authorized by this server",
-	Args:  cobra.ExactArgs(1),
+	Use:     "revoke <name>",
+	GroupID: "server",
+	Short:   "Revoke a client authorized by this server",
+	Args:    cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		name := strings.TrimSpace(args[0])
 		if !connectionsRevokeForce && connectionsRevokeOperation == "" {
@@ -293,7 +390,15 @@ func waitForPairedServer(ctx context.Context, saved connection.Connection) error
 }
 
 func init() {
+	connectionsCmd.AddGroup(
+		&cobra.Group{ID: "client", Title: "Client Connection Commands:"},
+		&cobra.Group{ID: "server", Title: "Server Authorization Commands:"},
+		&cobra.Group{ID: "manual", Title: "Offline / Manual Recovery Commands:"},
+	)
 	connectionsCmd.Flags().BoolVar(&connectionsListProbe, "probe", false, "Probe reachability and mTLS authorization while listing")
+	connectionsRemoveCmd.Flags().BoolVar(&connectionsRemoveAll, "all", false, "Remove all saved client connections")
+	connectionsRemoveCmd.Flags().BoolVar(&connectionsRemoveOffline, "offline", false, "Probe and remove unreachable or unauthorized saved connections")
+	connectionsRemoveCmd.Flags().BoolVarP(&connectionsRemoveForce, "force", "f", false, "Skip interactive confirmation when --all is used")
 	connectionsRevokeCmd.Flags().BoolVarP(&connectionsRevokeForce, "force", "f", false, "Skip interactive revocation confirmation")
 	connectionsRevokeCmd.Flags().StringVar(&connectionsRevokeOperation, "operation", "", "Retry acknowledgement of an exact saved revocation operation")
 	connectionsCmd.AddCommand(

@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/providerauth"
 	"github.com/example-git/crux/internal/ui/dialog"
 	"github.com/example-git/crux/internal/workspace"
@@ -40,7 +40,7 @@ func dispatchRecoveryFromPicker(t *testing.T, ui *UI, ws *authenticationUIWorksp
 	if retry {
 		key = 't'
 	}
-	action := d.HandleMsg(tea.KeyPressMsg{Code: key, Mod: tea.ModAlt})
+	action := d.HandleMsg(tuiloop.KeyPressMsg{Code: key, Mod: tuiloop.ModAlt})
 	require.Equal(t, dialog.ActionAuthenticationRecover{Dialog: d, Retry: retry}, action)
 	messages := runAuthenticationCmd(ws, ui.handleDialogAction(action))
 	require.Len(t, messages, 1)
@@ -74,11 +74,11 @@ func TestAuthenticationUIRecoveryRetainsOriginalAndExactActions(t *testing.T) {
 			loaded := runAuthenticationCmd(base, ui.loadAuthenticationAccounts(d))
 			_, cmd = ui.Update(loaded[0])
 			runAuthenticationCmd(base, cmd)
-			selection := d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter})
+			selection := d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})
 			require.IsType(t, dialog.ActionAuthenticationSelect{}, selection)
 			require.Contains(t, authenticationInfo(runAuthenticationCmd(base, ui.handleDialogAction(selection))), "Resolve the original")
 			require.Same(t, original.operation, ui.authenticationOperations[ws])
-			retry := d.HandleMsg(tea.KeyPressMsg{Code: 't', Mod: tea.ModCtrl})
+			retry := d.HandleMsg(tuiloop.KeyPressMsg{Code: 't', Mod: tuiloop.ModCtrl})
 			messages := runAuthenticationCmd(base, ui.handleDialogAction(retry))
 			require.Len(t, messages, 1)
 			_, cmd = ui.Update(messages[0])
@@ -174,7 +174,7 @@ func TestAuthenticationUIPrewriteRejectionAllowsNewSelection(t *testing.T) {
 	_, cmd := ui.Update(failed)
 	runAuthenticationCmd(base, cmd)
 	require.False(t, failed.operation.blockNew)
-	prepared := runAuthenticationCmd(base, ui.handleDialogAction(d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter})))
+	prepared := runAuthenticationCmd(base, ui.handleDialogAction(d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})))
 	require.Len(t, prepared, 1)
 	require.IsType(t, authenticationPreparedMsg{}, prepared[0])
 	require.NotSame(t, failed.operation, ui.authenticationOperations[ws])

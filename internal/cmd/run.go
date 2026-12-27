@@ -11,9 +11,9 @@ import (
 	"syscall"
 	"time"
 
-	"charm.land/log/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/term"
+	"github.com/example-git/crux/foundation/termlog"
 	"github.com/example-git/crux/internal/agent"
 	"github.com/example-git/crux/internal/client"
 	"github.com/example-git/crux/internal/config"
@@ -137,7 +137,7 @@ crux run --continue "Follow up on your last response"
 			}
 
 			if verbose {
-				slog.SetDefault(slog.New(log.New(os.Stderr)))
+				slog.SetDefault(slog.New(termlog.New(os.Stderr)))
 			}
 
 			// Authenticated connection setup already resolved and admitted the
@@ -155,7 +155,7 @@ crux run --continue "Follow up on your last response"
 		defer cleanup()
 
 		if verbose {
-			slog.SetDefault(slog.New(log.New(os.Stderr)))
+			slog.SetDefault(slog.New(termlog.New(os.Stderr)))
 		}
 
 		appWs := ws.(*workspace.AppWorkspace)

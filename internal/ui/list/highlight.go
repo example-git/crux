@@ -4,23 +4,23 @@ import (
 	"image"
 	"strings"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/internal/stringext"
 )
 
 // DefaultHighlighter is the default highlighter function that applies inverse style.
-var DefaultHighlighter Highlighter = func(x, y int, c *uv.Cell) *uv.Cell {
+var DefaultHighlighter Highlighter = func(x, y int, c *termbuf.Cell) *termbuf.Cell {
 	if c == nil {
 		return c
 	}
-	c.Style.Attrs |= uv.AttrReverse
+	c.Style.Attrs |= termbuf.AttrReverse
 	return c
 }
 
 // Highlighter represents a function that defines how to highlight text.
-type Highlighter func(x, y int, c *uv.Cell) *uv.Cell
+type Highlighter func(x, y int, c *termbuf.Cell) *termbuf.Cell
 
 // HighlightContent returns the content with highlighted regions based on the specified parameters.
 func HighlightContent(content string, area image.Rectangle, startLine, startCol, endLine, endCol int) string {
@@ -31,7 +31,7 @@ func HighlightContent(content string, area image.Rectangle, startLine, startCol,
 		sb.WriteString(strings.TrimRight(row.String(), " "))
 		row.Reset()
 	}
-	HighlightBuffer(content, area, startLine, startCol, endLine, endCol, func(x, y int, c *uv.Cell) *uv.Cell {
+	HighlightBuffer(content, area, startLine, startCol, endLine, endCol, func(x, y int, c *termbuf.Cell) *termbuf.Cell {
 		pos.X = x
 		if pos.Y == -1 {
 			pos.Y = y
@@ -57,7 +57,7 @@ type HighlightSpan struct {
 	Line     int
 	StartCol int
 	EndCol   int
-	Style    uv.Style
+	Style    termbuf.Style
 }
 
 // HighlightSpans renders content with multiple single-line highlighted spans
@@ -74,9 +74,9 @@ func HighlightSpans(content string, area image.Rectangle, spans []HighlightSpan)
 		w = max(w, ansi.GraphemeWidth.StringWidth(line))
 	}
 	drawArea := image.Rect(0, 0, w, h)
-	buf := uv.NewScreenBuffer(w, h)
+	buf := termbuf.NewScreenBuffer(w, h)
 	buf.Method = ansi.GraphemeWidth
-	uv.NewStyledString(content).Draw(&buf, drawArea)
+	termbuf.NewStyledString(content).Draw(&buf, drawArea)
 
 	for _, span := range spans {
 		if span.Line < 0 || span.Line >= buf.Height() || span.StartCol < 0 || span.EndCol <= span.StartCol {
@@ -107,8 +107,8 @@ func Highlight(content string, area image.Rectangle, startLine, startCol, endLin
 }
 
 // HighlightBuffer highlights a region of text within the given content and
-// region, returning a [uv.ScreenBuffer].
-func HighlightBuffer(content string, area image.Rectangle, startLine, startCol, endLine, endCol int, highlighter Highlighter) *uv.ScreenBuffer {
+// region, returning a [termbuf.ScreenBuffer].
+func HighlightBuffer(content string, area image.Rectangle, startLine, startCol, endLine, endCol int, highlighter Highlighter) *termbuf.ScreenBuffer {
 	content = stringext.NormalizeSpace(content)
 
 	if startLine < 0 || startCol < 0 {
@@ -120,8 +120,8 @@ func HighlightBuffer(content string, area image.Rectangle, startLine, startCol, 
 	}
 
 	width, height := area.Dx(), area.Dy()
-	buf := uv.NewScreenBuffer(width, height)
-	styled := uv.NewStyledString(content)
+	buf := termbuf.NewScreenBuffer(width, height)
+	styled := termbuf.NewStyledString(content)
 	styled.Draw(&buf, area)
 
 	// Treat -1 as "end of content"
@@ -189,9 +189,9 @@ func HighlightBuffer(content string, area image.Rectangle, startLine, startCol, 
 	return &buf
 }
 
-// ToHighlighter converts a [lipgloss.Style] to a [Highlighter].
-func ToHighlighter(lgStyle lipgloss.Style) Highlighter {
-	return func(_ int, _ int, c *uv.Cell) *uv.Cell {
+// ToHighlighter converts a [termstyle.Style] to a [Highlighter].
+func ToHighlighter(lgStyle termstyle.Style) Highlighter {
+	return func(_ int, _ int, c *termbuf.Cell) *termbuf.Cell {
 		if c != nil {
 			c.Style = ToStyle(lgStyle)
 		}
@@ -199,9 +199,9 @@ func ToHighlighter(lgStyle lipgloss.Style) Highlighter {
 	}
 }
 
-// ToStyle converts an inline [lipgloss.Style] to a [uv.Style].
-func ToStyle(lgStyle lipgloss.Style) uv.Style {
-	var uvStyle uv.Style
+// ToStyle converts an inline [termstyle.Style] to a [termbuf.Style].
+func ToStyle(lgStyle termstyle.Style) termbuf.Style {
+	var uvStyle termbuf.Style
 
 	// Colors are already color.Color
 	uvStyle.Fg = lgStyle.GetForeground()
@@ -211,31 +211,31 @@ func ToStyle(lgStyle lipgloss.Style) uv.Style {
 	var attrs uint8
 
 	if lgStyle.GetBold() {
-		attrs |= uv.AttrBold
+		attrs |= termbuf.AttrBold
 	}
 
 	if lgStyle.GetItalic() {
-		attrs |= uv.AttrItalic
+		attrs |= termbuf.AttrItalic
 	}
 
 	if lgStyle.GetUnderline() {
-		uvStyle.Underline = uv.UnderlineSingle
+		uvStyle.Underline = termbuf.UnderlineSingle
 	}
 
 	if lgStyle.GetStrikethrough() {
-		attrs |= uv.AttrStrikethrough
+		attrs |= termbuf.AttrStrikethrough
 	}
 
 	if lgStyle.GetFaint() {
-		attrs |= uv.AttrFaint
+		attrs |= termbuf.AttrFaint
 	}
 
 	if lgStyle.GetBlink() {
-		attrs |= uv.AttrBlink
+		attrs |= termbuf.AttrBlink
 	}
 
 	if lgStyle.GetReverse() {
-		attrs |= uv.AttrReverse
+		attrs |= termbuf.AttrReverse
 	}
 
 	uvStyle.Attrs = attrs
@@ -245,7 +245,7 @@ func ToStyle(lgStyle lipgloss.Style) uv.Style {
 
 // AdjustArea adjusts the given area rectangle by subtracting margins, borders,
 // and padding from the style.
-func AdjustArea(area image.Rectangle, style lipgloss.Style) image.Rectangle {
+func AdjustArea(area image.Rectangle, style termstyle.Style) image.Rectangle {
 	topMargin, rightMargin, bottomMargin, leftMargin := style.GetMargin()
 	topBorder, rightBorder, bottomBorder, leftBorder := style.GetBorderTopSize(),
 		style.GetBorderRightSize(),

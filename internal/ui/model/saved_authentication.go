@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"time"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/providerauth"
 	"github.com/example-git/crux/internal/ui/dialog"
 	"github.com/example-git/crux/internal/ui/util"
@@ -45,7 +45,7 @@ func (m *UI) savedAuthenticationOpen(s *savedAuthenticationUI) bool {
 	return s != nil && s.workspace == m.com.Workspace && m.dialog.Dialog(dialog.SavedAuthenticationID) == s.dialog
 }
 
-func (m *UI) openSavedAuthentication() tea.Cmd {
+func (m *UI) openSavedAuthentication() tuiloop.Cmd {
 	capability, ok := m.com.Workspace.(workspace.ProviderAuthenticationSavedState)
 	if !ok || !capability.CanReconcileProviderAuthentication() {
 		return util.ReportError(errors.New("saved authentication reload and review requires the owning client workspace"))
@@ -114,7 +114,7 @@ func savedAuthenticationRows(snapshot providerauth.Snapshot) []dialog.SavedAuthe
 	return rows
 }
 
-func (m *UI) readSavedAuthentication(s *savedAuthenticationUI) tea.Cmd {
+func (m *UI) readSavedAuthentication(s *savedAuthenticationUI) tuiloop.Cmd {
 	if s.pending {
 		return nil
 	}
@@ -125,14 +125,14 @@ func (m *UI) readSavedAuthentication(s *savedAuthenticationUI) tea.Cmd {
 	s.cancel = cancel
 	s.message = "Reading current local saved status; no receiver publication or credential operation is performed."
 	m.showSavedAuthentication(s)
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		defer cancel()
 		snapshot, err := s.capability.SavedProviderAuthentication(ctx)
 		return savedAuthenticationReadMsg{s, attempt, snapshot, err}
 	}
 }
 
-func (m *UI) completeSavedAuthenticationRead(msg savedAuthenticationReadMsg) tea.Cmd {
+func (m *UI) completeSavedAuthenticationRead(msg savedAuthenticationReadMsg) tuiloop.Cmd {
 	s := msg.state
 	if s == nil || m.savedAuthentications[s.workspace] != s || !s.pending || s.attempt != msg.attempt {
 		return nil
@@ -155,7 +155,7 @@ func (m *UI) completeSavedAuthenticationRead(msg savedAuthenticationReadMsg) tea
 	return nil
 }
 
-func (m *UI) handleSavedAuthentication(action dialog.ActionSavedAuthentication) tea.Cmd {
+func (m *UI) handleSavedAuthentication(action dialog.ActionSavedAuthentication) tuiloop.Cmd {
 	s := m.savedAuthentication
 	if !m.savedAuthenticationOpen(s) || action.Dialog != s.dialog {
 		return nil
@@ -221,7 +221,7 @@ func (m *UI) handleSavedAuthentication(action dialog.ActionSavedAuthentication) 
 	return nil
 }
 
-func (m *UI) dispatchSavedAuthenticationReload(s *savedAuthenticationUI, retained *providerauth.ReloadRequest, target providerauth.Target) tea.Cmd {
+func (m *UI) dispatchSavedAuthenticationReload(s *savedAuthenticationUI, retained *providerauth.ReloadRequest, target providerauth.Target) tuiloop.Cmd {
 	s.pending = true
 	s.attempt++
 	attempt := s.attempt
@@ -233,7 +233,7 @@ func (m *UI) dispatchSavedAuthenticationReload(s *savedAuthenticationUI, retaine
 	if retained != nil {
 		request = *retained
 	}
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		defer cancel()
 		if retained == nil {
 			var id [16]byte
@@ -247,7 +247,7 @@ func (m *UI) dispatchSavedAuthenticationReload(s *savedAuthenticationUI, retaine
 	}
 }
 
-func (m *UI) completeSavedAuthenticationReload(msg savedAuthenticationReloadMsg) tea.Cmd {
+func (m *UI) completeSavedAuthenticationReload(msg savedAuthenticationReloadMsg) tuiloop.Cmd {
 	s := msg.state
 	if s == nil || m.savedAuthentications[s.workspace] != s || !s.pending || s.attempt != msg.attempt {
 		return nil

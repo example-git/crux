@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"testing"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/ui/notification"
 	"github.com/stretchr/testify/require"
 )
@@ -47,12 +47,12 @@ func TestNativeBackend_Send(t *testing.T) {
 	require.Nil(t, capturedIcon)
 }
 
-func extractRawString(t *testing.T, cmd tea.Cmd) string {
+func extractRawString(t *testing.T, cmd tuiloop.Cmd) string {
 	t.Helper()
 	require.NotNil(t, cmd)
 
 	msg := cmd()
-	raw, ok := msg.(tea.RawMsg)
+	raw, ok := msg.(tuiloop.RawMsg)
 	require.True(t, ok)
 
 	s, ok := raw.Msg.(string)

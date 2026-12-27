@@ -10,14 +10,14 @@ import (
 	"path/filepath"
 	"strings"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	fantasy "github.com/example-git/crux/foundation"
-	"github.com/example-git/crux/foundation/bubbles/key"
-	"github.com/example-git/crux/foundation/bubbles/textinput"
-	"github.com/example-git/crux/foundation/bubbles/viewport"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
+	"github.com/example-git/crux/foundation/tuiwidgets/key"
+	"github.com/example-git/crux/foundation/tuiwidgets/textinput"
+	"github.com/example-git/crux/foundation/tuiwidgets/viewport"
 	"github.com/example-git/crux/internal/agent"
 	"github.com/example-git/crux/internal/agent/prompt"
 	"github.com/example-git/crux/internal/config"
@@ -48,7 +48,7 @@ type ActionPreviewInstructions struct {
 type ActionPreviewInstructionSectionToggled struct {
 	ID       string
 	Disabled bool
-	Cmd      tea.Cmd
+	Cmd      tuiloop.Cmd
 }
 
 type instrItem struct {
@@ -279,21 +279,21 @@ func NewInstructions(com *common.Common) *Instructions {
 
 func (*Instructions) ID() string { return InstructionsID }
 
-func (d *Instructions) HandleMsg(msg tea.Msg) Action {
+func (d *Instructions) HandleMsg(msg tuiloop.Msg) Action {
 	switch msg := msg.(type) {
-	case tea.KeyPressMsg:
+	case tuiloop.KeyPressMsg:
 		if d.editingMetadata {
 			switch {
 			case key.Matches(msg, d.keyMap.Close):
 				d.editingMetadata = false
 				d.metadataInput.Blur()
 				return nil
-			case msg.Code == tea.KeyEnter:
+			case msg.Code == tuiloop.KeyEnter:
 				return d.saveMetadataValue()
 			case key.Matches(msg, d.keyMap.Reset):
 				return d.removeMetadataValue()
 			default:
-				var cmd tea.Cmd
+				var cmd tuiloop.Cmd
 				d.metadataInput, cmd = d.metadataInput.Update(msg)
 				return ActionCmd{Cmd: cmd}
 			}
@@ -319,7 +319,7 @@ func (d *Instructions) HandleMsg(msg tea.Msg) Action {
 		}
 	case common.CoalescedWheelMsg:
 		d.followCursor = false
-		d.viewport, _ = d.viewport.Update(tea.MouseWheelMsg(msg.Mouse))
+		d.viewport, _ = d.viewport.Update(tuiloop.MouseWheelMsg(msg.Mouse))
 	}
 	return nil
 }
@@ -455,7 +455,7 @@ type ActionInstructionMutationCompleted struct {
 
 type ActionInstructionEditorPrepared struct {
 	Operation InstructionOperation
-	Cmd       tea.Cmd
+	Cmd       tuiloop.Cmd
 	Err       error
 }
 
@@ -514,7 +514,7 @@ func (d *Instructions) mutate(mutation instructionMutation) Action {
 		return ActionCmd{Cmd: util.ReportError(err)}
 	}
 	ws := d.com.Workspace
-	return ActionCmd{Cmd: func() tea.Msg {
+	return ActionCmd{Cmd: func() tuiloop.Msg {
 		err := op.validateSelection(ws)
 		var controlState *config.RuntimeControlState
 		if err == nil {
@@ -608,8 +608,8 @@ func (d *Instructions) CompleteOperation(msg ActionInstructionMutationCompleted)
 }
 
 // ReloadEditedInstructions runs after the editor has returned successfully.
-func (op InstructionOperation) ReloadEditedInstructions(ws workspace.Workspace) tea.Cmd {
-	return func() tea.Msg {
+func (op InstructionOperation) ReloadEditedInstructions(ws workspace.Workspace) tuiloop.Cmd {
+	return func() tuiloop.Msg {
 		err := op.validateSelection(ws)
 		if err == nil && op.mutation.kind == instrProviderContextEdit {
 			if !op.ownerSet {
@@ -624,8 +624,8 @@ func (op InstructionOperation) ReloadEditedInstructions(ws workspace.Workspace) 
 
 // RebuildAgent re-reads the acknowledged configuration and checks the captured
 // selection again before invoking the workspace agent update.
-func (op InstructionOperation) RebuildAgent(ws workspace.Workspace) tea.Cmd {
-	return func() tea.Msg {
+func (op InstructionOperation) RebuildAgent(ws workspace.Workspace) tuiloop.Cmd {
+	return func() tuiloop.Msg {
 		if err := op.validateSelection(ws); err != nil {
 			return util.ReportError(err)()
 		}
@@ -636,9 +636,9 @@ func (op InstructionOperation) RebuildAgent(ws workspace.Workspace) tea.Cmd {
 	}
 }
 
-func (d *Instructions) previewInstructionsCmd() tea.Cmd {
+func (d *Instructions) previewInstructionsCmd() tuiloop.Cmd {
 	workspace := d.com.Workspace
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		snapshot, err := workspace.AgentInstructionSnapshot(context.Background())
 		if err != nil {
 			return util.ReportError(fmt.Errorf("failed to preview effective instructions: %w", err))()
@@ -695,7 +695,7 @@ func (d *Instructions) editFile(path, initialContent string) Action {
 		return ActionCmd{Cmd: util.ReportError(err)}
 	}
 	ws := d.com.Workspace
-	return ActionCmd{Cmd: func() tea.Msg {
+	return ActionCmd{Cmd: func() tuiloop.Msg {
 		prepared := ActionInstructionEditorPrepared{Operation: op}
 		if err := op.validateSelection(ws); err != nil {
 			prepared.Err = err
@@ -718,14 +718,14 @@ func (d *Instructions) editFile(path, initialContent string) Action {
 		if editorName == "" {
 			editorName = "vi"
 		}
-		prepared.Cmd = tea.ExecProcess(exec.CommandContext(context.Background(), editorName, path), func(err error) tea.Msg {
+		prepared.Cmd = tuiloop.ExecProcess(exec.CommandContext(context.Background(), editorName, path), func(err error) tuiloop.Msg {
 			return ActionInstructionEditorExited{Operation: op, Err: err}
 		})
 		return prepared
 	}}
 }
 
-func (d *Instructions) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
+func (d *Instructions) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
 	t := d.com.Styles
 	frameStyle := t.Dialog.View
 	dialogWidth := max(min(d.maxWidth, area.Dx()), 1)
@@ -747,7 +747,7 @@ func (d *Instructions) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 	}
 	title := t.Dialog.TitleText.Render("Instructions")
 	dialogHeight := max(area.Dy()-2, 1)
-	availableHeight := max(dialogHeight-frameStyle.GetVerticalFrameSize()-lipgloss.Height(title), 0)
+	availableHeight := max(dialogHeight-frameStyle.GetVerticalFrameSize()-termstyle.Height(title), 0)
 	showHint := availableHeight >= 3
 	if showHint {
 		availableHeight -= 2
@@ -856,7 +856,7 @@ func (d *Instructions) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 		hint := ansi.Truncate(hintText, innerWidth, "…")
 		parts = append(parts, "", t.Dialog.SecondaryText.Render(hint))
 	}
-	content := lipgloss.JoinVertical(lipgloss.Left, parts...)
+	content := termstyle.JoinVertical(termstyle.Left, parts...)
 	DrawCenter(scr, area, frameStyle.Width(dialogWidth).Render(content))
 	return nil
 }

@@ -4,17 +4,17 @@ import (
 	"cmp"
 	"strings"
 
-	"charm.land/lipgloss/v2"
-	"github.com/example-git/crux/foundation/bubbles/help"
-	"github.com/example-git/crux/foundation/bubbles/key"
-	"github.com/example-git/crux/foundation/bubbles/spinner"
-	"github.com/example-git/crux/foundation/bubbles/textinput"
-	"github.com/example-git/crux/foundation/bubbles/viewport"
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
+	"github.com/example-git/crux/foundation/tuiwidgets/help"
+	"github.com/example-git/crux/foundation/tuiwidgets/key"
+	"github.com/example-git/crux/foundation/tuiwidgets/spinner"
+	"github.com/example-git/crux/foundation/tuiwidgets/textinput"
+	"github.com/example-git/crux/foundation/tuiwidgets/viewport"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
 
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
 	"github.com/example-git/crux/internal/commands"
 	"github.com/example-git/crux/internal/ui/common"
 	"github.com/example-git/crux/internal/ui/util"
@@ -183,15 +183,15 @@ func (a *Arguments) findVisibleFieldByOffset(fromTop bool) int {
 }
 
 // HandleMsg implements Dialog.
-func (a *Arguments) HandleMsg(msg tea.Msg) Action {
+func (a *Arguments) HandleMsg(msg tuiloop.Msg) Action {
 	switch msg := msg.(type) {
 	case spinner.TickMsg:
 		if a.loading {
-			var cmd tea.Cmd
+			var cmd tuiloop.Cmd
 			a.spinner, cmd = a.spinner.Update(msg)
 			return ActionCmd{Cmd: cmd}
 		}
-	case tea.KeyPressMsg:
+	case tuiloop.KeyPressMsg:
 		switch {
 		case key.Matches(msg, a.keyMap.Close):
 			return ActionClose{}
@@ -199,7 +199,7 @@ func (a *Arguments) HandleMsg(msg tea.Msg) Action {
 			// If we're on the last input or there's only one input, submit.
 			if a.focused == len(a.inputs)-1 || len(a.inputs) == 1 {
 				args := make(map[string]string)
-				var warning tea.Cmd
+				var warning tuiloop.Cmd
 				for i, arg := range a.arguments {
 					args[arg.ID] = a.inputs[i].Value()
 					if arg.Required && strings.TrimSpace(a.inputs[i].Value()) == "" {
@@ -226,18 +226,18 @@ func (a *Arguments) HandleMsg(msg tea.Msg) Action {
 		case key.Matches(msg, a.keyMap.Previous):
 			a.focusInput(a.focused - 1)
 		default:
-			var cmd tea.Cmd
+			var cmd tuiloop.Cmd
 			a.inputs[a.focused], cmd = a.inputs[a.focused].Update(msg)
 			return ActionCmd{Cmd: cmd}
 		}
 	case common.CoalescedWheelMsg:
-		a.viewport, _ = a.viewport.Update(tea.MouseWheelMsg(msg.Mouse))
+		a.viewport, _ = a.viewport.Update(tuiloop.MouseWheelMsg(msg.Mouse))
 		// If focused field scrolled out of view, focus the visible field
 		if !a.isFieldVisible(a.focused) {
 			a.focusInput(a.findVisibleFieldByOffset(msg.DeltaY > 0))
 		}
-	case tea.PasteMsg:
-		var cmd tea.Cmd
+	case tuiloop.PasteMsg:
+		var cmd tuiloop.Cmd
 		a.inputs[a.focused], cmd = a.inputs[a.focused].Update(msg)
 		return ActionCmd{Cmd: cmd}
 	}
@@ -246,7 +246,7 @@ func (a *Arguments) HandleMsg(msg tea.Msg) Action {
 
 // Cursor returns the cursor position relative to the dialog.
 // we pass the description height to offset the cursor correctly.
-func (a *Arguments) Cursor(descriptionHeight int) *tea.Cursor {
+func (a *Arguments) Cursor(descriptionHeight int) *tuiloop.Cursor {
 	cursor := InputCursor(a.com.Styles, a.inputs[a.focused].Cursor())
 	if cursor == nil {
 		return nil
@@ -256,7 +256,7 @@ func (a *Arguments) Cursor(descriptionHeight int) *tea.Cursor {
 }
 
 // Draw implements Dialog.
-func (a *Arguments) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
+func (a *Arguments) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
 	s := a.com.Styles
 
 	dialogContentStyle := s.Dialog.Arguments.Content
@@ -289,8 +289,8 @@ func (a *Arguments) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 		}
 		label := labelStyle.Render(labelText)
 
-		labelWidth := lipgloss.Width(labelText)
-		placeholderWidth := lipgloss.Width(a.inputs[i].Placeholder)
+		labelWidth := termstyle.Width(labelText)
+		placeholderWidth := termstyle.Width(a.inputs[i].Placeholder)
 
 		inputWidth := max(placeholderWidth, labelWidth, minInputWidth)
 		inputWidth = min(inputWidth, min(possibleWidth, maxInputWidth))
@@ -298,16 +298,16 @@ func (a *Arguments) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 
 		inputLine := a.inputs[i].View()
 
-		field := lipgloss.JoinVertical(lipgloss.Left, label, inputLine, "")
+		field := termstyle.JoinVertical(termstyle.Left, label, inputLine, "")
 		fields = append(fields, field)
 	}
 
-	renderedFields := lipgloss.JoinVertical(lipgloss.Left, fields...)
+	renderedFields := termstyle.JoinVertical(termstyle.Left, fields...)
 
 	// Anchor width to the longest field, capped at maxInputWidth.
 	const scrollbarWidth = 1
-	width := lipgloss.Width(renderedFields)
-	height := lipgloss.Height(renderedFields)
+	width := termstyle.Width(renderedFields)
+	height := termstyle.Height(renderedFields)
 
 	// Use standard header
 	titleStyle := s.Dialog.Title
@@ -328,7 +328,7 @@ func (a *Arguments) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 		helpView = s.Dialog.HelpView.Width(width).Render(a.spinner.View() + " Generating Prompt...")
 	}
 
-	availableHeight := area.Dy() - s.Dialog.View.GetVerticalFrameSize() - dialogContentStyle.GetVerticalFrameSize() - lipgloss.Height(header) - lipgloss.Height(description) - lipgloss.Height(helpView) - 2 // extra spacing
+	availableHeight := area.Dy() - s.Dialog.View.GetVerticalFrameSize() - dialogContentStyle.GetVerticalFrameSize() - termstyle.Height(header) - termstyle.Height(description) - termstyle.Height(helpView) - 2 // extra spacing
 	viewportHeight := min(height, maxViewportHeight, availableHeight)
 
 	a.viewport.SetWidth(width) // -1 for scrollbar
@@ -342,10 +342,10 @@ func (a *Arguments) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 	}
 	contentParts = append(contentParts, content)
 
-	view := lipgloss.JoinVertical(
-		lipgloss.Left,
+	view := termstyle.JoinVertical(
+		termstyle.Left,
 		titleStyle.Render(header),
-		dialogContentStyle.Render(lipgloss.JoinVertical(lipgloss.Left, contentParts...)),
+		dialogContentStyle.Render(termstyle.JoinVertical(termstyle.Left, contentParts...)),
 		helpView,
 	)
 
@@ -353,7 +353,7 @@ func (a *Arguments) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 
 	descriptionHeight := 0
 	if a.description != "" {
-		descriptionHeight = lipgloss.Height(description)
+		descriptionHeight = termstyle.Height(description)
 	}
 	cur := a.Cursor(descriptionHeight)
 
@@ -362,7 +362,7 @@ func (a *Arguments) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 }
 
 // StartLoading implements [LoadingDialog].
-func (a *Arguments) StartLoading() tea.Cmd {
+func (a *Arguments) StartLoading() tuiloop.Cmd {
 	if a.loading {
 		return nil
 	}

@@ -5,10 +5,10 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
-	"github.com/example-git/crux/foundation/bubbles/help"
-	"github.com/example-git/crux/foundation/bubbles/key"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/tuiloop"
+	"github.com/example-git/crux/foundation/tuiwidgets/help"
+	"github.com/example-git/crux/foundation/tuiwidgets/key"
 	"github.com/example-git/crux/internal/ui/common"
 )
 
@@ -76,8 +76,8 @@ func (d *AuthenticationHistory) SetState(message string, pending bool) {
 	d.message, d.pending = message, pending
 }
 func (d *AuthenticationHistory) ShowDetails() { d.detail = true; d.scroll = 0; d.generation++ }
-func (d *AuthenticationHistory) HandleMsg(msg tea.Msg) Action {
-	kp, ok := msg.(tea.KeyPressMsg)
+func (d *AuthenticationHistory) HandleMsg(msg tuiloop.Msg) Action {
+	kp, ok := msg.(tuiloop.KeyPressMsg)
 	if !ok {
 		return nil
 	}
@@ -250,7 +250,7 @@ func (d *AuthenticationHistory) ShortHelp() []key.Binding {
 	return []key.Binding{add("enter", "open"), add("↑/↓", "select"), add("ctrl+r", "refresh"), add("ctrl+l", "saved"), add("esc", "close")}
 }
 func (d *AuthenticationHistory) FullHelp() [][]key.Binding { return [][]key.Binding{d.ShortHelp()} }
-func (d *AuthenticationHistory) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
+func (d *AuthenticationHistory) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
 	t := d.com.Styles
 	width := max(0, min(78, area.Dx()-t.Dialog.View.GetHorizontalBorderSize()))
 	inner := max(0, width-t.Dialog.View.GetHorizontalFrameSize())

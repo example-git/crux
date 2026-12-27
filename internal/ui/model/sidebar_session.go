@@ -7,8 +7,8 @@ import (
 	"unicode"
 
 	"github.com/charmbracelet/x/ansi"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/session"
 	"github.com/example-git/crux/internal/ui/common"
 	"github.com/example-git/crux/internal/workspace"
@@ -92,13 +92,13 @@ func (m *UI) sidebarDirectoryCanHover() bool {
 
 // Observe events before panel/dialog routing so leaving the strip always stops
 // its ticker. No mouse event means no hover and no animation command.
-func (m *UI) trackSidebarDirectoryHover(msg tea.Msg) {
+func (m *UI) trackSidebarDirectoryHover(msg tuiloop.Msg) {
 	s := &m.sidebarSession
 	switch msg := msg.(type) {
-	case tea.MouseMsg:
+	case tuiloop.MouseMsg:
 		mouse := msg.Mouse()
 		s.directoryHovered = m.sidebarDirectoryCanHover() && image.Pt(mouse.X, mouse.Y).In(s.directoryRect)
-	case tea.BlurMsg, tea.WindowSizeMsg:
+	case tuiloop.BlurMsg, tuiloop.WindowSizeMsg:
 		s.directoryHovered = false
 	}
 }
@@ -112,7 +112,7 @@ func (s *sidebarSessionState) stopTicker() {
 
 // The idle fast path does not even compose the sidebar. Only a hovered,
 // overflowing directory may schedule a tick, including on mouseless clients.
-func (m *UI) syncSidebarDirectoryTicker() tea.Cmd {
+func (m *UI) syncSidebarDirectoryTicker() tuiloop.Cmd {
 	s := &m.sidebarSession
 	if !m.sidebarDirectoryCanHover() {
 		s.setGeometry("", image.Rectangle{}, image.Rectangle{}, false)
@@ -135,11 +135,11 @@ func (m *UI) syncSidebarDirectoryTicker() tea.Cmd {
 	return sidebarDirectoryTick(s.tickGeneration, sidebarDirectoryPause)
 }
 
-func sidebarDirectoryTick(generation uint64, delay time.Duration) tea.Cmd {
-	return tea.Tick(delay, func(time.Time) tea.Msg { return sidebarDirectoryTickMsg{generation} })
+func sidebarDirectoryTick(generation uint64, delay time.Duration) tuiloop.Cmd {
+	return tuiloop.Tick(delay, func(time.Time) tuiloop.Msg { return sidebarDirectoryTickMsg{generation} })
 }
 
-func (m *UI) advanceSidebarDirectoryTicker(msg sidebarDirectoryTickMsg) tea.Cmd {
+func (m *UI) advanceSidebarDirectoryTicker(msg sidebarDirectoryTickMsg) tuiloop.Cmd {
 	s := &m.sidebarSession
 	if !s.ticking || !s.directoryHovered || !m.sidebarDirectoryCanHover() || msg.generation != s.tickGeneration {
 		return nil
@@ -176,7 +176,7 @@ func (s *sidebarSessionState) selectedID() string {
 
 // Run ahead of chat/inline/task-panel routing so dragging beyond the seven
 // characters still completes the sidebar gesture and never selects the chat.
-func (m *UI) routeSidebarSessionInput(msg tea.Msg) (bool, tea.Cmd) {
+func (m *UI) routeSidebarSessionInput(msg tuiloop.Msg) (bool, tuiloop.Cmd) {
 	s := &m.sidebarSession
 	if m.dialog != nil && m.dialog.HasDialogs() || m.state != uiChat || m.isCompact || m.session == nil {
 		if s.pressed || s.selectedID() != "" {
@@ -185,8 +185,8 @@ func (m *UI) routeSidebarSessionInput(msg tea.Msg) (bool, tea.Cmd) {
 		return false, nil
 	}
 	switch msg := msg.(type) {
-	case tea.MouseClickMsg:
-		if msg.Button != uv.MouseLeft {
+	case tuiloop.MouseClickMsg:
+		if msg.Button != termbuf.MouseLeft {
 			return false, nil
 		}
 		if s.id == "" || !image.Pt(msg.X, msg.Y).In(s.idRect) {
@@ -203,17 +203,17 @@ func (m *UI) routeSidebarSessionInput(msg tea.Msg) (bool, tea.Cmd) {
 		s.lastClick, s.lastClickX = time.Now(), msg.X
 		m.chat.ClearMouse()
 		return true, nil
-	case tea.MouseMotionMsg:
+	case tuiloop.MouseMotionMsg:
 		if s.pressed {
 			s.end = max(0, min(ansi.StringWidth(s.id), msg.X-s.idRect.Min.X))
 			return true, nil
 		}
-	case tea.MouseReleaseMsg:
-		if s.pressed && msg.Button == uv.MouseLeft {
+	case tuiloop.MouseReleaseMsg:
+		if s.pressed && msg.Button == termbuf.MouseLeft {
 			s.pressed = false
 			if s.selectedID() != "" {
 				generation := s.selectionGeneration
-				return true, tea.Tick(doubleClickThreshold, func(time.Time) tea.Msg { return copySidebarSessionIDMsg{generation} })
+				return true, tuiloop.Tick(doubleClickThreshold, func(time.Time) tuiloop.Msg { return copySidebarSessionIDMsg{generation} })
 			}
 			return true, nil
 		}
@@ -221,22 +221,22 @@ func (m *UI) routeSidebarSessionInput(msg tea.Msg) (bool, tea.Cmd) {
 	return false, nil
 }
 
-func (m *UI) copySidebarSessionID(msg copySidebarSessionIDMsg) tea.Cmd {
+func (m *UI) copySidebarSessionID(msg copySidebarSessionIDMsg) tuiloop.Cmd {
 	s := &m.sidebarSession
 	if msg.generation != s.selectionGeneration || s.pressed || s.selectedID() == "" || m.dialog.HasDialogs() || m.state != uiChat || m.isCompact || m.session == nil || s.id != session.ShortID(m.session.ID) || s.idRect.Empty() || m.sidebarCollapsed["session"] {
 		return nil
 	}
-	return common.CopyToClipboardWithCallback(s.selectedID(), "Selected text copied to clipboard", func() tea.Msg {
+	return common.CopyToClipboardWithCallback(s.selectedID(), "Selected text copied to clipboard", func() tuiloop.Msg {
 		return sidebarSessionIDCopiedMsg(msg)
 	})
 }
 
-func (m *UI) drawSidebarSessionSelection(scr uv.Screen) {
+func (m *UI) drawSidebarSessionSelection(scr termbuf.Screen) {
 	s := &m.sidebarSession
 	if selected := s.selectedID(); selected != "" && !s.idRect.Empty() {
 		rect := s.idRect
 		rect.Min.X += min(s.anchor, s.end)
 		rect.Max.X = rect.Min.X + ansi.StringWidth(selected)
-		uv.NewStyledString(m.com.Styles.TextSelection.Render(selected)).Draw(scr, rect)
+		termbuf.NewStyledString(m.com.Styles.TextSelection.Render(selected)).Draw(scr, rect)
 	}
 }

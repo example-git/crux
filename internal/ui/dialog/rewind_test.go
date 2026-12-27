@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/message"
 	"github.com/example-git/crux/internal/ui/common"
 	"github.com/example-git/crux/internal/ui/styles"
@@ -46,8 +46,8 @@ func TestRewindKeepsTaskNotificationWithReadableTitle(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, "ordinary prompt", ordinaryItem.title)
 
-	require.Nil(t, rewind.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter}))
-	action, ok := rewind.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter}).(ActionRewind)
+	require.Nil(t, rewind.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter}))
+	action, ok := rewind.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter}).(ActionRewind)
 	require.True(t, ok)
 	require.Equal(t, "notification", action.MessageID)
 	require.Equal(t, notification, action.Text)

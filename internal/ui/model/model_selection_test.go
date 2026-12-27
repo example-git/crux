@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/env"
 	"github.com/example-git/crux/internal/message"
@@ -84,7 +84,7 @@ func queuedSelectionFixture(t *testing.T) (*UI, *queuedSelectionWorkspace, dialo
 	return ui, ws, action, path
 }
 
-func singleSelectionCompletion(t *testing.T, command tea.Cmd) modelSelectionCompletedMsg {
+func singleSelectionCompletion(t *testing.T, command tuiloop.Cmd) modelSelectionCompletedMsg {
 	t.Helper()
 	var results []modelSelectionCompletedMsg
 	for _, message := range collectCommandMessages(command) {

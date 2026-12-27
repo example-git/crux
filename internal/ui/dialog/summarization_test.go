@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/ui/common"
 	"github.com/example-git/crux/internal/ui/styles"
@@ -29,26 +29,26 @@ func TestSummarizationFastModeToggle(t *testing.T) {
 	theme := styles.ThemeForProvider("")
 	d := NewSummarization(&common.Common{Workspace: ws, Styles: &theme})
 	require.True(t, d.fastMode)
-	d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyUp})
-	d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyUp})
+	d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyUp})
+	d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyUp})
 	require.Equal(t, 3, d.cursor)
-	d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter})
+	d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})
 	require.False(t, d.fastMode)
 	require.False(t, d.editing)
 	require.Equal(t, config.ScopeWorkspace, ws.scope)
 	require.Equal(t, "options.summarization_fast_mode", ws.field)
 	require.Equal(t, false, ws.value)
 	ws.err = errors.New("save failed")
-	d.HandleMsg(tea.KeyPressMsg{Code: tea.KeySpace})
+	d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeySpace})
 	require.False(t, d.fastMode)
 	require.Equal(t, "save failed", d.status)
 	ws.err = nil
-	d.HandleMsg(tea.KeyPressMsg{Code: tea.KeySpace})
+	d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeySpace})
 	require.True(t, d.fastMode)
 	require.Equal(t, true, ws.value)
-	d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyDown})
+	d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyDown})
 	require.Equal(t, 4, d.cursor)
-	d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyDown})
+	d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyDown})
 	require.Zero(t, d.cursor)
 }
 
@@ -57,20 +57,20 @@ func TestSummarizationCompactionV2Toggle(t *testing.T) {
 	theme := styles.ThemeForProvider("")
 	d := NewSummarization(&common.Common{Workspace: ws, Styles: &theme})
 	require.False(t, d.compactionV2)
-	d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyUp})
+	d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyUp})
 	require.Equal(t, 4, d.cursor)
-	d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter})
+	d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})
 	require.True(t, d.compactionV2)
 	require.False(t, d.editing)
 	require.Equal(t, config.ScopeWorkspace, ws.scope)
 	require.Equal(t, "options.codex_compaction_v2", ws.field)
 	require.Equal(t, true, ws.value)
 	ws.err = errors.New("save failed")
-	d.HandleMsg(tea.KeyPressMsg{Code: tea.KeySpace})
+	d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeySpace})
 	require.True(t, d.compactionV2)
 	require.Equal(t, "save failed", d.status)
 	ws.err = nil
-	d.HandleMsg(tea.KeyPressMsg{Code: tea.KeySpace})
+	d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeySpace})
 	require.False(t, d.compactionV2)
 	require.Equal(t, false, ws.value)
 	ws.cfg.Options.CodexCompactionV2 = true
@@ -81,12 +81,12 @@ func TestSummarizationSettingsSaveAndValidation(t *testing.T) {
 	ws := &summarizationWorkspace{codebaseIndexTestWorkspace: codebaseIndexTestWorkspace{cfg: &config.Config{Options: &config.Options{}}}}
 	theme := styles.ThemeForProvider("")
 	d := NewSummarization(&common.Common{Workspace: ws, Styles: &theme})
-	enter := tea.KeyPressMsg{Code: tea.KeyEnter}
+	enter := tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter}
 	d.HandleMsg(enter)
 	require.True(t, d.disabled)
 	require.Equal(t, config.ScopeWorkspace, ws.scope)
 	require.Equal(t, "options.disable_auto_summarize", ws.field)
-	d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyDown})
+	d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyDown})
 	d.HandleMsg(enter)
 	d.input.SetValue("-1")
 	d.HandleMsg(enter)
@@ -102,7 +102,7 @@ func TestSummarizationSettingsSaveAndValidation(t *testing.T) {
 	require.False(t, d.editing)
 	require.EqualValues(t, 258000, d.contextCap)
 	require.Equal(t, "options.summarization_context_cap", ws.field)
-	d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyDown})
+	d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyDown})
 	d.HandleMsg(enter)
 	d.input.SetValue("32000")
 	d.HandleMsg(enter)
@@ -110,6 +110,6 @@ func TestSummarizationSettingsSaveAndValidation(t *testing.T) {
 	require.Equal(t, "options.summarization_max_tokens", ws.field)
 	d.HandleMsg(enter)
 	d.input.SetValue("0")
-	d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEscape})
+	d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEscape})
 	require.EqualValues(t, 32000, d.maxTokens)
 }

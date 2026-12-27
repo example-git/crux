@@ -5,11 +5,11 @@ import (
 	"image"
 	"strings"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/example-git/crux/foundation/bubbles/key"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
+	"github.com/example-git/crux/foundation/tuiwidgets/key"
 	"github.com/example-git/crux/internal/question"
 	"github.com/example-git/crux/internal/ui/common"
 	"github.com/example-git/crux/internal/ui/styles"
@@ -40,7 +40,7 @@ type ConfirmComponent struct {
 	focused      bool
 	lastWidth    int
 	scrollOffset int
-	compositor   *lipgloss.Compositor
+	compositor   *termstyle.Compositor
 	hoverX       int
 	hoverY       int
 
@@ -77,7 +77,7 @@ func NewConfirmComponent(sty *styles.Styles, title, description string, labels [
 // HandleKey processes input on the confirm tab. Returns true when
 // the user has confirmed submission. Tab/shift+tab are NOT handled
 // here; QuestionForm intercepts them for tab navigation.
-func (c *ConfirmComponent) HandleKey(msg tea.KeyPressMsg) (bool, tea.Cmd) {
+func (c *ConfirmComponent) HandleKey(msg tuiloop.KeyPressMsg) (bool, tuiloop.Cmd) {
 	switch {
 	case key.Matches(msg, c.keyUp):
 		if c.scrollOffset > 0 {
@@ -148,8 +148,8 @@ func (c *ConfirmComponent) Height(width int) int {
 		w = choiceListMaxWidth
 	}
 	iconPrompt := questionIconPrompt(c.Styles, c.focused)
-	h := sectionHeight(c.Title, w-lipgloss.Width(iconPrompt)) // title
-	h++                                                       // blank
+	h := sectionHeight(c.Title, w-termstyle.Width(iconPrompt)) // title
+	h++                                                        // blank
 	if c.Description != "" {
 		r := common.MarkdownRenderer(c.Styles, w)
 		mu := common.LockMarkdownRenderer(r)
@@ -176,7 +176,7 @@ func (c *ConfirmComponent) Height(width int) int {
 }
 
 // Draw renders the confirmation content with scroll support.
-func (c *ConfirmComponent) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
+func (c *ConfirmComponent) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
 	c.lastWidth = area.Dx()
 	viewport := area.Dy()
 
@@ -188,7 +188,7 @@ func (c *ConfirmComponent) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 	var lines []line
 
 	iconPrompt := questionIconPrompt(c.Styles, c.focused)
-	iconWidth := lipgloss.Width(iconPrompt)
+	iconWidth := termstyle.Width(iconPrompt)
 
 	// Title.
 	titleWrapped := ansi.Wrap(c.Title, area.Dx()-iconWidth, "")
@@ -294,7 +294,7 @@ func (c *ConfirmComponent) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 		sb := common.Scrollbar(c.Styles, viewport, totalLines, viewport, c.scrollOffset)
 		if sb != "" {
 			x := area.Max.X - 1
-			uv.NewStyledString(sb).Draw(scr, image.Rect(x, area.Min.Y, x+1, area.Min.Y+viewport))
+			termbuf.NewStyledString(sb).Draw(scr, image.Rect(x, area.Min.Y, x+1, area.Min.Y+viewport))
 		}
 	}
 

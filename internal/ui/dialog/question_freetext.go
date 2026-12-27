@@ -4,13 +4,13 @@ import (
 	"image"
 	"strings"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/example-git/crux/foundation/bubbles/key"
-	"github.com/example-git/crux/foundation/bubbles/textarea"
-	"github.com/example-git/crux/foundation/bubbles/textinput"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
+	"github.com/example-git/crux/foundation/tuiwidgets/key"
+	"github.com/example-git/crux/foundation/tuiwidgets/textarea"
+	"github.com/example-git/crux/foundation/tuiwidgets/textinput"
 	"github.com/example-git/crux/internal/question"
 	"github.com/example-git/crux/internal/ui/common"
 	"github.com/example-git/crux/internal/ui/styles"
@@ -72,7 +72,7 @@ func NewFreeText(sty *styles.Styles, req question.Question) *FreeText {
 
 // HandleKey processes a key press. Returns true when the user has
 // submitted or dismissed the question.
-func (d *FreeText) HandleKey(msg tea.KeyPressMsg) (bool, tea.Cmd) {
+func (d *FreeText) HandleKey(msg tuiloop.KeyPressMsg) (bool, tuiloop.Cmd) {
 	d.wheelActive = false
 	switch {
 	case key.Matches(msg, d.keyClose):
@@ -100,7 +100,7 @@ func (d *FreeText) HandleKey(msg tea.KeyPressMsg) (bool, tea.Cmd) {
 		d.editor.InsertRune('\n')
 		return false, nil
 	default:
-		var cmd tea.Cmd
+		var cmd tuiloop.Cmd
 		if d.Request.Secret {
 			d.secretInput, cmd = d.secretInput.Update(msg)
 		} else {
@@ -147,8 +147,8 @@ func (d *FreeText) Height(width int) int {
 		w = choiceListMaxWidth
 	}
 	iconPrompt := questionIconPrompt(d.Styles, d.focused)
-	h := sectionHeight(d.Request.Text, w-lipgloss.Width(iconPrompt)) // question
-	h++                                                              // blank
+	h := sectionHeight(d.Request.Text, w-termstyle.Width(iconPrompt)) // question
+	h++                                                               // blank
 	if d.Request.Description != "" {
 		r := common.MarkdownRenderer(d.Styles, w)
 		mu := common.LockMarkdownRenderer(r)
@@ -175,7 +175,7 @@ func (d *FreeText) Height(width int) int {
 // scroll buffer so the title scrolls away as the answer grows,
 // matching the choice and confirm components. This keeps the
 // textarea from being permanently squeezed by fixed header rows.
-func (d *FreeText) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
+func (d *FreeText) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
 	d.lastWidth = area.Dx()
 	viewport := area.Dy()
 
@@ -185,9 +185,9 @@ func (d *FreeText) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 	if d.focused {
 		bar = barActive
 	}
-	prefixWidth := lipgloss.Width(bar)
+	prefixWidth := termstyle.Width(bar)
 	iconPrompt := questionIconPrompt(d.Styles, d.focused)
-	iconWidth := lipgloss.Width(iconPrompt)
+	iconWidth := termstyle.Width(iconPrompt)
 
 	// ftLine is a single buffer row. cursorX >= 0 marks the row
 	// carrying the textarea cursor and its column (incl. prefix).
@@ -233,7 +233,7 @@ func (d *FreeText) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 		fill := viewport - headerLines - 1 // -1 for trailing padding
 		var (
 			viewStr string
-			tc      *tea.Cursor
+			tc      *tuiloop.Cursor
 		)
 		if d.Request.Secret {
 			d.secretInput.SetWidth(max(8, contentWidth-2-prefixWidth))
@@ -285,8 +285,8 @@ func (d *FreeText) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 	// Blit the visible window and place the cursor. The cursor is
 	// returned relative to the area's top-left, matching the
 	// InlineEditor contract.
-	var cur *tea.Cursor
-	var baseCursor *tea.Cursor
+	var cur *tuiloop.Cursor
+	var baseCursor *tuiloop.Cursor
 	if d.Request.Secret {
 		baseCursor = d.secretInput.Cursor()
 	} else {
@@ -313,7 +313,7 @@ func (d *FreeText) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 		sb := common.Scrollbar(d.Styles, viewport, len(lines), viewport, d.scrollOffset)
 		if sb != "" {
 			x := area.Max.X - 1
-			uv.NewStyledString(sb).Draw(scr, image.Rect(x, area.Min.Y, x+1, area.Min.Y+viewport))
+			termbuf.NewStyledString(sb).Draw(scr, image.Rect(x, area.Min.Y, x+1, area.Min.Y+viewport))
 		}
 	}
 
@@ -356,8 +356,8 @@ func (d *FreeText) HandleWheel(deltaX, deltaY float64) {
 }
 
 // HandlePaste forwards paste events to the editor textarea.
-func (d *FreeText) HandlePaste(msg tea.PasteMsg) tea.Cmd {
-	var cmd tea.Cmd
+func (d *FreeText) HandlePaste(msg tuiloop.PasteMsg) tuiloop.Cmd {
+	var cmd tuiloop.Cmd
 	if d.Request.Secret {
 		d.secretInput, cmd = d.secretInput.Update(msg)
 	} else {

@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"testing"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/message"
 	"github.com/example-git/crux/internal/session"
@@ -202,7 +202,7 @@ func TestGoalSendPathInterceptsBeforeAttachmentsAndUserMessage(t *testing.T) {
 	ui.promptHistory.draft = "draft"
 	ui.attachments.Update(message.Attachment{FileName: "evidence.txt", Content: []byte("evidence")})
 
-	messages := collectCommandMessages(ui.handleKeyPressMsg(tea.KeyPressMsg{Code: tea.KeyEnter}))
+	messages := collectCommandMessages(ui.handleKeyPressMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter}))
 	require.Len(t, messages, 1)
 	result, ok := messages[0].(goalCommandResultMsg)
 	require.True(t, ok)
@@ -237,7 +237,7 @@ func TestGoalCommandIsNotInterceptedInBangMode(t *testing.T) {
 	ui.bangMode = true
 	ui.textarea.SetValue("/goal shell text")
 
-	_ = ui.handleKeyPressMsg(tea.KeyPressMsg{Code: tea.KeyEnter})
+	_ = ui.handleKeyPressMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})
 	require.Zero(t, ws.goalMutations)
 	require.Equal(t, 1, ws.created)
 	require.Empty(t, ws.sessions["created-session"].Goal.Objective)
@@ -292,10 +292,10 @@ func TestGoalStopAcceptedWhileRunningAndBetweenTurns(t *testing.T) {
 				ui.dialog = dialog.NewOverlay()
 				ui.attachments = attachments.New(nil, attachments.Keymap{})
 				ui.textarea.SetValue("keep this draft")
-				press := tea.KeyPressMsg{Code: tea.KeyEscape}
+				press := tuiloop.KeyPressMsg{Code: tuiloop.KeyEscape}
 				if input != "escape" {
 					ui.textarea.SetValue(input)
-					press = tea.KeyPressMsg{Code: tea.KeyEnter}
+					press = tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter}
 				}
 
 				messages := collectCommandMessages(ui.handleKeyPressMsg(press))

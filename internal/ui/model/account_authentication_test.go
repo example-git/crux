@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/config"
 	oauthusage "github.com/example-git/crux/internal/oauth/usage"
 	"github.com/example-git/crux/internal/providerauth"
@@ -127,7 +127,7 @@ func newAuthenticationUI(t *testing.T) (*UI, *authenticationUIWorkspace) {
 	return ui, ws
 }
 
-func runAuthenticationCmd(ws *authenticationUIWorkspace, cmd tea.Cmd) []tea.Msg {
+func runAuthenticationCmd(ws *authenticationUIWorkspace, cmd tuiloop.Cmd) []tuiloop.Msg {
 	ws.allowIO = true
 	defer func() { ws.allowIO = false }()
 	return collectCommandMessages(cmd)
@@ -152,7 +152,7 @@ func openLoadedAuthentication(t *testing.T, ui *UI, ws *authenticationUIWorkspac
 
 func prepareAndDispatchAuthentication(t *testing.T, ui *UI, ws *authenticationUIWorkspace, d *dialog.AccountAuthentication) authenticationCompletedMsg {
 	t.Helper()
-	action := d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter})
+	action := d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})
 	require.IsType(t, dialog.ActionAuthenticationSelect{}, action)
 	prepared := runAuthenticationCmd(ws, ui.handleDialogAction(action))
 	require.Len(t, prepared, 1)
@@ -169,7 +169,7 @@ func prepareAndDispatchAuthentication(t *testing.T, ui *UI, ws *authenticationUI
 	return authenticationCompletedMsg{}
 }
 
-func authenticationInfo(messages []tea.Msg) string {
+func authenticationInfo(messages []tuiloop.Msg) string {
 	var text []string
 	for _, message := range messages {
 		if info, ok := message.(util.InfoMsg); ok {
@@ -239,7 +239,7 @@ func TestAuthenticationUIExactRequestRetryAndPartialStatus(t *testing.T) {
 		reopened := ui.dialog.Dialog(d.ID()).(interface {
 			AuthenticationState() *dialog.AccountAuthentication
 		}).AuthenticationState()
-		action := reopened.HandleMsg(tea.KeyPressMsg{Code: 't', Mod: tea.ModCtrl})
+		action := reopened.HandleMsg(tuiloop.KeyPressMsg{Code: 't', Mod: tuiloop.ModCtrl})
 		require.IsType(t, dialog.ActionAuthenticationRetry{}, action)
 		messages := runAuthenticationCmd(ws, ui.handleDialogAction(action))
 		require.Len(t, messages, 1)
@@ -312,13 +312,13 @@ func TestAuthenticationUIReadAndPreparationLifecycle(t *testing.T) {
 			}
 			ui.Update(messages[0])
 			require.ErrorIs(t, ws.readContext.Err(), context.Canceled)
-			require.Nil(t, d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter}), "stale rows must not install")
+			require.Nil(t, d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter}), "stale rows must not install")
 			require.NotSame(t, read, ui.authenticationReads[d])
 		})
 	}
 	ui, ws := newAuthenticationUI(t)
 	d := openLoadedAuthentication(t, ui, ws, false)
-	prepared := runAuthenticationCmd(ws, ui.handleDialogAction(d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter})))
+	prepared := runAuthenticationCmd(ws, ui.handleDialogAction(d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})))
 	ui.handleDialogAction(dialog.ActionClose{})
 	_, cmd := ui.Update(prepared[0])
 	runAuthenticationCmd(ws, cmd)
@@ -341,7 +341,7 @@ func TestAuthenticationUICloseCancelsReadBeforeItReturns(t *testing.T) {
 	ws := &authenticationBlockingReadWorkspace{authenticationUIWorkspace: base, started: make(chan context.Context, 1)}
 	ui.com.Workspace = ws
 	cmd := ui.openAuthenticationAccounts(false)
-	result := make(chan tea.Msg, 1)
+	result := make(chan tuiloop.Msg, 1)
 	go func() { result <- cmd() }()
 	var ctx context.Context
 	select {
@@ -364,7 +364,7 @@ func TestAuthenticationUICloseCancelsReadBeforeItReturns(t *testing.T) {
 func TestAuthenticationUILoadedRowsCannotChangeWorkspace(t *testing.T) {
 	ui, ws := newAuthenticationUI(t)
 	d := openLoadedAuthentication(t, ui, ws, false)
-	action := d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter}).(dialog.ActionAuthenticationSelect)
+	action := d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter}).(dialog.ActionAuthenticationSelect)
 	_, other := newAuthenticationUI(t)
 	// Deliberately identical public targets: instance ownership is an additional
 	// UI boundary, not inferred from the display provider ID or generation.
@@ -376,7 +376,7 @@ func TestAuthenticationUILoadedRowsCannotChangeWorkspace(t *testing.T) {
 	require.Empty(t, other.switches)
 	require.Empty(t, ui.authenticationOperations)
 	ui.Update(nil)
-	require.Nil(t, d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter}))
+	require.Nil(t, d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter}))
 }
 
 func TestAuthenticationUIReceiptRetryAndQuotaRejectOldCompletion(t *testing.T) {

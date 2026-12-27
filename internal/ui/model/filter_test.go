@@ -3,17 +3,17 @@ package model
 import (
 	"testing"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/ui/common"
 	"github.com/stretchr/testify/require"
 )
 
-func wheelUp() tea.MouseWheelMsg {
-	return tea.MouseWheelMsg(tea.Mouse{Button: tea.MouseWheelUp})
+func wheelUp() tuiloop.MouseWheelMsg {
+	return tuiloop.MouseWheelMsg(tuiloop.Mouse{Button: tuiloop.MouseWheelUp})
 }
 
-func wheelDown() tea.MouseWheelMsg {
-	return tea.MouseWheelMsg(tea.Mouse{Button: tea.MouseWheelDown})
+func wheelDown() tuiloop.MouseWheelMsg {
+	return tuiloop.MouseWheelMsg(tuiloop.Mouse{Button: tuiloop.MouseWheelDown})
 }
 
 func TestFilterSingleWheel(t *testing.T) {
@@ -25,7 +25,7 @@ func TestFilterSingleWheel(t *testing.T) {
 func TestFilterCoalescesPendingWheelDistance(t *testing.T) {
 	t.Parallel()
 	filter := NewFilter()
-	var pending tea.Msg = wheelDown()
+	var pending tuiloop.Msg = wheelDown()
 	for range 1000 {
 		merged, ok := filter.Coalesce(pending, wheelDown())
 		require.True(t, ok)
@@ -38,13 +38,13 @@ func TestFilterCoalescesPendingWheelDistance(t *testing.T) {
 func TestFilterPreservesInputBoundaries(t *testing.T) {
 	t.Parallel()
 	filter := NewFilter()
-	for _, next := range []tea.Msg{
+	for _, next := range []tuiloop.Msg{
 		wheelUp(),
-		tea.MouseWheelMsg{Button: tea.MouseWheelDown, X: 1},
-		tea.MouseWheelMsg{Button: tea.MouseWheelDown, Mod: tea.ModShift},
-		tea.KeyPressMsg{Code: 'a'},
-		tea.MouseClickMsg{Button: tea.MouseLeft},
-		tea.MouseReleaseMsg{Button: tea.MouseLeft},
+		tuiloop.MouseWheelMsg{Button: tuiloop.MouseWheelDown, X: 1},
+		tuiloop.MouseWheelMsg{Button: tuiloop.MouseWheelDown, Mod: tuiloop.ModShift},
+		tuiloop.KeyPressMsg{Code: 'a'},
+		tuiloop.MouseClickMsg{Button: tuiloop.MouseLeft},
+		tuiloop.MouseReleaseMsg{Button: tuiloop.MouseLeft},
 	} {
 		_, merged := filter.Coalesce(wheelDown(), next)
 		require.False(t, merged)
@@ -54,9 +54,9 @@ func TestFilterPreservesInputBoundaries(t *testing.T) {
 func TestFilterCoalescesLatestMotion(t *testing.T) {
 	t.Parallel()
 	filter := NewFilter()
-	for _, button := range []tea.MouseButton{tea.MouseNone, tea.MouseLeft} {
-		previous := tea.MouseMotionMsg{X: 80, Y: 10, Button: button}
-		next := tea.MouseMotionMsg{X: 15, Y: 10, Button: button}
+	for _, button := range []tuiloop.MouseButton{tuiloop.MouseNone, tuiloop.MouseLeft} {
+		previous := tuiloop.MouseMotionMsg{X: 80, Y: 10, Button: button}
+		next := tuiloop.MouseMotionMsg{X: 15, Y: 10, Button: button}
 		merged, ok := filter.Coalesce(previous, next)
 		require.True(t, ok)
 		require.Equal(t, next, merged)
@@ -66,6 +66,6 @@ func TestFilterCoalescesLatestMotion(t *testing.T) {
 
 func TestFilterNonMouseMessagesPassThrough(t *testing.T) {
 	t.Parallel()
-	msg := tea.KeyPressMsg{Code: 'a'}
+	msg := tuiloop.KeyPressMsg{Code: 'a'}
 	require.Equal(t, msg, NewFilter().Filter(nil, msg))
 }

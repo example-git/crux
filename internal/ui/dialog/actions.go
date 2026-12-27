@@ -7,8 +7,8 @@ import (
 	"os"
 	"path/filepath"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
 	"github.com/example-git/crux/foundation/catalog"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/commands"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/message"
@@ -184,10 +184,10 @@ type (
 	}
 )
 
-// ActionCmd represents an action that carries a [tea.Cmd] to be passed to the
+// ActionCmd represents an action that carries a [tuiloop.Cmd] to be passed to the
 // Bubble Tea program loop.
 type ActionCmd struct {
-	Cmd tea.Cmd
+	Cmd tuiloop.Cmd
 }
 
 // ActionFilePickerSelected is a message indicating a file has been selected in
@@ -199,12 +199,12 @@ type ActionFilePickerSelected struct {
 
 // Cmd returns a command that reads the file at path and sends a
 // [message.Attachement] to the program.
-func (a ActionFilePickerSelected) Cmd() tea.Cmd {
+func (a ActionFilePickerSelected) Cmd() tuiloop.Cmd {
 	path := a.Path
 	if path == "" {
 		return nil
 	}
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		limit := a.MaxSourceBytes
 		if limit <= 0 {
 			limit = common.MaxAttachmentSize

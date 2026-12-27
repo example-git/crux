@@ -4,8 +4,8 @@ import (
 	"encoding/xml"
 	"strings"
 
-	"charm.land/lipgloss/v2"
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/message"
 	"github.com/example-git/crux/internal/ui/attachments"
 	"github.com/example-git/crux/internal/ui/common"
@@ -68,7 +68,7 @@ func (m *UserMessageItem) RawRender(width int) string {
 	// Check if this is a skill invocation (loaded_skill XML)
 	if strings.HasPrefix(msgContent, "<loaded_skill>") {
 		content = m.renderSkillInvocation(msgContent, cappedWidth)
-		height = lipgloss.Height(content)
+		height = termstyle.Height(content)
 		m.setCachedRender(content, cappedWidth, height)
 		return m.renderHighlighted(content, cappedWidth, height)
 	}
@@ -95,7 +95,7 @@ func (m *UserMessageItem) RawRender(width int) string {
 		}
 	}
 
-	height = lipgloss.Height(content)
+	height = termstyle.Height(content)
 	m.setCachedRender(content, cappedWidth, height)
 	return m.renderHighlighted(content, cappedWidth, height)
 }
@@ -174,7 +174,7 @@ func (m *UserMessageItem) renderAttachments(width int) string {
 }
 
 // HandleKeyEvent implements KeyEventHandler.
-func (m *UserMessageItem) HandleKeyEvent(key tea.KeyMsg) (bool, tea.Cmd) {
+func (m *UserMessageItem) HandleKeyEvent(key tuiloop.KeyMsg) (bool, tuiloop.Cmd) {
 	switch key.String() {
 	case "c", "y":
 		return true, common.CopyToClipboard(MarkdownToPlainText(m.message.Content().Text), "Message copied to clipboard")

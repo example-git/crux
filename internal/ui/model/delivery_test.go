@@ -11,7 +11,7 @@ import (
 	"github.com/example-git/crux/internal/ui/dialog"
 
 	"github.com/charmbracelet/x/ansi"
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/agent"
 	"github.com/example-git/crux/internal/message"
 	"github.com/example-git/crux/internal/session"
@@ -75,12 +75,12 @@ func TestSubmissionCapturesDeliveryModeWhileBusy(t *testing.T) {
 			m.deliveryMode = mode
 			cmd := m.sendMessage("new direction")
 			m.toggleDeliveryMode()
-			var execute func(tea.Cmd)
-			execute = func(cmd tea.Cmd) {
+			var execute func(tuiloop.Cmd)
+			execute = func(cmd tuiloop.Cmd) {
 				if cmd == nil {
 					return
 				}
-				if batch, ok := cmd().(tea.BatchMsg); ok {
+				if batch, ok := cmd().(tuiloop.BatchMsg); ok {
 					for _, next := range batch {
 						execute(next)
 					}
@@ -118,7 +118,7 @@ func TestDeliveryPreferenceSaveOrderingAndQuit(t *testing.T) {
 		second()
 		close(secondDone)
 	}()
-	quitDone := make(chan tea.Msg, 1)
+	quitDone := make(chan tuiloop.Msg, 1)
 	go func() { quitDone <- quit() }()
 	select {
 	case <-secondDone:
@@ -138,7 +138,7 @@ func TestDeliveryPreferenceSaveOrderingAndQuit(t *testing.T) {
 	}
 	select {
 	case msg := <-quitDone:
-		require.IsType(t, tea.QuitMsg{}, msg)
+		require.IsType(t, tuiloop.QuitMsg{}, msg)
 	case <-time.After(5 * time.Second):
 		t.Fatal("quit did not finish")
 	}

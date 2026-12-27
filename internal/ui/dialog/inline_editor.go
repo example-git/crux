@@ -1,9 +1,9 @@
 package dialog
 
 import (
-	"github.com/example-git/crux/foundation/bubbles/key"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/tuiloop"
+	"github.com/example-git/crux/foundation/tuiwidgets/key"
 )
 
 // InlineEditor is the interface for components that replace the
@@ -14,7 +14,7 @@ type InlineEditor interface {
 	// HandleKey processes a key event. Returns true when the user
 	// has finished interacting (answer submitted or dismissed),
 	// plus an optional tea.Cmd.
-	HandleKey(msg tea.KeyPressMsg) (done bool, cmd tea.Cmd)
+	HandleKey(msg tuiloop.KeyPressMsg) (done bool, cmd tuiloop.Cmd)
 
 	// ShortHelp returns key bindings for the status bar.
 	ShortHelp() []key.Binding
@@ -27,7 +27,7 @@ type InlineEditor interface {
 	// Draw renders the component onto the screen within the given
 	// area. Returns the cursor position relative to the area's
 	// top-left, or nil if no cursor should be shown.
-	Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor
+	Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor
 
 	// HeightChanged reports whether the height changed since the
 	// last call, indicating the UI should recalculate layout.
@@ -60,5 +60,5 @@ type MouseClickableEditor interface {
 type PasteableEditor interface {
 	// HandlePaste processes a paste message. Returns an optional
 	// tea.Cmd for side effects (e.g., focus commands).
-	HandlePaste(msg tea.PasteMsg) tea.Cmd
+	HandlePaste(msg tuiloop.PasteMsg) tuiloop.Cmd
 }

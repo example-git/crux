@@ -7,7 +7,7 @@ import (
 	"strings"
 	"sync"
 
-	"charm.land/lipgloss/v2"
+	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/internal/skills"
 	"github.com/example-git/crux/internal/ui/common"
 	"github.com/example-git/crux/internal/ui/styles"
@@ -46,11 +46,11 @@ func (m *UI) skillsInfo(width, maxItems int, isSection bool) string {
 	items := m.skillStatusItems()
 	if len(items) == 0 {
 		list := t.Resource.AdditionalText.Render("None")
-		return lipgloss.NewStyle().Width(width).Render(fmt.Sprintf("%s\n\n%s", title, list))
+		return termstyle.NewStyle().Width(width).Render(fmt.Sprintf("%s\n\n%s", title, list))
 	}
 
 	list := skillsList(t, items, width, maxItems)
-	return lipgloss.NewStyle().Width(width).Render(fmt.Sprintf("%s\n\n%s", title, list))
+	return termstyle.NewStyle().Width(width).Render(fmt.Sprintf("%s\n\n%s", title, list))
 }
 
 func (m *UI) skillStatusItems() []skillStatusItem {
@@ -141,5 +141,5 @@ func skillsList(t *styles.Styles, items []skillStatusItem, width, maxItems int) 
 			Description: item.description,
 		}, width))
 	}
-	return lipgloss.JoinVertical(lipgloss.Left, renderedItems...)
+	return termstyle.JoinVertical(termstyle.Left, renderedItems...)
 }

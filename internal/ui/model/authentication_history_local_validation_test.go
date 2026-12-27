@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/providerauth"
 	"github.com/example-git/crux/internal/workspace"
@@ -60,21 +60,21 @@ func TestAuthenticationHistoryValidationLocalRevisionAndUnknown(t *testing.T) {
 			historyValidationDrive(t, ui, historyValidationCommand(t, ui, "authentication_history"))
 			state := ui.authenticationHistories[ws]
 			entry := state.entries[state.dialog.SelectedKey()]
-			historyValidationKey(t, ui, state.dialog, tea.KeyPressMsg{Code: tea.KeyEnter})
-			require.Nil(t, state.dialog.HandleMsg(tea.KeyPressMsg{Code: 'x', Mod: tea.ModAlt}), "abandon must require explicit review")
-			historyValidationKey(t, ui, state.dialog, tea.KeyPressMsg{Code: 'p', Mod: tea.ModCtrl})
+			historyValidationKey(t, ui, state.dialog, tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})
+			require.Nil(t, state.dialog.HandleMsg(tuiloop.KeyPressMsg{Code: 'x', Mod: tuiloop.ModAlt}), "abandon must require explicit review")
+			historyValidationKey(t, ui, state.dialog, tuiloop.KeyPressMsg{Code: 'p', Mod: tuiloop.ModCtrl})
 			require.Len(t, ws.calls, 1)
 			require.Zero(t, ws.calls[0].Revision)
 			require.Equal(t, id, ws.calls[0].OperationID)
 			require.Equal(t, ws.local.Summary.Original, entry.repaired.Summary.Original)
-			require.Nil(t, state.dialog.HandleMsg(tea.KeyPressMsg{Code: 'y', Mod: tea.ModCtrl}), "unknown or no-effects must never apply fixed writes")
+			require.Nil(t, state.dialog.HandleMsg(tuiloop.KeyPressMsg{Code: 'y', Mod: tuiloop.ModCtrl}), "unknown or no-effects must never apply fixed writes")
 			if noEffects {
 				require.Contains(t, entry.message, "No repair is needed")
-				require.Nil(t, state.dialog.HandleMsg(tea.KeyPressMsg{Code: 'x', Mod: tea.ModAlt}))
+				require.Nil(t, state.dialog.HandleMsg(tuiloop.KeyPressMsg{Code: 'x', Mod: tuiloop.ModAlt}))
 				return
 			}
 			require.Contains(t, entry.message, "may have consumed its token")
-			command := ui.handleDialogAction(state.dialog.HandleMsg(tea.KeyPressMsg{Code: 'x', Mod: tea.ModAlt}))
+			command := ui.handleDialogAction(state.dialog.HandleMsg(tuiloop.KeyPressMsg{Code: 'x', Mod: tuiloop.ModAlt}))
 			require.Len(t, ws.calls, 1, "Update must not perform IO")
 			retained := *entry.localAbandon
 			require.EqualValues(t, 7, retained.Revision)
@@ -95,13 +95,13 @@ func TestAuthenticationHistoryValidationLocalRevisionAndUnknown(t *testing.T) {
 			require.Equal(t, ws.local.Summary.Original, entry.repaired.Summary.Original)
 			require.Contains(t, entry.message, "repaired no files and published no runtime")
 			require.Contains(t, entry.message, "Prior repair writes: accounts=false, config=false")
-			require.Nil(t, state.dialog.HandleMsg(tea.KeyPressMsg{Code: 'y', Mod: tea.ModCtrl}))
-			historyValidationKey(t, ui, state.dialog, tea.KeyPressMsg{Code: 'y', Mod: tea.ModAlt})
+			require.Nil(t, state.dialog.HandleMsg(tuiloop.KeyPressMsg{Code: 'y', Mod: tuiloop.ModCtrl}))
+			historyValidationKey(t, ui, state.dialog, tuiloop.KeyPressMsg{Code: 'y', Mod: tuiloop.ModAlt})
 			require.Len(t, ws.calls, 3)
 			require.Equal(t, retained, ws.calls[1])
 			require.Equal(t, retained, ws.calls[2])
 			// A later exact retry can complete after the user changes workspace.
-			command = ui.handleDialogAction(state.dialog.HandleMsg(tea.KeyPressMsg{Code: 'y', Mod: tea.ModAlt}))
+			command = ui.handleDialogAction(state.dialog.HandleMsg(tuiloop.KeyPressMsg{Code: 'y', Mod: tuiloop.ModAlt}))
 			messages = historyValidationCollect(ui, command)
 			require.Len(t, messages, 1)
 			_, replacement := newAuthenticationUI(t)

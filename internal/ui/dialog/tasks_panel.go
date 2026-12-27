@@ -8,10 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/message"
 	managedtask "github.com/example-git/crux/internal/task"
 	"github.com/example-git/crux/internal/ui/chat"
@@ -28,7 +28,7 @@ type taskPanelNotificationsMsg struct {
 	err           error
 }
 
-func (d *Tasks) loadPanelNotifications(task managedtask.View) tea.Cmd {
+func (d *Tasks) loadPanelNotifications(task managedtask.View) tuiloop.Cmd {
 	if d.panelNotificationsLoading || d.panelNotificationsTaskID == task.ID {
 		return nil
 	}
@@ -36,7 +36,7 @@ func (d *Tasks) loadPanelNotifications(task managedtask.View) tea.Cmd {
 	request := d.panelNotificationsRequest
 	ctx := d.ctx
 	ws := d.com.Workspace
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
 		msg := taskPanelNotificationsMsg{request: request, taskID: task.ID, terminal: task.State.Status.Terminal()}
@@ -64,7 +64,7 @@ func (d *Tasks) loadPanelNotifications(task managedtask.View) tea.Cmd {
 
 type taskPanelButton struct {
 	rect image.Rectangle
-	key  tea.KeyPressMsg
+	key  tuiloop.KeyPressMsg
 }
 
 func NewTasksPanel(com *common.Common) *Tasks {
@@ -132,19 +132,19 @@ func (d *Tasks) RenderPanelInfo(width int, accent color.Color) string {
 	titleWidth := max(0, innerWidth-statusWidth-2)
 	title := sty.TaskPanel.Title.Render(ansi.Truncate(lines[0], titleWidth, "…"))
 	statusStyle := d.taskStatusStyle(task.State.Status).Padding(0).Background(sty.PanelBackground)
-	base := lipgloss.NewStyle().Background(sty.PanelBackground)
+	base := termstyle.NewStyle().Background(sty.PanelBackground)
 	lines[0] = base.Render(" ") + title + base.Render(strings.Repeat(" ", max(0, innerWidth-ansi.StringWidth(title)-statusWidth))) + statusStyle.Render(status) + base.Render(" ")
 	for i := 1; i < len(lines); i++ {
 		text := ansi.Truncate(strings.Join(strings.Fields(lines[i]), " "), innerWidth, "…")
 		if i == 2 && task.Command != "" {
-			prompt := lipgloss.NewStyle().Foreground(accent).Background(sty.PanelBackground).Render(ansi.Cut(text, 0, 2))
+			prompt := termstyle.NewStyle().Foreground(accent).Background(sty.PanelBackground).Render(ansi.Cut(text, 0, 2))
 			command := sty.TaskPanel.Title.Bold(false).Render(ansi.Cut(text, 2, innerWidth))
 			lines[i] = base.Render(" ") + prompt + command + base.Render(strings.Repeat(" ", max(0, width-1-ansi.StringWidth(text))))
 		} else {
 			lines[i] = sty.TaskPanel.Metadata.Width(width).Render(" " + text)
 		}
 	}
-	frame := lipgloss.NewStyle().Foreground(accent).Background(sty.PanelBackground)
+	frame := termstyle.NewStyle().Foreground(accent).Background(sty.PanelBackground)
 	for i, line := range lines {
 		lines[i] = frame.Render("│") + base.Render(ansi.Truncate(line, width, "")) + frame.Render("│")
 	}
@@ -189,8 +189,8 @@ func (d *Tasks) ClosePanel() {
 	}
 }
 
-func scheduleTaskPanelListRefresh() tea.Cmd {
-	return tea.Tick(taskDetailRefresh, func(time.Time) tea.Msg { return taskPanelListTickMsg{} })
+func scheduleTaskPanelListRefresh() tuiloop.Cmd {
+	return tuiloop.Tick(taskDetailRefresh, func(time.Time) tuiloop.Msg { return taskPanelListTickMsg{} })
 }
 
 func (d *Tasks) outputLines() []string {
@@ -258,7 +258,7 @@ func (d *Tasks) panelTaskRow(task managedtask.View, width int, selected bool, ac
 		background = sty.TaskPanel.ControlsBackground
 		marker = "› "
 	}
-	base := lipgloss.NewStyle().Background(background)
+	base := termstyle.NewStyle().Background(background)
 	title := strings.Join(strings.Fields(task.Description), " ")
 	if title == "" {
 		title = task.ID
@@ -282,10 +282,10 @@ func (d *Tasks) panelTaskRow(task managedtask.View, width int, selected bool, ac
 	return ansi.Truncate(line, max(0, width), "")
 }
 
-func (d *Tasks) DrawPanel(scr uv.Screen, area uv.Rectangle, accent color.Color) *tea.Cursor {
+func (d *Tasks) DrawPanel(scr termbuf.Screen, area termbuf.Rectangle, accent color.Color) *tuiloop.Cursor {
 	d.panelRect = area
 	d.panelButtons = nil
-	d.terminalRect = uv.Rectangle{}
+	d.terminalRect = termbuf.Rectangle{}
 	if area.Dx() < 1 || area.Dy() < 1 {
 		return nil
 	}
@@ -301,18 +301,18 @@ func (d *Tasks) DrawPanel(scr uv.Screen, area uv.Rectangle, accent color.Color) 
 		background = sty.TaskPanel.OutputBackground
 		foreground = sty.TaskPanel.OutputForeground
 	}
-	base := lipgloss.NewStyle().Foreground(foreground).Background(background)
-	uv.NewStyledString(base.Width(area.Dx()).Height(area.Dy()).Render("")).Draw(scr, area)
+	base := termstyle.NewStyle().Foreground(foreground).Background(background)
+	termbuf.NewStyledString(base.Width(area.Dx()).Height(area.Dy()).Render("")).Draw(scr, area)
 	if d.mode == taskDialogList && area.Dx() >= 2 && area.Dy() >= 5 {
-		frame := lipgloss.NewStyle().Foreground(accent).Background(frameBackground)
+		frame := termstyle.NewStyle().Foreground(accent).Background(frameBackground)
 		top := "╭" + strings.Repeat("─", area.Dx()-2) + "╮"
-		uv.NewStyledString(frame.Render(top)).Draw(scr, image.Rect(area.Min.X, area.Min.Y, area.Max.X, area.Min.Y+1))
+		termbuf.NewStyledString(frame.Render(top)).Draw(scr, image.Rect(area.Min.X, area.Min.Y, area.Max.X, area.Min.Y+1))
 		title := ansi.Truncate(fmt.Sprintf(" Background Tasks · %d ", len(d.tasks)), area.Dx()-2, "…")
 		line := frame.Render("│") + sty.TaskPanel.Title.Background(frameBackground).Width(area.Dx()-2).Render(title) + frame.Render("│")
-		uv.NewStyledString(line).Draw(scr, image.Rect(area.Min.X, area.Min.Y+1, area.Max.X, area.Min.Y+2))
+		termbuf.NewStyledString(line).Draw(scr, image.Rect(area.Min.X, area.Min.Y+1, area.Max.X, area.Min.Y+2))
 		area.Min.Y += 2
 	}
-	row := func(y int, text string, style lipgloss.Style) {
+	row := func(y int, text string, style termstyle.Style) {
 		if y < area.Min.Y || y >= area.Max.Y {
 			return
 		}
@@ -322,19 +322,19 @@ func (d *Tasks) DrawPanel(scr uv.Screen, area uv.Rectangle, accent color.Color) 
 			right = max(left, right-1)
 		}
 		text = ansi.Truncate(strings.Join(strings.Split(text, "\n"), " "), max(0, right-left-2), "…")
-		uv.NewStyledString(style.Background(background).Width(max(0, right-left)).Render(" "+text)).Draw(scr, image.Rect(left, y, right, y+1))
+		termbuf.NewStyledString(style.Background(background).Width(max(0, right-left)).Render(" "+text)).Draw(scr, image.Rect(left, y, right, y+1))
 	}
 	body := image.Rect(area.Min.X+1, area.Min.Y+1, max(area.Min.X+1, area.Max.X-1), max(area.Min.Y+1, area.Max.Y-1))
 	if area.Dx() >= 2 && area.Dy() >= 3 {
-		frame := lipgloss.NewStyle().Foreground(accent).Background(frameBackground)
+		frame := termstyle.NewStyle().Foreground(accent).Background(frameBackground)
 		top := "╭" + strings.Repeat("▄", area.Dx()-2) + "╮"
 		bottom := "╰" + strings.Repeat("▀", area.Dx()-2) + "╯"
-		uv.NewStyledString(frame.Render(top)).Draw(scr, image.Rect(area.Min.X, area.Min.Y, area.Max.X, area.Min.Y+1))
+		termbuf.NewStyledString(frame.Render(top)).Draw(scr, image.Rect(area.Min.X, area.Min.Y, area.Max.X, area.Min.Y+1))
 		body.Max.Y--
-		uv.NewStyledString(frame.Render(bottom)).Draw(scr, image.Rect(area.Min.X, body.Max.Y, area.Max.X, body.Max.Y+1))
+		termbuf.NewStyledString(frame.Render(bottom)).Draw(scr, image.Rect(area.Min.X, body.Max.Y, area.Max.X, body.Max.Y+1))
 		for y := body.Min.Y; y < body.Max.Y; y++ {
-			uv.NewStyledString(frame.Render("▐")).Draw(scr, image.Rect(area.Min.X, y, area.Min.X+1, y+1))
-			uv.NewStyledString(frame.Render("▌")).Draw(scr, image.Rect(area.Max.X-1, y, area.Max.X, y+1))
+			termbuf.NewStyledString(frame.Render("▐")).Draw(scr, image.Rect(area.Min.X, y, area.Min.X+1, y+1))
+			termbuf.NewStyledString(frame.Render("▌")).Draw(scr, image.Rect(area.Max.X-1, y, area.Max.X, y+1))
 		}
 	} else if d.mode == taskDialogList {
 		row(area.Min.Y, "Background Tasks", sty.TaskPanel.Title)
@@ -355,7 +355,7 @@ func (d *Tasks) DrawPanel(scr uv.Screen, area uv.Rectangle, accent color.Color) 
 		row(body.Min.Y, status, sty.Dialog.SecondaryText)
 		body.Min.Y = min(body.Max.Y, body.Min.Y+1)
 	}
-	var cursor *tea.Cursor
+	var cursor *tuiloop.Cursor
 	switch d.mode {
 	case taskDialogList:
 		visible := max(0, body.Dy())
@@ -367,12 +367,12 @@ func (d *Tasks) DrawPanel(scr uv.Screen, area uv.Rectangle, accent color.Color) 
 			task := d.tasks[i]
 			line := d.panelTaskRow(task, body.Dx(), i == d.selected, accent)
 			y := body.Min.Y + i - d.panelListStart
-			uv.NewStyledString(line).Draw(scr, image.Rect(body.Min.X, y, body.Max.X, y+1))
+			termbuf.NewStyledString(line).Draw(scr, image.Rect(body.Min.X, y, body.Max.X, y+1))
 		}
 		d.terminalRect = body
 	case taskDialogContinue:
 		d.input.SetWidth(max(1, body.Dx()-2))
-		uv.NewStyledString(base.Render(d.input.View())).Draw(scr, body)
+		termbuf.NewStyledString(base.Render(d.input.View())).Draw(scr, body)
 		cursor = d.input.Cursor()
 		if cursor != nil {
 			cursor.X += body.Min.X
@@ -388,7 +388,7 @@ func (d *Tasks) DrawPanel(scr uv.Screen, area uv.Rectangle, accent color.Color) 
 		start := max(0, end-d.terminalViewportHeight)
 		for i := start; i < end && body.Min.Y+i-start < body.Max.Y; i++ {
 			line := ansi.Cut(d.panelLines[i], d.terminalXOffset, d.terminalXOffset+d.terminalContentWidth)
-			uv.NewStyledString(base.Width(body.Dx()).Render(line)).Draw(scr, image.Rect(body.Min.X, body.Min.Y+i-start, body.Max.X, body.Min.Y+i-start+1))
+			termbuf.NewStyledString(base.Width(body.Dx()).Render(line)).Draw(scr, image.Rect(body.Min.X, body.Min.Y+i-start, body.Max.X, body.Min.Y+i-start+1))
 		}
 		if body.Dy() > 0 && len(d.panelLines) == 0 && !d.loading {
 			row(body.Min.Y, "Waiting for output…", sty.Dialog.SecondaryText)
@@ -397,9 +397,9 @@ func (d *Tasks) DrawPanel(scr uv.Screen, area uv.Rectangle, accent color.Color) 
 			position := " " + d.panelOutputPosition(area.Dx()-4) + " "
 			x := area.Max.X - ansi.StringWidth(position) - 1
 			rect := image.Rect(x, area.Max.Y-2, area.Max.X-1, area.Max.Y-1)
-			uv.NewStyledString(base.Background(sty.PanelBackground).Render(position)).Draw(scr, rect)
+			termbuf.NewStyledString(base.Background(sty.PanelBackground).Render(position)).Draw(scr, rect)
 			if d.terminalScroll > 0 {
-				d.panelButtons = append(d.panelButtons, taskPanelButton{rect: rect, key: tea.KeyPressMsg{Code: tea.KeyEnd}})
+				d.panelButtons = append(d.panelButtons, taskPanelButton{rect: rect, key: tuiloop.KeyPressMsg{Code: tuiloop.KeyEnd}})
 			}
 		}
 	}
@@ -407,8 +407,8 @@ func (d *Tasks) DrawPanel(scr uv.Screen, area uv.Rectangle, accent color.Color) 
 	if d.mode == taskDialogList {
 		controlsBackground = background
 	}
-	controls := lipgloss.NewStyle().Background(controlsBackground)
-	uv.NewStyledString(controls.Width(area.Dx()).Render("")).Draw(scr, image.Rect(area.Min.X, area.Max.Y-1, area.Max.X, area.Max.Y))
+	controls := termstyle.NewStyle().Background(controlsBackground)
+	termbuf.NewStyledString(controls.Width(area.Dx()).Render("")).Draw(scr, image.Rect(area.Min.X, area.Max.Y-1, area.Max.X, area.Max.Y))
 	keyStyle := sty.TaskPanel.Title.Bold(false).Background(controlsBackground)
 	labelStyle := sty.TaskPanel.Metadata.Background(controlsBackground)
 	x := area.Min.X + 1
@@ -427,15 +427,15 @@ func (d *Tasks) DrawPanel(scr uv.Screen, area uv.Rectangle, accent color.Color) 
 		}
 		button := image.Rect(x, area.Max.Y-1, x+width, area.Max.Y)
 		text := keyStyle.Render(keyLabel) + labelStyle.Render(" "+binding.Help().Desc)
-		uv.NewStyledString(text).Draw(scr, button)
-		press := tea.KeyPressMsg{}
+		termbuf.NewStyledString(text).Draw(scr, button)
+		press := tuiloop.KeyPressMsg{}
 		switch binding.Keys()[0] {
 		case "enter":
-			press.Code = tea.KeyEnter
+			press.Code = tuiloop.KeyEnter
 		case "esc":
-			press.Code = tea.KeyEscape
+			press.Code = tuiloop.KeyEscape
 		case "up":
-			press.Code = tea.KeyUp
+			press.Code = tuiloop.KeyUp
 		default:
 			press.Code = rune(binding.Keys()[0][0])
 			press.Text = binding.Keys()[0]
@@ -446,8 +446,8 @@ func (d *Tasks) DrawPanel(scr uv.Screen, area uv.Rectangle, accent color.Color) 
 	return cursor
 }
 
-func (d *Tasks) handlePanelClick(msg tea.MouseClickMsg) Action {
-	if msg.Button != tea.MouseLeft {
+func (d *Tasks) handlePanelClick(msg tuiloop.MouseClickMsg) Action {
+	if msg.Button != tuiloop.MouseLeft {
 		return nil
 	}
 	point := image.Pt(msg.X, msg.Y)
@@ -460,7 +460,7 @@ func (d *Tasks) handlePanelClick(msg tea.MouseClickMsg) Action {
 		index := d.panelListStart + msg.Y - d.terminalRect.Min.Y
 		if index < len(d.tasks) {
 			d.selected = index
-			return d.handleKey(tea.KeyPressMsg{Code: tea.KeyEnter})
+			return d.handleKey(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})
 		}
 	}
 	return nil

@@ -9,13 +9,13 @@ import (
 	"slices"
 	"strings"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/example-git/crux/foundation/bubbles/help"
-	"github.com/example-git/crux/foundation/bubbles/key"
-	"github.com/example-git/crux/foundation/bubbles/textinput"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
+	"github.com/example-git/crux/foundation/tuiwidgets/help"
+	"github.com/example-git/crux/foundation/tuiwidgets/key"
+	"github.com/example-git/crux/foundation/tuiwidgets/textinput"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/proto"
 	"github.com/example-git/crux/internal/ui/common"
@@ -92,7 +92,7 @@ func (*AgentDefinitions) ID() string {
 	return AgentDefinitionsID
 }
 
-func (d *AgentDefinitions) HandleMsg(msg tea.Msg) Action {
+func (d *AgentDefinitions) HandleMsg(msg tuiloop.Msg) Action {
 	switch msg := msg.(type) {
 	case agentDefinitionResultMsg:
 		d.busy = false
@@ -103,20 +103,20 @@ func (d *AgentDefinitions) HandleMsg(msg tea.Msg) Action {
 			d.lastError = msg.err.Error()
 		}
 		return nil
-	case tea.KeyPressMsg:
+	case tuiloop.KeyPressMsg:
 		return d.handleKey(msg)
 	}
 	input, ok := d.inputs[d.focus]
 	if !ok || d.busy {
 		return nil
 	}
-	var cmd tea.Cmd
+	var cmd tuiloop.Cmd
 	input, cmd = input.Update(msg)
 	d.inputs[d.focus] = input
 	return ActionCmd{Cmd: cmd}
 }
 
-func (d *AgentDefinitions) handleKey(msg tea.KeyPressMsg) Action {
+func (d *AgentDefinitions) handleKey(msg tuiloop.KeyPressMsg) Action {
 	fields := d.fields()
 	switch {
 	case key.Matches(msg, d.keyMap.Close):
@@ -146,13 +146,13 @@ func (d *AgentDefinitions) handleKey(msg tea.KeyPressMsg) Action {
 	if !ok || d.busy {
 		return nil
 	}
-	var cmd tea.Cmd
+	var cmd tuiloop.Cmd
 	input, cmd = input.Update(msg)
 	d.inputs[d.focus] = input
 	return ActionCmd{Cmd: cmd}
 }
 
-func (d *AgentDefinitions) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
+func (d *AgentDefinitions) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
 	t := d.com.Styles
 	width := max(0, min(88, area.Dx()-t.Dialog.View.GetHorizontalBorderSize()))
 	innerWidth := max(0, width-t.Dialog.View.GetHorizontalFrameSize())
@@ -181,7 +181,7 @@ func (d *AgentDefinitions) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 	rc := NewRenderContext(t, width)
 	rc.Title = "Create Agent Definition"
 	rc.TitleInfo = t.Dialog.SecondaryText.Render("Markdown preset")
-	rc.AddPart(lipgloss.JoinVertical(lipgloss.Left, rows...))
+	rc.AddPart(termstyle.JoinVertical(termstyle.Left, rows...))
 	rc.Help = renderDialogHelp(t, &d.help, d, innerWidth)
 	view := rc.Render()
 	if cursorRow < 0 {
@@ -267,7 +267,7 @@ func (d *AgentDefinitions) cycleChoice(forward bool) {
 	}
 }
 
-func (d *AgentDefinitions) rowStyle(field int) lipgloss.Style {
+func (d *AgentDefinitions) rowStyle(field int) termstyle.Style {
 	if field == d.focus {
 		return d.com.Styles.Dialog.SelectedItem
 	}
@@ -316,7 +316,7 @@ func (d *AgentDefinitions) save() Action {
 	}
 	d.busy = true
 	d.lastError = ""
-	return ActionCmd{Cmd: func() tea.Msg {
+	return ActionCmd{Cmd: func() tuiloop.Msg {
 		path, err := d.com.Workspace.CreateAgentDefinition(context.Background(), request)
 		if err == nil {
 			cfg := d.com.Config()

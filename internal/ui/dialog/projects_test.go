@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/proto"
 	"github.com/example-git/crux/internal/ui/common"
 	"github.com/example-git/crux/internal/ui/styles"
@@ -45,15 +45,15 @@ func TestProjectsDialogLoadsAndSelectsExistingProjects(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, "active", selected.ID())
 
-	action, ok := dialog.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter}).(ActionSelectProject)
+	action, ok := dialog.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter}).(ActionSelectProject)
 	require.True(t, ok)
 	require.Equal(t, "active", action.Slug)
 
 	dialog.list.SetSelected(2)
-	require.Nil(t, dialog.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter}))
+	require.Nil(t, dialog.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter}))
 
 	dialog.list.SetSelected(0)
-	action, ok = dialog.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter}).(ActionSelectProject)
+	action, ok = dialog.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter}).(ActionSelectProject)
 	require.True(t, ok)
 	require.Empty(t, action.Slug)
 }

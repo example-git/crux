@@ -4,12 +4,12 @@ import (
 	"context"
 	"strings"
 
-	"charm.land/lipgloss/v2"
-	"github.com/example-git/crux/foundation/bubbles/help"
-	"github.com/example-git/crux/foundation/bubbles/key"
-	"github.com/example-git/crux/foundation/bubbles/textinput"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
+	"github.com/example-git/crux/foundation/tuiwidgets/help"
+	"github.com/example-git/crux/foundation/tuiwidgets/key"
+	"github.com/example-git/crux/foundation/tuiwidgets/textinput"
 	"github.com/example-git/crux/internal/session"
 	"github.com/example-git/crux/internal/ui/common"
 	"github.com/example-git/crux/internal/ui/list"
@@ -139,9 +139,9 @@ func (s *Session) ID() string {
 }
 
 // HandleMsg implements Dialog.
-func (s *Session) HandleMsg(msg tea.Msg) Action {
+func (s *Session) HandleMsg(msg tuiloop.Msg) Action {
 	switch msg := msg.(type) {
-	case tea.KeyPressMsg:
+	case tuiloop.KeyPressMsg:
 		switch s.sessionsMode {
 		case sessionsModeDeleting:
 			switch {
@@ -208,7 +208,7 @@ func (s *Session) HandleMsg(msg tea.Msg) Action {
 					return ActionSelectSession{sessionItem.Session}
 				}
 			default:
-				var cmd tea.Cmd
+				var cmd tuiloop.Cmd
 				s.input, cmd = s.input.Update(msg)
 				value := s.input.Value()
 				s.list.SetFilter(value)
@@ -222,12 +222,12 @@ func (s *Session) HandleMsg(msg tea.Msg) Action {
 }
 
 // Cursor returns the cursor position relative to the dialog.
-func (s *Session) Cursor() *tea.Cursor {
+func (s *Session) Cursor() *tuiloop.Cursor {
 	return InputCursor(s.com.Styles, s.input.Cursor())
 }
 
 // Draw implements [Dialog].
-func (s *Session) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
+func (s *Session) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
 	t := s.com.Styles
 	width := max(0, min(defaultDialogMaxWidth, area.Dx()-t.Dialog.View.GetHorizontalBorderSize()))
 	height := max(0, min(defaultDialogHeight, area.Dy()-t.Dialog.View.GetVerticalBorderSize()))
@@ -246,7 +246,7 @@ func (s *Session) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 		s.list.ScrollToSelected()
 	}
 
-	var cur *tea.Cursor
+	var cur *tuiloop.Cursor
 	rc := NewRenderContext(t, width)
 	rc.Title = "Sessions"
 	switch s.sessionsMode {
@@ -295,7 +295,7 @@ func (s *Session) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 			inputStyle.GetPaddingBottom() +
 			dialogStyle.GetPaddingTop() +
 			dialogStyle.GetBorderTopSize() +
-			lipgloss.Height(message) - 1
+			termstyle.Height(message) - 1
 
 		// move the cursor by one down until we see the selectedIndex
 		for ; start <= end && start != selectedIndex && selectedIndex > -1; start++ {
@@ -354,8 +354,8 @@ func (s *Session) removeSession(id string) {
 	s.sessions = newSessions
 }
 
-func (s *Session) deleteSessionCmd(id string) tea.Cmd {
-	return func() tea.Msg {
+func (s *Session) deleteSessionCmd(id string) tuiloop.Cmd {
+	return func() tuiloop.Msg {
 		err := s.com.Workspace.DeleteSession(context.TODO(), id)
 		if err != nil {
 			return util.NewErrorMsg(err)
@@ -390,8 +390,8 @@ func (s *Session) updateSession(session session.Session) {
 	}
 }
 
-func (s *Session) updateSessionCmd(session session.Session) tea.Cmd {
-	return func() tea.Msg {
+func (s *Session) updateSessionCmd(session session.Session) tuiloop.Cmd {
+	return func() tuiloop.Msg {
 		_, err := s.com.Workspace.SaveSession(context.TODO(), session)
 		if err != nil {
 			return util.NewErrorMsg(err)

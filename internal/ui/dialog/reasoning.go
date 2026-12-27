@@ -3,11 +3,11 @@ package dialog
 import (
 	"errors"
 
-	"github.com/example-git/crux/foundation/bubbles/help"
-	"github.com/example-git/crux/foundation/bubbles/key"
-	"github.com/example-git/crux/foundation/bubbles/textinput"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/tuiloop"
+	"github.com/example-git/crux/foundation/tuiwidgets/help"
+	"github.com/example-git/crux/foundation/tuiwidgets/key"
+	"github.com/example-git/crux/foundation/tuiwidgets/textinput"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/ui/common"
 	"github.com/example-git/crux/internal/ui/list"
@@ -110,9 +110,9 @@ func (r *Reasoning) ID() string {
 }
 
 // HandleMsg implements [Dialog].
-func (r *Reasoning) HandleMsg(msg tea.Msg) Action {
+func (r *Reasoning) HandleMsg(msg tuiloop.Msg) Action {
 	switch msg := msg.(type) {
-	case tea.KeyPressMsg:
+	case tuiloop.KeyPressMsg:
 		switch {
 		case key.Matches(msg, r.keyMap.Close):
 			return ActionClose{}
@@ -145,7 +145,7 @@ func (r *Reasoning) HandleMsg(msg tea.Msg) Action {
 			}
 			return ActionSelectReasoningEffort{Effort: reasoningItem.effort}
 		default:
-			var cmd tea.Cmd
+			var cmd tuiloop.Cmd
 			r.input, cmd = r.input.Update(msg)
 			value := r.input.Value()
 			r.list.SetFilter(value)
@@ -158,12 +158,12 @@ func (r *Reasoning) HandleMsg(msg tea.Msg) Action {
 }
 
 // Cursor returns the cursor position relative to the dialog.
-func (r *Reasoning) Cursor() *tea.Cursor {
+func (r *Reasoning) Cursor() *tuiloop.Cursor {
 	return InputCursor(r.com.Styles, r.input.Cursor())
 }
 
 // Draw implements [Dialog].
-func (r *Reasoning) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
+func (r *Reasoning) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
 	t := r.com.Styles
 	width := max(0, min(reasoningDialogMaxWidth, area.Dx()-t.Dialog.View.GetHorizontalBorderSize()))
 	innerWidth := width - t.Dialog.View.GetHorizontalFrameSize()

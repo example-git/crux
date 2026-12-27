@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/agent/tools/mcp"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/ui/dialog"
@@ -33,8 +33,8 @@ func isAuthTimeout(err error) bool {
 // authenticateMCP runs the OAuth flow for a named MCP server using the
 // provided context. The dialog owns the context and cancels it if the
 // user closes the dialog.
-func (m *UI) authenticateMCP(ctx context.Context, name string) tea.Cmd {
-	return func() tea.Msg {
+func (m *UI) authenticateMCP(ctx context.Context, name string) tuiloop.Cmd {
+	return func() tuiloop.Msg {
 		if err := m.com.Workspace.MCPAuthenticate(ctx, name); err != nil {
 			if isAuthTimeout(err) {
 				return dialog.ActionMCPAuthErrored{Name: name, Error: fmt.Errorf("authentication timed out")}
@@ -48,7 +48,7 @@ func (m *UI) authenticateMCP(ctx context.Context, name string) tea.Cmd {
 // openMCPAuthDialog opens the MCP authentication dialog if any servers
 // are pending auth. If the dialog is already open, it brings it to the
 // front instead.
-func (m *UI) openMCPAuthDialog() tea.Cmd {
+func (m *UI) openMCPAuthDialog() tuiloop.Cmd {
 	pending := m.com.Workspace.MCPPendingAuth()
 	if len(pending) == 0 {
 		return nil
@@ -65,9 +65,9 @@ func (m *UI) openMCPAuthDialog() tea.Cmd {
 // checkPendingMCPAuth waits for MCP initialization to finish and then
 // checks whether any OAuth MCPs need authentication. This runs as a
 // Bubble Tea command so it doesn't block the UI.
-func (m *UI) checkPendingMCPAuth() tea.Cmd {
+func (m *UI) checkPendingMCPAuth() tuiloop.Cmd {
 	workspace := m.com.Workspace
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		if local, ok := workspace.(interface{ Store() *config.ConfigStore }); ok {

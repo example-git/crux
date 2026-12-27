@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/providerauth"
 	"github.com/example-git/crux/internal/providerregistry"
@@ -134,13 +134,13 @@ func newCheckedKeyUI(t *testing.T) (*UI, *checkedKeyUIWorkspace, dialog.ActionSe
 	return ui, ws, selection
 }
 
-func runCheckedKeyCmd(w *checkedKeyUIWorkspace, cmd tea.Cmd) []tea.Msg {
+func runCheckedKeyCmd(w *checkedKeyUIWorkspace, cmd tuiloop.Cmd) []tuiloop.Msg {
 	w.allowIO = true
 	defer func() { w.allowIO = false }()
 	return collectCommandMessages(cmd)
 }
 
-func updateCheckedKey(t *testing.T, ui *UI, ws *checkedKeyUIWorkspace, msg tea.Msg) []tea.Msg {
+func updateCheckedKey(t *testing.T, ui *UI, ws *checkedKeyUIWorkspace, msg tuiloop.Msg) []tuiloop.Msg {
 	t.Helper()
 	_, cmd := ui.Update(msg)
 	return runCheckedKeyCmd(ws, cmd)
@@ -169,8 +169,8 @@ func checkKeyInput(t *testing.T, ui *UI, ws *checkedKeyUIWorkspace, d *dialog.AP
 	require.Same(t, d, ui.dialog.Dialog(dialog.APIKeyInputID))
 	require.True(t, ui.apiKeySessions[d].ready)
 	require.Equal(t, "provider.api_key", ui.apiKeySessions[d].credentialID)
-	updateCheckedKey(t, ui, ws, tea.PasteMsg{Content: source})
-	ids := updateCheckedKey(t, ui, ws, tea.KeyPressMsg{Code: tea.KeyEnter})
+	updateCheckedKey(t, ui, ws, tuiloop.PasteMsg{Content: source})
+	ids := updateCheckedKey(t, ui, ws, tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})
 	require.Len(t, ids, 1)
 	require.IsType(t, apiKeyIDsMsg{}, ids[0])
 	results := updateCheckedKey(t, ui, ws, ids[0])
@@ -181,7 +181,7 @@ func checkKeyInput(t *testing.T, ui *UI, ws *checkedKeyUIWorkspace, d *dialog.AP
 func saveKeyInput(t *testing.T, ui *UI, ws *checkedKeyUIWorkspace, d *dialog.APIKeyInput) apiKeySaveMsg {
 	t.Helper()
 	require.Same(t, d, ui.dialog.Dialog(dialog.APIKeyInputID))
-	messages := updateCheckedKey(t, ui, ws, tea.KeyPressMsg{Code: tea.KeyEnter})
+	messages := updateCheckedKey(t, ui, ws, tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})
 	require.Len(t, messages, 1)
 	return messages[0].(apiKeySaveMsg)
 }
@@ -192,7 +192,7 @@ func TestCheckedKeyUIFreezesInputAndContinuesAfterClosedSave(t *testing.T) {
 	checked := checkKeyInput(t, ui, ws, d, "source-A")
 	require.NoError(t, checked.err)
 	updateCheckedKey(t, ui, ws, checked)
-	d.HandleMsg(tea.PasteMsg{Content: "source-B"})
+	d.HandleMsg(tuiloop.PasteMsg{Content: "source-B"})
 	require.NotContains(t, fmt.Sprintf("%#v", checked.operation), "source-A")
 	saved := saveKeyInput(t, ui, ws, d)
 	require.NoError(t, saved.err)
@@ -275,8 +275,8 @@ func TestCheckedKeyUICancelAndWrongCheckCannotSave(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			ui, ws, selection := newCheckedKeyUI(t)
 			openCheckedKey(t, ui, ws, selection)
-			updateCheckedKey(t, ui, ws, tea.PasteMsg{Content: "source-A"})
-			ids := updateCheckedKey(t, ui, ws, tea.KeyPressMsg{Code: tea.KeyEnter})
+			updateCheckedKey(t, ui, ws, tuiloop.PasteMsg{Content: "source-A"})
+			ids := updateCheckedKey(t, ui, ws, tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})
 			require.Len(t, ids, 1)
 			require.IsType(t, apiKeyIDsMsg{}, ids[0])
 			if mode == "close-before-ID" {
@@ -340,7 +340,7 @@ func TestCheckedKeyUIExactCheckRetryAndReplacementDialog(t *testing.T) {
 	ui.modelSelectionGen++
 	replacement := openCheckedKey(t, ui, ws, selection)
 	require.NotSame(t, d, replacement)
-	replacement.HandleMsg(tea.PasteMsg{Content: "source-B"})
+	replacement.HandleMsg(tuiloop.PasteMsg{Content: "source-B"})
 	ws.mode = ""
 	messages := runCheckedKeyCmd(ws, ui.handleDialogAction(dialog.ActionAPIKeyRetry{Dialog: replacement}))
 	updateCheckedKey(t, ui, ws, messages[0])
@@ -354,8 +354,8 @@ func TestCheckedKeyUIExactCheckRetryAndReplacementDialog(t *testing.T) {
 func TestCheckedKeyUIInitialAdmissionFencesNewerInvalidSelection(t *testing.T) {
 	ui, ws, selection := newCheckedKeyUI(t)
 	d := openCheckedKey(t, ui, ws, selection)
-	updateCheckedKey(t, ui, ws, tea.PasteMsg{Content: "source-A"})
-	ids := updateCheckedKey(t, ui, ws, tea.KeyPressMsg{Code: tea.KeyEnter})
+	updateCheckedKey(t, ui, ws, tuiloop.PasteMsg{Content: "source-A"})
+	ids := updateCheckedKey(t, ui, ws, tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})
 	require.Len(t, ids, 1)
 	require.IsType(t, apiKeyIDsMsg{}, ids[0])
 	invalid := selection
@@ -395,8 +395,8 @@ func TestCheckedKeyUIRequiresDeclaredCredentialSlot(t *testing.T) {
 	ui, ws, selection := newCheckedKeyUI(t)
 	ws.snapshot.Providers[0].CredentialSlots = nil
 	d := openCheckedKey(t, ui, ws, selection)
-	updateCheckedKey(t, ui, ws, tea.PasteMsg{Content: "source-must-not-be-used"})
-	messages := updateCheckedKey(t, ui, ws, tea.KeyPressMsg{Code: tea.KeyEnter})
+	updateCheckedKey(t, ui, ws, tuiloop.PasteMsg{Content: "source-must-not-be-used"})
+	messages := updateCheckedKey(t, ui, ws, tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})
 	require.Empty(t, messages)
 	require.Empty(t, ws.checks)
 	require.Empty(t, ws.saves)

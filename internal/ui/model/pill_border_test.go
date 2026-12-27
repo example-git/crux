@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
 	"github.com/example-git/crux/internal/session"
 	"github.com/stretchr/testify/require"
 )
@@ -64,7 +64,7 @@ func TestExpandedTodoFence(t *testing.T) {
 		m.updateLayoutAndSize()
 		collapsed := m.pillsView
 		m.togglePillsExpanded()
-		screen := uv.NewScreenBuffer(width, 45)
+		screen := termbuf.NewScreenBuffer(width, 45)
 		m.Draw(screen, screen.Bounds())
 		area := m.layout.pills
 		require.Equal(t, m.layout.editor.Min.Y, area.Max.Y)
@@ -112,7 +112,7 @@ func TestExpandedTodoBoxFitsGoalsAndFloatsAboveInput(t *testing.T) {
 				m.pillsExpanded = true
 				m.focusedPillSection = pillSectionTodos
 				m.updateLayoutAndSize()
-				screen := uv.NewScreenBuffer(width, 45)
+				screen := termbuf.NewScreenBuffer(width, 45)
 				m.Draw(screen, screen.Bounds())
 				require.Equal(t, m.layout.main.Max.Y+1, m.layout.pills.Min.Y)
 				for x := m.layout.main.Min.X; x < m.layout.main.Max.X; x++ {

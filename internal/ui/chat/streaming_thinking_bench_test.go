@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"charm.land/glamour/v2"
+	"github.com/example-git/crux/foundation/mdrender"
 	"github.com/example-git/crux/internal/ui/styles"
 )
 
@@ -72,9 +72,9 @@ func BenchmarkStreamingThinking(b *testing.B) {
 	sty := styles.CharmtonePantera()
 	width := 80
 
-	renderer, err := glamour.NewTermRenderer(
-		glamour.WithStyles(sty.Markdown),
-		glamour.WithWordWrap(width),
+	renderer, err := mdrender.NewTermRenderer(
+		mdrender.WithStyles(sty.Markdown),
+		mdrender.WithWordWrap(width),
 	)
 	if err != nil {
 		b.Fatal(err)
@@ -107,9 +107,9 @@ func BenchmarkStreamingThinkingSteadyState(b *testing.B) {
 	sty := styles.CharmtonePantera()
 	width := 80
 
-	renderer, err := glamour.NewTermRenderer(
-		glamour.WithStyles(sty.Markdown),
-		glamour.WithWordWrap(width),
+	renderer, err := mdrender.NewTermRenderer(
+		mdrender.WithStyles(sty.Markdown),
+		mdrender.WithWordWrap(width),
 	)
 	if err != nil {
 		b.Fatal(err)

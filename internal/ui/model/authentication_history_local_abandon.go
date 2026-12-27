@@ -5,12 +5,12 @@ import (
 	"errors"
 	"time"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/providerauth"
 	"github.com/example-git/crux/internal/ui/util"
 )
 
-func (m *UI) dispatchHistoricalLocalAbandon(s *authenticationHistoryUI, e *authenticationHistoryEntry, retry bool) tea.Cmd {
+func (m *UI) dispatchHistoricalLocalAbandon(s *authenticationHistoryUI, e *authenticationHistoryEntry, retry bool) tuiloop.Cmd {
 	if !m.authenticationHistoryCurrent(s) || e.pending || e.preparing {
 		return nil
 	}
@@ -46,7 +46,7 @@ func (m *UI) dispatchHistoricalLocalAbandon(s *authenticationHistoryUI, e *authe
 	e.cancel = cancel
 	m.showAuthenticationHistory(s)
 	ws := s.workspace
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		defer cancel()
 		result, err := ws.RepairLocalAuthentication(ctx, request)
 		return authenticationHistoryRepairedMsg{s, e, attempt, request, result, err}

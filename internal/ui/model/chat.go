@@ -6,12 +6,12 @@ import (
 	"strings"
 	"time"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/clipperhouse/displaywidth"
 	"github.com/clipperhouse/uax29/v2/words"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/ui/anim"
 	"github.com/example-git/crux/internal/ui/chat"
@@ -44,8 +44,8 @@ type sidebarScrollbarHideMsg struct {
 }
 
 // scrollbarHideCmd returns a command that sends a scrollbarHideMsg after the timeout.
-func scrollbarHideCmd(seq int) tea.Cmd {
-	return tea.Tick(scrollbarHideDuration, func(_ time.Time) tea.Msg {
+func scrollbarHideCmd(seq int) tuiloop.Cmd {
+	return tuiloop.Tick(scrollbarHideDuration, func(_ time.Time) tuiloop.Msg {
 		return scrollbarHideMsg{seq: seq}
 	})
 }
@@ -70,19 +70,19 @@ type chatWarmMsg struct {
 
 // chatWarmCmd schedules the next warming step after delay (zero fires as
 // soon as the runtime delivers it).
-func chatWarmCmd(seq int, delay time.Duration) tea.Cmd {
+func chatWarmCmd(seq int, delay time.Duration) tuiloop.Cmd {
 	if delay <= 0 {
-		return func() tea.Msg { return chatWarmMsg{seq: seq} }
+		return func() tuiloop.Msg { return chatWarmMsg{seq: seq} }
 	}
-	return tea.Tick(delay, func(_ time.Time) tea.Msg {
+	return tuiloop.Tick(delay, func(_ time.Time) tuiloop.Msg {
 		return chatWarmMsg{seq: seq}
 	})
 }
 
 // sidebarScrollbarHideCmd returns a command that sends a sidebarScrollbarHideMsg
 // after the timeout.
-func sidebarScrollbarHideCmd(seq int) tea.Cmd {
-	return tea.Tick(scrollbarHideDuration, func(_ time.Time) tea.Msg {
+func sidebarScrollbarHideCmd(seq int) tuiloop.Cmd {
+	return tuiloop.Tick(scrollbarHideDuration, func(_ time.Time) tuiloop.Msg {
 		return sidebarScrollbarHideMsg{seq: seq}
 	})
 }
@@ -177,7 +177,7 @@ type chatDrawCache struct {
 	hash     uint64
 	rendered string
 	method   ansi.Method
-	buf      uv.ScreenBuffer
+	buf      termbuf.ScreenBuffer
 }
 
 func chatDrawHash(rendered string) uint64 {
@@ -241,7 +241,7 @@ func (m *Chat) Height() int {
 // uv.StyledString.Draw performs on every call. The cache is keyed by the
 // rendered string and the screen's width method; area / scroll changes do not
 // invalidate it.
-func (m *Chat) Draw(scr uv.Screen, area uv.Rectangle) {
+func (m *Chat) Draw(scr termbuf.Screen, area termbuf.Rectangle) {
 	// Determine scrollbar visibility. Skip it entirely while resizing: the
 	// thumb needs the exact total height (O(N) after a width change), which
 	// is the dominant resize cost. It returns once the resize settles and
@@ -293,7 +293,7 @@ func (m *Chat) Draw(scr uv.Screen, area uv.Rectangle) {
 		// Width method isn't an ansi.Method (unlikely in practice — both
 		// TerminalScreen and ScreenBuffer store ansi.Method). Fall back
 		// to the uncached path so behavior matches upstream exactly.
-		uv.NewStyledString(rendered).Draw(scr, listArea)
+		termbuf.NewStyledString(rendered).Draw(scr, listArea)
 	} else {
 		entry := m.lookupDrawCache(rendered, method)
 		drawCachedBuffer(scr, listArea, entry.buf)
@@ -309,7 +309,7 @@ func (m *Chat) Draw(scr uv.Screen, area uv.Rectangle) {
 				Min: image.Point{X: area.Max.X - scrollbarWidth, Y: area.Min.Y},
 				Max: image.Point{X: area.Max.X, Y: area.Max.Y},
 			}
-			uv.NewStyledString(scrollbar).Draw(scr, scrollbarArea)
+			termbuf.NewStyledString(scrollbar).Draw(scr, scrollbarArea)
 		}
 	}
 }
@@ -338,9 +338,9 @@ func newChatDrawCache(rendered string, method ansi.Method, hash uint64) *chatDra
 	if h <= 0 {
 		h = 1
 	}
-	buf := uv.NewScreenBuffer(w, h)
+	buf := termbuf.NewScreenBuffer(w, h)
 	buf.Method = method
-	uv.NewStyledString(rendered).Draw(buf, buf.Bounds())
+	termbuf.NewStyledString(rendered).Draw(buf, buf.Bounds())
 	return &chatDrawCache{
 		hash:     hash,
 		rendered: rendered,
@@ -368,7 +368,7 @@ func renderedBounds(rendered string, method ansi.Method) (w, h int) {
 // Wrap=false, Tail="" case. The clear loop matches StyledString.Draw line
 // 51-56; the buf.Draw call replaces the per-cell ANSI decode that
 // printString does on every uncached frame with a pure cell copy.
-func drawCachedBuffer(scr uv.Screen, area uv.Rectangle, buf uv.ScreenBuffer) {
+func drawCachedBuffer(scr termbuf.Screen, area termbuf.Rectangle, buf termbuf.ScreenBuffer) {
 	// Clear the area first to match StyledString.Draw — leftover cells
 	// from a previous frame outside the new content must be zeroed,
 	// because Buffer.Draw skips empty cells (it doesn't clear).
@@ -384,7 +384,7 @@ func drawCachedBuffer(scr uv.Screen, area uv.Rectangle, buf uv.ScreenBuffer) {
 // the full-height scan (and the scrollbar), reflowing only the visible
 // items. It returns a command that, once resizing settles, starts warming
 // the cache so the scrollbar can recompute without blocking.
-func (m *Chat) BeginResize() tea.Cmd {
+func (m *Chat) BeginResize() tuiloop.Cmd {
 	m.resizing = true
 	m.resizeSettleSeq++
 	m.warmNext = 0
@@ -396,7 +396,7 @@ func (m *Chat) BeginResize() tea.Cmd {
 // completion the resize suppression is cleared so the next draw recomputes
 // the (now instant) total height and scrollbar. A stale seq — from a resize
 // that has since been superseded — is a no-op returning (nil, false).
-func (m *Chat) WarmStep(seq int) (cmd tea.Cmd, done bool) {
+func (m *Chat) WarmStep(seq int) (cmd tuiloop.Cmd, done bool) {
 	if seq != m.resizeSettleSeq {
 		return nil, false
 	}
@@ -451,7 +451,7 @@ func (m *Chat) InvalidateRenderCaches() {
 }
 
 // SetMessages sets the chat messages to the provided list of message items.
-func (m *Chat) SetMessages(msgs ...chat.MessageItem) tea.Cmd {
+func (m *Chat) SetMessages(msgs ...chat.MessageItem) tuiloop.Cmd {
 	m.pausedAnimations = make(map[string]struct{})
 	m.scrollbarVisible = false // Reset scrollbar visibility on new session load
 	m.setMessageItems(chat.CompactActivityHistory(m.com.Styles, msgs, chat.ActivityHistoryLimit))
@@ -536,7 +536,7 @@ func (m *Chat) UpdateNestedToolIDs(containerID string) {
 // Animate animates items in the chat list. Only propagates animation messages
 // to visible items to save CPU. When items are not visible, their animation ID
 // is tracked so it can be restarted when they become visible again.
-func (m *Chat) Animate(msg anim.StepMsg) tea.Cmd {
+func (m *Chat) Animate(msg anim.StepMsg) tuiloop.Cmd {
 	idx, ok := m.animationIndex(msg.ID)
 	if !ok {
 		return nil
@@ -579,13 +579,13 @@ func (m *Chat) animationIndex(id string) (int, bool) {
 
 // RestartPausedVisibleAnimations restarts animations for items that were paused
 // due to being scrolled out of view but are now visible again.
-func (m *Chat) RestartPausedVisibleAnimations() tea.Cmd {
+func (m *Chat) RestartPausedVisibleAnimations() tuiloop.Cmd {
 	if len(m.pausedAnimations) == 0 {
 		return nil
 	}
 
 	startIdx, endIdx := m.list.VisibleItemIndices()
-	var cmds []tea.Cmd
+	var cmds []tuiloop.Cmd
 
 	for id := range m.pausedAnimations {
 		idx, ok := m.animationIndex(id)
@@ -609,7 +609,7 @@ func (m *Chat) RestartPausedVisibleAnimations() tea.Cmd {
 	if len(cmds) == 0 {
 		return nil
 	}
-	return tea.Batch(cmds...)
+	return tuiloop.Batch(cmds...)
 }
 
 // Focus sets the focus state of the chat component.
@@ -635,21 +635,21 @@ func (m *Chat) Follow() bool {
 
 // ScrollToBottom scrolls the chat view to the bottom.
 // Does not trigger scrollbar visibility (auto-scroll to show new content).
-func (m *Chat) ScrollToBottom() tea.Cmd {
+func (m *Chat) ScrollToBottom() tuiloop.Cmd {
 	m.list.ScrollToBottom()
 	m.follow = true
 	return nil
 }
 
 // ScrollToTop scrolls the chat view to the top.
-func (m *Chat) ScrollToTop() tea.Cmd {
+func (m *Chat) ScrollToTop() tuiloop.Cmd {
 	m.list.ScrollToTop()
 	m.follow = false // Disable follow mode when user scrolls up
 	return m.showScrollbar()
 }
 
 // ScrollBy scrolls the chat view by the given number of line deltas.
-func (m *Chat) ScrollBy(lines int) tea.Cmd {
+func (m *Chat) ScrollBy(lines int) tuiloop.Cmd {
 	m.list.ScrollBy(lines)
 	if lines < 0 {
 		// Scrolling up always disables follow mode.
@@ -662,21 +662,21 @@ func (m *Chat) ScrollBy(lines int) tea.Cmd {
 }
 
 // ScrollToSelected scrolls the chat view to the selected item.
-func (m *Chat) ScrollToSelected() tea.Cmd {
+func (m *Chat) ScrollToSelected() tuiloop.Cmd {
 	m.list.ScrollToSelected()
 	m.follow = m.AtBottom() // Disable follow mode if user scrolls up
 	return m.showScrollbar()
 }
 
 // ScrollToIndex scrolls the chat view to the item at the given index.
-func (m *Chat) ScrollToIndex(index int) tea.Cmd {
+func (m *Chat) ScrollToIndex(index int) tuiloop.Cmd {
 	m.list.ScrollToIndex(index)
 	m.follow = m.AtBottom() // Disable follow mode if user scrolls up
 	return m.showScrollbar()
 }
 
 // showScrollbar makes the scrollbar visible and returns a command to hide it after timeout.
-func (m *Chat) showScrollbar() tea.Cmd {
+func (m *Chat) showScrollbar() tuiloop.Cmd {
 	// Only start timer for "default" mode
 	if m.scrollbarMode != config.ScrollbarDefault {
 		return nil
@@ -699,20 +699,20 @@ func (m *Chat) HideScrollbar(seq int) {
 
 // ScrollToTopAndAnimate scrolls the chat view to the top and returns a command to restart
 // any paused animations that are now visible.
-func (m *Chat) ScrollToTopAndAnimate() tea.Cmd {
-	return tea.Batch(m.ScrollToTop(), m.RestartPausedVisibleAnimations())
+func (m *Chat) ScrollToTopAndAnimate() tuiloop.Cmd {
+	return tuiloop.Batch(m.ScrollToTop(), m.RestartPausedVisibleAnimations())
 }
 
 // ScrollToBottomAndAnimate scrolls the chat view to the bottom and returns a command to
 // restart any paused animations that are now visible.
-func (m *Chat) ScrollToBottomAndAnimate() tea.Cmd {
-	return tea.Batch(m.ScrollToBottom(), m.RestartPausedVisibleAnimations())
+func (m *Chat) ScrollToBottomAndAnimate() tuiloop.Cmd {
+	return tuiloop.Batch(m.ScrollToBottom(), m.RestartPausedVisibleAnimations())
 }
 
 // ScrollToBottomAndSelectLast scrolls the chat view to the bottom, selects
 // the last item, and returns a command to restart any paused animations that
 // are now visible.
-func (m *Chat) ScrollToBottomAndSelectLast() tea.Cmd {
+func (m *Chat) ScrollToBottomAndSelectLast() tuiloop.Cmd {
 	cmd := m.ScrollToBottomAndAnimate()
 	m.SelectLast()
 	return cmd
@@ -720,22 +720,22 @@ func (m *Chat) ScrollToBottomAndSelectLast() tea.Cmd {
 
 // ScrollByAndAnimate scrolls the chat view by the given number of line deltas and returns
 // a command to restart any paused animations that are now visible.
-func (m *Chat) ScrollByAndAnimate(lines int) tea.Cmd {
-	return tea.Batch(m.ScrollBy(lines), m.RestartPausedVisibleAnimations())
+func (m *Chat) ScrollByAndAnimate(lines int) tuiloop.Cmd {
+	return tuiloop.Batch(m.ScrollBy(lines), m.RestartPausedVisibleAnimations())
 }
 
 // ScrollToSelectedAndAnimate scrolls the chat view to the selected item and returns a
 // command to restart any paused animations that are now visible.
-func (m *Chat) ScrollToSelectedAndAnimate() tea.Cmd {
-	return tea.Batch(m.ScrollToSelected(), m.RestartPausedVisibleAnimations())
+func (m *Chat) ScrollToSelectedAndAnimate() tuiloop.Cmd {
+	return tuiloop.Batch(m.ScrollToSelected(), m.RestartPausedVisibleAnimations())
 }
 
 // ScrollToItemLineAndAnimate scrolls directly to (itemIdx, lineOffset) inside
 // a message (even within tall multi-line items) and restarts visible animations.
-func (m *Chat) ScrollToItemLineAndAnimate(itemIdx, lineOffset int) tea.Cmd {
+func (m *Chat) ScrollToItemLineAndAnimate(itemIdx, lineOffset int) tuiloop.Cmd {
 	m.list.ScrollToItemLine(itemIdx, lineOffset)
 	m.follow = m.AtBottom()
-	return tea.Batch(m.showScrollbar(), m.RestartPausedVisibleAnimations())
+	return tuiloop.Batch(m.showScrollbar(), m.RestartPausedVisibleAnimations())
 }
 
 // ViewportBottomAnchor returns the (itemIdx, lineOffset) currently shown on the
@@ -998,7 +998,7 @@ func (m *Chat) SearchMatches(query string) []chatSearchMatch {
 	for idx := range m.searchMatchesByItem {
 		if item := m.list.ItemAt(idx); item != nil {
 			if sh, ok := item.(chat.SearchHighlightable); ok {
-				sh.SetSearchHighlights(nil, uv.Style{}, uv.Style{})
+				sh.SetSearchHighlights(nil, termbuf.Style{}, termbuf.Style{})
 			}
 		}
 	}
@@ -1092,7 +1092,7 @@ func (m *Chat) ClearSearchMatch() {
 	for idx := range prev {
 		if item := m.list.ItemAt(idx); item != nil {
 			if sh, ok := item.(chat.SearchHighlightable); ok {
-				sh.SetSearchHighlights(nil, uv.Style{}, uv.Style{})
+				sh.SetSearchHighlights(nil, termbuf.Style{}, termbuf.Style{})
 			}
 			m.list.Invalidate(item)
 		}
@@ -1126,7 +1126,7 @@ func (m *Chat) ScrollSelectedShellHorizontal(delta int) {
 }
 
 // HandleKeyMsg handles key events for the chat component.
-func (m *Chat) HandleKeyMsg(key tea.KeyMsg) (bool, tea.Cmd) {
+func (m *Chat) HandleKeyMsg(key tuiloop.KeyMsg) (bool, tuiloop.Cmd) {
 	if m.list.Focused() {
 		if handler, ok := m.list.SelectedItem().(chat.KeyEventHandler); ok {
 			return handler.HandleKeyEvent(key)
@@ -1139,7 +1139,7 @@ func (m *Chat) HandleKeyMsg(key tea.KeyMsg) (bool, tea.Cmd) {
 // It detects single, double, and triple clicks for text selection.
 // Returns whether the click was handled and an optional command for delayed
 // single-click actions.
-func (m *Chat) HandleMouseDown(x, y int) (bool, tea.Cmd) {
+func (m *Chat) HandleMouseDown(x, y int) (bool, tuiloop.Cmd) {
 	if m.list.Len() == 0 {
 		return false, nil
 	}
@@ -1172,7 +1172,7 @@ func (m *Chat) HandleMouseDown(x, y int) (bool, tea.Cmd) {
 	// Select the item that was clicked
 	m.list.SetSelected(itemIdx)
 
-	var cmd tea.Cmd
+	var cmd tuiloop.Cmd
 
 	switch m.clickCount {
 	case 1:
@@ -1187,7 +1187,7 @@ func (m *Chat) HandleMouseDown(x, y int) (bool, tea.Cmd) {
 
 		// Schedule delayed click action (e.g., expansion) after a short delay.
 		// If a double-click occurs, the clickID will be invalidated.
-		cmd = tea.Tick(doubleClickThreshold, func(t time.Time) tea.Msg {
+		cmd = tuiloop.Tick(doubleClickThreshold, func(t time.Time) tuiloop.Msg {
 			return DelayedClickMsg{
 				ClickID: clickID,
 				ItemIdx: itemIdx,
@@ -1323,7 +1323,7 @@ func (m *Chat) HighlightContent() string {
 			}
 			part = list.HighlightContent(
 				rendered,
-				uv.Rect(0, 0, listWidth, lipgloss.Height(rendered)),
+				termbuf.Rect(0, 0, listWidth, termstyle.Height(rendered)),
 				sLine,
 				sCol,
 				eLine,
@@ -1360,7 +1360,7 @@ func (m *Chat) applyHighlightRange(idx, selectedIdx int, item list.Item) list.It
 			active := list.ToStyle(m.com.Styles.SearchMatchActive)
 			sh.SetSearchHighlights(m.searchMatchesByItem[idx], passive, active)
 		} else {
-			sh.SetSearchHighlights(nil, uv.Style{}, uv.Style{})
+			sh.SetSearchHighlights(nil, termbuf.Style{}, termbuf.Style{})
 		}
 	}
 	if hi, ok := item.(list.Highlightable); ok {

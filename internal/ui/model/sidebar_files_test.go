@@ -7,8 +7,8 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/history"
 	"github.com/stretchr/testify/require"
 )
@@ -83,7 +83,7 @@ func TestSidebarFullContentsPriorityAndNativeCollapse(t *testing.T) {
 		if u.sidebarDrawLogo != "" {
 			logoHeight = strings.Count(u.sidebarDrawLogo, "\n") + 1
 		}
-		u.Update(tea.MouseClickMsg(tea.Mouse{X: u.layout.sidebar.Min.X + 2, Y: u.layout.sidebar.Min.Y + 1 + logoHeight + line, Button: uv.MouseLeft}))
+		u.Update(tuiloop.MouseClickMsg(tuiloop.Mouse{X: u.layout.sidebar.Min.X + 2, Y: u.layout.sidebar.Min.Y + 1 + logoHeight + line, Button: termbuf.MouseLeft}))
 	}
 	for _, id := range []string{"model", "session", "lsp", "mcp", "skills"} {
 		line, exists := u.sidebarSectionHeaders[id]
@@ -167,13 +167,13 @@ func TestSidebarAdaptsSectionsToHeight(t *testing.T) {
 		if height <= 5 {
 			require.NotContains(t, ansi.Strip(u.sidebarContent), "Skills")
 		}
-		screen := uv.NewScreenBuffer(120, 100)
+		screen := termbuf.NewScreenBuffer(120, 100)
 		require.NotPanics(t, func() { u.drawSidebar(screen, u.layout.sidebar) })
 	}
 	u.sidebarOffset = 0
 	u.updateSidebarScrollState()
 	contentTop := u.layout.sidebar.Min.Y + 1 + strings.Count(u.sidebarDrawLogo, "\n") + 1
-	require.True(t, u.handleSidebarFilesClick(tea.MouseClickMsg(tea.Mouse{X: u.layout.sidebar.Min.X + 2, Y: contentTop + u.sidebarFilesHeaderLine, Button: uv.MouseLeft})))
+	require.True(t, u.handleSidebarFilesClick(tuiloop.MouseClickMsg(tuiloop.Mouse{X: u.layout.sidebar.Min.X + 2, Y: contentTop + u.sidebarFilesHeaderLine, Button: termbuf.MouseLeft})))
 	require.True(t, u.sidebarFilesCollapsed)
 }
 
@@ -228,17 +228,17 @@ func TestSidebarModifiedFilesHeaderClickTogglesCollapsedState(t *testing.T) {
 	ui.sidebarOffset = 2
 
 	contentTop := ui.layout.sidebar.Min.Y + 3
-	require.True(t, ui.handleSidebarFilesClick(tea.MouseClickMsg(tea.Mouse{
+	require.True(t, ui.handleSidebarFilesClick(tuiloop.MouseClickMsg(tuiloop.Mouse{
 		X:      12,
 		Y:      contentTop + ui.sidebarFilesHeaderLine - ui.sidebarOffset,
-		Button: uv.MouseLeft,
+		Button: termbuf.MouseLeft,
 	})))
 	require.True(t, ui.sidebarFilesCollapsed)
 
-	require.False(t, ui.handleSidebarFilesClick(tea.MouseClickMsg(tea.Mouse{
+	require.False(t, ui.handleSidebarFilesClick(tuiloop.MouseClickMsg(tuiloop.Mouse{
 		X:      12,
 		Y:      contentTop + ui.sidebarFilesHeaderLine - ui.sidebarOffset + 1,
-		Button: uv.MouseLeft,
+		Button: termbuf.MouseLeft,
 	})))
 	require.True(t, ui.sidebarFilesCollapsed)
 }
@@ -275,10 +275,10 @@ func TestSidebarModifiedFileRowClickOpensDiffDialog(t *testing.T) {
 	if u.sidebarDrawLogo != "" {
 		logoHeight = strings.Count(u.sidebarDrawLogo, "\n") + 1
 	}
-	handled, _ := u.handleSidebarFileRowClick(tea.MouseClickMsg(tea.Mouse{
+	handled, _ := u.handleSidebarFileRowClick(tuiloop.MouseClickMsg(tuiloop.Mouse{
 		X:      u.layout.sidebar.Min.X + 2,
 		Y:      u.layout.sidebar.Min.Y + 1 + logoHeight + betaLine,
-		Button: uv.MouseLeft,
+		Button: termbuf.MouseLeft,
 	}))
 	require.True(t, handled)
 	require.Equal(t, 1, u.sidebarSelectedFileIdx)

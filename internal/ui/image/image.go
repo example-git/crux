@@ -18,7 +18,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/ansi/kitty"
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/imageutil"
 	"github.com/example-git/crux/internal/ui/util"
 	_ "golang.org/x/image/webp"
@@ -355,7 +355,7 @@ func renderHalfBlocks(img image.Image, cols, rows int) string {
 
 // PreloadFilePreviewCmd loads an image file off-thread and caches inline preview
 // sizes so chat card rendering never performs disk IO during Draw/Update.
-func PreloadFilePreviewCmd(path string, sizes ...[2]int) tea.Cmd {
+func PreloadFilePreviewCmd(path string, sizes ...[2]int) tuiloop.Cmd {
 	if strings.TrimSpace(path) == "" || len(sizes) == 0 {
 		return nil
 	}
@@ -370,7 +370,7 @@ func PreloadFilePreviewCmd(path string, sizes ...[2]int) tea.Cmd {
 	if allCached {
 		return nil
 	}
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		src, ok := loadOrCachedFileSource(id, path)
 		if !ok {
 			return nil
@@ -463,7 +463,7 @@ func encodeKittyVirtualPlacement(buf *bytes.Buffer, id string, src image.Image, 
 
 // TransmitPreviewBase64Cmd decodes a base64 image off-thread and caches or
 // transmits Kitty U=1 virtual placements for the requested bounding boxes.
-func TransmitPreviewBase64Cmd(enc Encoding, id, b64Data string, cs CellSize, tmux bool, sizes ...[2]int) tea.Cmd {
+func TransmitPreviewBase64Cmd(enc Encoding, id, b64Data string, cs CellSize, tmux bool, sizes ...[2]int) tuiloop.Cmd {
 	if id == "" || b64Data == "" || len(sizes) == 0 {
 		return nil
 	}
@@ -471,7 +471,7 @@ func TransmitPreviewBase64Cmd(enc Encoding, id, b64Data string, cs CellSize, tmu
 		return nil
 	}
 	if enc != EncodingKitty {
-		return func() tea.Msg {
+		return func() tuiloop.Msg {
 			src, ok := decodeOrCachedBase64Source(id, b64Data)
 			if !ok {
 				return nil
@@ -492,8 +492,8 @@ func TransmitPreviewBase64Cmd(enc Encoding, id, b64Data string, cs CellSize, tmu
 	}
 
 	var notifyID string
-	return tea.Sequence(
-		func() tea.Msg {
+	return tuiloop.Sequence(
+		func() tuiloop.Msg {
 			src, ok := decodeOrCachedBase64Source(id, b64Data)
 			if !ok {
 				return nil
@@ -512,9 +512,9 @@ func TransmitPreviewBase64Cmd(enc Encoding, id, b64Data string, cs CellSize, tmu
 				return nil
 			}
 			notifyID = id
-			return tea.RawMsg{Msg: buf.String()}
+			return tuiloop.RawMsg{Msg: buf.String()}
 		},
-		func() tea.Msg {
+		func() tuiloop.Msg {
 			if notifyID == "" {
 				return nil
 			}
@@ -525,7 +525,7 @@ func TransmitPreviewBase64Cmd(enc Encoding, id, b64Data string, cs CellSize, tmu
 
 // TransmitPreviewFileCmd loads an image file off-thread and caches or
 // transmits Kitty U=1 virtual placements for the requested bounding boxes.
-func TransmitPreviewFileCmd(enc Encoding, path string, cs CellSize, tmux bool, sizes ...[2]int) tea.Cmd {
+func TransmitPreviewFileCmd(enc Encoding, path string, cs CellSize, tmux bool, sizes ...[2]int) tuiloop.Cmd {
 	if strings.TrimSpace(path) == "" || len(sizes) == 0 {
 		return nil
 	}
@@ -538,8 +538,8 @@ func TransmitPreviewFileCmd(enc Encoding, path string, cs CellSize, tmux bool, s
 	}
 
 	var notifyID string
-	return tea.Sequence(
-		func() tea.Msg {
+	return tuiloop.Sequence(
+		func() tuiloop.Msg {
 			src, ok := loadOrCachedFileSource(id, path)
 			if !ok {
 				return nil
@@ -558,9 +558,9 @@ func TransmitPreviewFileCmd(enc Encoding, path string, cs CellSize, tmux bool, s
 				return nil
 			}
 			notifyID = id
-			return tea.RawMsg{Msg: buf.String()}
+			return tuiloop.RawMsg{Msg: buf.String()}
 		},
-		func() tea.Msg {
+		func() tuiloop.Msg {
 			if notifyID == "" {
 				return nil
 			}
@@ -655,7 +655,7 @@ func HasTransmitted(id string, cols, rows int) bool {
 
 // Transmit transmits the image data to the terminal if needed. This is used to
 // cache the image on the terminal for later rendering.
-func (e Encoding) Transmit(id string, img image.Image, cs CellSize, cols, rows int, tmux bool) tea.Cmd {
+func (e Encoding) Transmit(id string, img image.Image, cs CellSize, cols, rows int, tmux bool) tuiloop.Cmd {
 	if img == nil {
 		return nil
 	}
@@ -671,7 +671,7 @@ func (e Encoding) Transmit(id string, img image.Image, cs CellSize, cols, rows i
 	}
 
 	if e != EncodingKitty {
-		return func() tea.Msg {
+		return func() tuiloop.Msg {
 			src := cacheSourceImage(id, img)
 			cachedMutex.Lock()
 			putCachedImageLocked(key, cachedImage{
@@ -685,8 +685,8 @@ func (e Encoding) Transmit(id string, img image.Image, cs CellSize, cols, rows i
 	}
 
 	var transmittedID string
-	return tea.Sequence(
-		func() tea.Msg {
+	return tuiloop.Sequence(
+		func() tuiloop.Msg {
 			src := cacheSourceImage(id, img)
 			var buf bytes.Buffer
 			if err := encodeKittyVirtualPlacement(&buf, id, src, cs, cols, rows, tmux); err != nil {
@@ -697,9 +697,9 @@ func (e Encoding) Transmit(id string, img image.Image, cs CellSize, cols, rows i
 				}
 			}
 			transmittedID = key.ID()
-			return tea.RawMsg{Msg: buf.String()}
+			return tuiloop.RawMsg{Msg: buf.String()}
 		},
-		func() tea.Msg {
+		func() tuiloop.Msg {
 			if transmittedID == "" {
 				return nil
 			}

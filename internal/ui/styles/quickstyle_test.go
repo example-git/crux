@@ -4,8 +4,8 @@ import (
 	"image/color"
 	"testing"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/exp/charmtone"
+	"github.com/example-git/crux/foundation/termstyle"
 )
 
 func TestDefaultLogoColors(t *testing.T) {
@@ -37,7 +37,7 @@ func TestInputUsesChatBackgroundAndPanelsRemainRecessed(t *testing.T) {
 	assertColorEqual(t, "dialog panel", style.Dialog.ContentPanelBg, background)
 	assertColorEqual(t, "command panel", style.Dialog.CommandPanel.GetBackground(), background)
 	assertColorEqual(t, "permission details", style.Dialog.Permissions.ParamsBg, background)
-	if _, ok := style.Messages.ThinkingBox.GetBackground().(lipgloss.NoColor); !ok {
+	if _, ok := style.Messages.ThinkingBox.GetBackground().(termstyle.NoColor); !ok {
 		t.Fatalf("thinking background = %T, want lipgloss.NoColor", style.Messages.ThinkingBox.GetBackground())
 	}
 	assertColorEqual(t, "focused input", style.Editor.Textarea.Focused.Base.GetBackground(), style.Background)

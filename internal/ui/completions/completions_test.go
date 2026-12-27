@@ -3,15 +3,15 @@ package completions
 import (
 	"testing"
 
-	"charm.land/lipgloss/v2"
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/stretchr/testify/require"
 )
 
 func TestFilterPrefersExactBasenameStem(t *testing.T) {
 	t.Parallel()
 
-	c := New(lipgloss.NewStyle(), lipgloss.NewStyle(), lipgloss.NewStyle())
+	c := New(termstyle.NewStyle(), termstyle.NewStyle(), termstyle.NewStyle())
 	c.SetItems([]FileCompletionValue{
 		{Path: "internal/ui/chat/search.go"},
 		{Path: "internal/ui/chat/user.go"},
@@ -30,7 +30,7 @@ func TestFilterPrefersExactBasenameStem(t *testing.T) {
 func TestFilterPrefersBasenamePrefix(t *testing.T) {
 	t.Parallel()
 
-	c := New(lipgloss.NewStyle(), lipgloss.NewStyle(), lipgloss.NewStyle())
+	c := New(termstyle.NewStyle(), termstyle.NewStyle(), termstyle.NewStyle())
 	c.SetItems([]FileCompletionValue{
 		{Path: "internal/ui/chat/mcp.go"},
 		{Path: "internal/ui/model/chat.go"},
@@ -93,7 +93,7 @@ func TestNamePriorityTier(t *testing.T) {
 func TestFilterPrefersPathSegmentExact(t *testing.T) {
 	t.Parallel()
 
-	c := New(lipgloss.NewStyle(), lipgloss.NewStyle(), lipgloss.NewStyle())
+	c := New(termstyle.NewStyle(), termstyle.NewStyle(), termstyle.NewStyle())
 	c.SetItems([]FileCompletionValue{
 		{Path: "internal/ui/model/xychat.go"},
 		{Path: "internal/ui/chat/mcp.go"},
@@ -111,7 +111,7 @@ func TestFilterPrefersPathSegmentExact(t *testing.T) {
 func TestCompletionsCtrlNAndCtrlShiftNNavigateWithoutClosing(t *testing.T) {
 	t.Parallel()
 
-	c := New(lipgloss.NewStyle(), lipgloss.NewStyle(), lipgloss.NewStyle())
+	c := New(termstyle.NewStyle(), termstyle.NewStyle(), termstyle.NewStyle())
 	c.open = true
 	c.SetCommandItems([]CommandCompletionValue{
 		{ID: "find", Title: "Find in Transcript"},
@@ -120,24 +120,24 @@ func TestCompletionsCtrlNAndCtrlShiftNNavigateWithoutClosing(t *testing.T) {
 	})
 	require.Equal(t, 0, c.list.Selected())
 
-	msg, handled := c.Update(tea.KeyPressMsg{Code: 'n', Mod: tea.ModCtrl})
+	msg, handled := c.Update(tuiloop.KeyPressMsg{Code: 'n', Mod: tuiloop.ModCtrl})
 	require.True(t, handled)
 	require.Nil(t, msg, "ctrl+n must move selection without prematurely executing command")
 	require.True(t, c.IsOpen())
 	require.Equal(t, 2, c.list.Selected())
 
-	msg, handled = c.Update(tea.KeyPressMsg{Code: 'n', Mod: tea.ModCtrl})
+	msg, handled = c.Update(tuiloop.KeyPressMsg{Code: 'n', Mod: tuiloop.ModCtrl})
 	require.True(t, handled)
 	require.Nil(t, msg)
 	require.Equal(t, 1, c.list.Selected())
 
-	msg, handled = c.Update(tea.KeyPressMsg{Code: 'n', ShiftedCode: 'N', Mod: tea.ModCtrl | tea.ModShift})
+	msg, handled = c.Update(tuiloop.KeyPressMsg{Code: 'n', ShiftedCode: 'N', Mod: tuiloop.ModCtrl | tuiloop.ModShift})
 	require.True(t, handled)
 	require.Nil(t, msg, "ctrl+shift+n must move selection up without closing")
 	require.True(t, c.IsOpen())
 	require.Equal(t, 2, c.list.Selected())
 
-	msg, handled = c.Update(tea.KeyPressMsg{Code: 'p', Mod: tea.ModCtrl})
+	msg, handled = c.Update(tuiloop.KeyPressMsg{Code: 'p', Mod: tuiloop.ModCtrl})
 	require.True(t, handled)
 	require.Nil(t, msg, "ctrl+p must wrap selection up without closing")
 	require.True(t, c.IsOpen())

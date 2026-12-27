@@ -3,7 +3,7 @@ package workspace
 import (
 	"time"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 )
 
 // ConsumeEventsForTest runs the event-handling loop on the given
@@ -11,14 +11,14 @@ import (
 // the cached workspace snapshot on ConfigChanged. Exposed for
 // cross-package integration tests that cannot rely on a real
 // *tea.Program. It returns when evc is closed.
-func (w *ClientWorkspace) ConsumeEventsForTest(evc <-chan any, send func(tea.Msg)) {
+func (w *ClientWorkspace) ConsumeEventsForTest(evc <-chan any, send func(tuiloop.Msg)) {
 	w.consumeEvents(evc, send)
 }
 
 // RunSubscriptionForTest runs the full subscribe/reconnect/recovery loop.
 // Exposed for cross-package integration tests. It returns once the
 // workspace is shut down.
-func (w *ClientWorkspace) RunSubscriptionForTest(send func(tea.Msg)) {
+func (w *ClientWorkspace) RunSubscriptionForTest(send func(tuiloop.Msg)) {
 	w.runSubscription(send)
 }
 

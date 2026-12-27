@@ -291,7 +291,7 @@ func (b *Broker) dispatch(ctx context.Context, req Request) Response {
 		if errors.Is(err, question.ErrCancelled) {
 			return Response{Cancelled: true}
 		}
-		slog.Debug("credprompt ask failed", "error", err)
+		slog.Debug("Credprompt ask failed", "error", err)
 		return Response{Error: err.Error()}
 	}
 	if len(answers) == 0 {

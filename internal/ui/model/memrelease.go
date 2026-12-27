@@ -4,7 +4,7 @@ import (
 	"runtime/debug"
 	"time"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 )
 
 // memReleaseDelay is how long the chat must stay on one session before the
@@ -43,24 +43,24 @@ func (m *UI) cancelIdleMemRelease() {
 // scheduleMemRelease returns freed memory to the OS once the chat settles
 // after its items were replaced. The Go runtime keeps freed heap mapped
 // for reuse, so without this a long session left behind stays in RSS.
-func (m *UI) scheduleMemRelease() tea.Cmd {
+func (m *UI) scheduleMemRelease() tuiloop.Cmd {
 	m.memReleaseSeq++
 	seq := m.memReleaseSeq
-	return tea.Tick(memReleaseDelay, func(time.Time) tea.Msg {
+	return tuiloop.Tick(memReleaseDelay, func(time.Time) tuiloop.Msg {
 		return memReleaseMsg{seq: seq}
 	})
 }
 
 // releaseMemory runs the release off the update loop: it forces a full
 // collection, which would hitch the UI if it ran in Update.
-func (m *UI) releaseMemory(msg memReleaseMsg) tea.Cmd {
+func (m *UI) releaseMemory(msg memReleaseMsg) tuiloop.Cmd {
 	if msg.seq != m.memReleaseSeq {
 		return nil
 	}
 	return m.runFreeOSMemory()
 }
 
-func (m *UI) scheduleIdleMemRelease() tea.Cmd {
+func (m *UI) scheduleIdleMemRelease() tuiloop.Cmd {
 	if m.isAgentBusy() {
 		return nil
 	}
@@ -69,7 +69,7 @@ func (m *UI) scheduleIdleMemRelease() tea.Cmd {
 	gen := m.memRelease.gen
 	cancelCh := make(chan struct{})
 	m.memRelease.cancel = cancelCh
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		timer := time.NewTimer(memReleaseIdleDelay)
 		defer timer.Stop()
 		select {
@@ -81,7 +81,7 @@ func (m *UI) scheduleIdleMemRelease() tea.Cmd {
 	}
 }
 
-func (m *UI) handleMemReleaseTick(msg memReleaseTickMsg) tea.Cmd {
+func (m *UI) handleMemReleaseTick(msg memReleaseTickMsg) tuiloop.Cmd {
 	if msg.gen != m.memRelease.gen || m.isAgentBusy() {
 		return nil
 	}
@@ -92,12 +92,12 @@ func (m *UI) handleMemReleaseTick(msg memReleaseTickMsg) tea.Cmd {
 	return m.runFreeOSMemory()
 }
 
-func (m *UI) runFreeOSMemory() tea.Cmd {
+func (m *UI) runFreeOSMemory() tuiloop.Cmd {
 	release := m.freeOSMemory
 	if release == nil {
 		release = debug.FreeOSMemory
 	}
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		release()
 		return nil
 	}

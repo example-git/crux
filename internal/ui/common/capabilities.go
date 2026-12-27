@@ -9,8 +9,8 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 	xstrings "github.com/charmbracelet/x/exp/strings"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/tuiloop"
 
 	"github.com/example-git/crux/internal/ui/notification"
 )
@@ -34,7 +34,7 @@ type Capabilities struct {
 	// SixelGraphics indicates whether the terminal supports Sixel graphics.
 	SixelGraphics bool
 	// Env is the terminal environment variables.
-	Env uv.Environ
+	Env termbuf.Environ
 	// TerminalVersion is the terminal version string.
 	TerminalVersion string
 	// ReportFocusEvents indicates whether the terminal supports focus events.
@@ -49,43 +49,43 @@ type Capabilities struct {
 // Update updates the capabilities based on the given message.
 func (c *Capabilities) Update(msg any) {
 	switch m := msg.(type) {
-	case tea.EnvMsg:
-		c.Env = uv.Environ(m)
+	case tuiloop.EnvMsg:
+		c.Env = termbuf.Environ(m)
 		c.PointerShapes = detectPointerShapeSupport(c.Env, c.TerminalVersion)
-	case tea.ColorProfileMsg:
+	case tuiloop.ColorProfileMsg:
 		c.Profile = m.Profile
-	case tea.WindowSizeMsg:
+	case tuiloop.WindowSizeMsg:
 		c.Columns = m.Width
 		c.Rows = m.Height
-	case uv.PixelSizeEvent:
+	case termbuf.PixelSizeEvent:
 		c.PixelX = m.Width
 		c.PixelY = m.Height
-	case uv.KittyGraphicsEvent:
+	case termbuf.KittyGraphicsEvent:
 		if bytes.HasPrefix(m.Payload, []byte("OK")) {
 			c.KittyGraphics = true
 		}
-	case uv.PrimaryDeviceAttributesEvent:
+	case termbuf.PrimaryDeviceAttributesEvent:
 		if slices.Contains(m, 4) {
 			c.SixelGraphics = true
 		}
-	case tea.TerminalVersionMsg:
+	case tuiloop.TerminalVersionMsg:
 		c.TerminalVersion = m.Name
 		c.PointerShapes = detectPointerShapeSupport(c.Env, c.TerminalVersion)
-	case tea.ModeReportMsg:
+	case tuiloop.ModeReportMsg:
 		switch m.Mode {
 		case ansi.ModeFocusEvent:
 			c.ReportFocusEvents = modeSupported(m.Value)
 		}
-	case uv.UnknownOscEvent:
+	case termbuf.UnknownOscEvent:
 		if notification.DetectOSC99Support(string(m)) {
 			c.OSC99Notifications = true
 		}
 	}
 }
 
-// QueryCmd returns a [tea.Cmd] that queries the terminal for different
+// QueryCmd returns a [tuiloop.Cmd] that queries the terminal for different
 // capabilities.
-func QueryCmd(env uv.Environ) tea.Cmd {
+func QueryCmd(env termbuf.Environ) tuiloop.Cmd {
 	var sb strings.Builder
 	sb.WriteString(ansi.RequestPrimaryDeviceAttributes)
 	sb.WriteString(ansi.QueryModifyOtherKeys)
@@ -104,7 +104,7 @@ func QueryCmd(env uv.Environ) tea.Cmd {
 		sb.WriteString(kittyReq)
 	}
 
-	return tea.Raw(sb.String())
+	return tuiloop.Raw(sb.String())
 }
 
 // SupportsTrueColor returns true if the terminal supports true color.
@@ -160,7 +160,7 @@ func (c Capabilities) SupportsPointerShapes() bool {
 
 // SupportsProgressBar reports whether the terminal supports OSC 9;4 progress
 // bars based on environment variables and optional XTVERSION string.
-func SupportsProgressBar(env uv.Environ, termVersion string) bool {
+func SupportsProgressBar(env termbuf.Environ, termVersion string) bool {
 	if _, ok := env.LookupEnv("WT_SESSION"); ok {
 		return true
 	}
@@ -186,7 +186,7 @@ func SupportsProgressBar(env uv.Environ, termVersion string) bool {
 	return false
 }
 
-func detectPointerShapeSupport(env uv.Environ, termVersion string) bool {
+func detectPointerShapeSupport(env termbuf.Environ, termVersion string) bool {
 	if len(env) == 0 && termVersion == "" {
 		return false
 	}
@@ -225,7 +225,7 @@ func modeSupported(v ansi.ModeSetting) bool {
 // kittyTerminals defines terminals supporting querying capabilities.
 var kittyTerminals = []string{"alacritty", "ghostty", "kitty", "rio", "wezterm"}
 
-func shouldQueryCapabilities(env uv.Environ) bool {
+func shouldQueryCapabilities(env termbuf.Environ) bool {
 	const osVendorTypeApple = "Apple"
 	termType := env.Getenv("TERM")
 	termProg, okTermProg := env.LookupEnv("TERM_PROGRAM")

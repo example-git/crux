@@ -97,6 +97,31 @@ func (m *remoteWorkspaces) Close() error {
 	return nil
 }
 
+// EvictConnection closes and removes cached remote attachments for a saved
+// connection name after that connection is deleted.
+func (m *remoteWorkspaces) EvictConnection(name string) {
+	if m == nil || name == "" {
+		return
+	}
+	m.mu.Lock()
+	var evicted []*remoteSlot
+	for owner, slot := range m.owners {
+		if owner.connection == name {
+			evicted = append(evicted, slot)
+			delete(m.owners, owner)
+		}
+	}
+	m.mu.Unlock()
+	for _, slot := range evicted {
+		slot.mu.Lock()
+		if slot.attachment != nil {
+			slot.attachment.close()
+			slot.attachment = nil
+		}
+		slot.mu.Unlock()
+	}
+}
+
 func (m *remoteWorkspaces) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	owner := remoteOwner{connection: r.PathValue("name"), clientID: r.URL.Query().Get("client_id")}
 	if owner.connection == "" || owner.clientID == "" {

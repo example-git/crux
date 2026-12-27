@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	mcptools "github.com/example-git/crux/internal/agent/tools/mcp"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/ui/common"
@@ -57,7 +57,7 @@ func (w *mcpServersTestWorkspace) MCPGetStates() map[string]mcptools.ClientInfo 
 	return w.states
 }
 
-func newMCPServersTestDialog(t *testing.T, servers config.MCPs) (*MCPServers, tea.Cmd, *mcpServersTestWorkspace) {
+func newMCPServersTestDialog(t *testing.T, servers config.MCPs) (*MCPServers, tuiloop.Cmd, *mcpServersTestWorkspace) {
 	t.Helper()
 	ws := &mcpServersTestWorkspace{
 		cfg:       &config.Config{MCP: servers},
@@ -140,7 +140,7 @@ func TestMCPServersTextFieldsAcceptSpaces(t *testing.T) {
 	dialog.openForm("", config.MCPConfig{Type: config.MCPStdio})
 	dialog.setInputValue(mcpFieldArgs, "one")
 	dialog.setFormFocus(mcpFieldArgs)
-	dialog.HandleMsg(tea.KeyPressMsg{Code: tea.KeySpace, Text: " "})
+	dialog.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeySpace, Text: " "})
 	if got := dialog.inputs[mcpFieldArgs].Value(); got != "one " {
 		t.Fatalf("arguments after space = %q", got)
 	}
@@ -152,7 +152,7 @@ func TestMCPServersPastesIntoFocusedTextField(t *testing.T) {
 	dialog.setInputValue(mcpFieldURL, "https://")
 	dialog.setFormFocus(mcpFieldURL)
 
-	action := dialog.HandleMsg(tea.PasteMsg{Content: "example.com/mcp?token=a b"})
+	action := dialog.HandleMsg(tuiloop.PasteMsg{Content: "example.com/mcp?token=a b"})
 	if _, ok := action.(ActionCmd); !ok {
 		t.Fatalf("paste action = %T, want ActionCmd", action)
 	}
@@ -167,7 +167,7 @@ func TestMCPServersRejectsPasteThatWouldExceedFieldLimit(t *testing.T) {
 	dialog.setInputValue(mcpFieldArgs, "prefix")
 	dialog.setFormFocus(mcpFieldArgs)
 
-	action, ok := dialog.HandleMsg(tea.PasteMsg{Content: strings.Repeat("x", maxMCPFieldPasteBytes)}).(ActionCmd)
+	action, ok := dialog.HandleMsg(tuiloop.PasteMsg{Content: strings.Repeat("x", maxMCPFieldPasteBytes)}).(ActionCmd)
 	if !ok || action.Cmd == nil {
 		t.Fatalf("oversized paste action = %#v", action)
 	}
@@ -180,7 +180,7 @@ func TestMCPServersRejectsPasteThatWouldExceedFieldLimit(t *testing.T) {
 	}
 
 	content := strings.Repeat("x", maxMCPFieldPasteBytes-len("prefix"))
-	dialog.HandleMsg(tea.PasteMsg{Content: content})
+	dialog.HandleMsg(tuiloop.PasteMsg{Content: content})
 	if got := len(dialog.inputs[mcpFieldArgs].Value()); got != maxMCPFieldPasteBytes {
 		t.Fatalf("boundary paste length = %d, want %d", got, maxMCPFieldPasteBytes)
 	}
@@ -190,7 +190,7 @@ func TestMCPServersPasteIgnoresNonEditableRows(t *testing.T) {
 	dialog, _, _ := newMCPServersTestDialog(t, nil)
 	dialog.openForm("existing", config.MCPConfig{Type: config.MCPStdio, Command: "npx"})
 	dialog.setFormFocus(mcpFieldName)
-	if action := dialog.HandleMsg(tea.PasteMsg{Content: "replacement"}); action != nil {
+	if action := dialog.HandleMsg(tuiloop.PasteMsg{Content: "replacement"}); action != nil {
 		t.Fatalf("immutable name paste action = %#v", action)
 	}
 	if got := dialog.inputs[mcpFieldName].Value(); got != "existing" {
@@ -198,7 +198,7 @@ func TestMCPServersPasteIgnoresNonEditableRows(t *testing.T) {
 	}
 
 	dialog.setFormFocus(mcpFieldType)
-	if action := dialog.HandleMsg(tea.PasteMsg{Content: "http"}); action != nil {
+	if action := dialog.HandleMsg(tuiloop.PasteMsg{Content: "http"}); action != nil {
 		t.Fatalf("choice row paste action = %#v", action)
 	}
 	if dialog.transport != config.MCPStdio {

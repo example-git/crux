@@ -10,8 +10,8 @@ import (
 
 	"github.com/zeebo/xxh3"
 
-	"charm.land/lipgloss/v2"
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/lucasb-eyer/go-colorful"
 
 	"github.com/example-git/crux/internal/csync"
@@ -216,7 +216,7 @@ func New(opts Settings) *Anim {
 		a.cyclingFrames = cached.cyclingFrames
 	} else {
 		// Generate new values and cache them
-		a.labelWidth = lipgloss.Width(opts.Label)
+		a.labelWidth = termstyle.Width(opts.Label)
 
 		// Total width of anim, in cells. When NoScramble is set there
 		// are no cycling chars so the label gap is unnecessary.
@@ -225,7 +225,7 @@ func New(opts Settings) *Anim {
 			if a.cyclingCharWidth > 0 {
 				a.width += labelGapWidth
 			}
-			a.width += lipgloss.Width(opts.Label)
+			a.width += termstyle.Width(opts.Label)
 		}
 
 		// Render the label
@@ -260,7 +260,7 @@ func New(opts Settings) *Anim {
 
 				// Also prerender the initial character with Lip Gloss to avoid
 				// processing in the render loop.
-				a.initialFrames[i][j] = lipgloss.NewStyle().
+				a.initialFrames[i][j] = termstyle.NewStyle().
 					Foreground(c).
 					Render(string(initialChar))
 			}
@@ -288,7 +288,7 @@ func New(opts Settings) *Anim {
 				// Also prerender the color with Lip Gloss here to avoid processing
 				// in the render loop.
 				r := availableRunes[rng.IntN(len(availableRunes))]
-				a.cyclingFrames[i][j] = lipgloss.NewStyle().
+				a.cyclingFrames[i][j] = termstyle.NewStyle().
 					Foreground(ramp[j+offset]).
 					Render(string(r))
 			}
@@ -338,7 +338,7 @@ func New(opts Settings) *Anim {
 
 // SetLabel updates the label text and re-renders it.
 func (a *Anim) SetLabel(newLabel string) {
-	a.labelWidth = lipgloss.Width(newLabel)
+	a.labelWidth = termstyle.Width(newLabel)
 
 	// Update total width. Skip the label gap when there are no cycling chars.
 	a.width = a.cyclingCharWidth
@@ -360,7 +360,7 @@ func (a *Anim) renderLabel(label string) {
 		labelRunes := []rune(label)
 		a.label = csync.NewSlice[string]()
 		for i := range labelRunes {
-			rendered := lipgloss.NewStyle().
+			rendered := termstyle.NewStyle().
 				Foreground(a.labelColor).
 				Render(string(labelRunes[i]))
 			a.label.Append(rendered)
@@ -369,7 +369,7 @@ func (a *Anim) renderLabel(label string) {
 		// Pre-render the ellipsis frames which come after the label.
 		a.ellipsisFrames = csync.NewSlice[string]()
 		for _, frame := range ellipsisFrames {
-			rendered := lipgloss.NewStyle().
+			rendered := termstyle.NewStyle().
 				Foreground(a.labelColor).
 				Render(frame)
 			a.ellipsisFrames.Append(rendered)
@@ -393,7 +393,7 @@ func (a *Anim) Width() (w int) {
 
 		var widestEllipsisFrame int
 		for _, f := range ellipsisFrames {
-			fw := lipgloss.Width(f)
+			fw := termstyle.Width(f)
 			if fw > widestEllipsisFrame {
 				widestEllipsisFrame = fw
 			}
@@ -409,7 +409,7 @@ func (a *Anim) Width() (w int) {
 // frame a second time. Without this, re-arming a spinner that still has a
 // live chain (e.g. reloading a session whose message never got a Finish
 // part) would run two chains concurrently and render a doubled animation.
-func (a *Anim) Start() tea.Cmd {
+func (a *Anim) Start() tuiloop.Cmd {
 	a.gen.Add(1)
 	return a.Step()
 }
@@ -422,7 +422,7 @@ func (a *Anim) Stop() {
 }
 
 // Animate advances the animation to the next step.
-func (a *Anim) Animate(msg StepMsg) tea.Cmd {
+func (a *Anim) Animate(msg StepMsg) tuiloop.Cmd {
 	if msg.ID != a.id {
 		return nil
 	}
@@ -499,7 +499,7 @@ func (a *Anim) Render() string {
 		suffixStr := a.suffix()
 		if suffixStr != "" {
 			b.WriteString(" ")
-			b.WriteString(lipgloss.NewStyle().Foreground(a.suffixColor).Render(suffixStr))
+			b.WriteString(termstyle.NewStyle().Foreground(a.suffixColor).Render(suffixStr))
 		}
 	}
 
@@ -509,9 +509,9 @@ func (a *Anim) Render() string {
 // Step is a command that triggers the next step in the animation. The
 // emitted StepMsg carries the current generation so Animate() can tell
 // whether this tick still belongs to the armed chain.
-func (a *Anim) Step() tea.Cmd {
+func (a *Anim) Step() tuiloop.Cmd {
 	gen := a.gen.Load()
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		return StepMsg{ID: a.id, Gen: gen, instance: a.instance}
 	}
 }

@@ -4,8 +4,8 @@ import (
 	"image"
 	"testing"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/question"
 	"github.com/example-git/crux/internal/ui/styles"
 	"github.com/stretchr/testify/require"
@@ -95,7 +95,7 @@ func TestHoverStaysLiveWhileFillInFocused(t *testing.T) {
 	d.fillIn.Focus()
 	// Draw once so the hit-test compositor for the choice rows is
 	// built; setHover resolves the hovered choice through it.
-	scr := uv.NewScreenBuffer(40, 20)
+	scr := termbuf.NewScreenBuffer(40, 20)
 	d.Draw(scr, image.Rect(0, 0, 40, 20))
 
 	d.setHover(2, 6) // somewhere over a choice row
@@ -118,7 +118,7 @@ func TestFillInArrowIgnoresHover(t *testing.T) {
 
 	// Up from the fill-in should land on the last real choice, not
 	// adopt the hovered index 0.
-	d.HandleKey(tea.KeyPressMsg{Code: tea.KeyUp})
+	d.HandleKey(tuiloop.KeyPressMsg{Code: tuiloop.KeyUp})
 
 	require.Equal(t, len(d.Request.Choices)-1, d.cursorIdx,
 		"arrow up from the fill-in should move to the last choice")
@@ -143,8 +143,8 @@ func TestHoverActiveWhenFillInBlurred(t *testing.T) {
 
 // enterKey is the key press used to trigger selection in tests.
 var (
-	enterKey = tea.KeyPressMsg{Code: tea.KeyEnter}
-	spaceKey = tea.KeyPressMsg{Code: tea.KeySpace, Text: " "}
+	enterKey = tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter}
+	spaceKey = tuiloop.KeyPressMsg{Code: tuiloop.KeySpace, Text: " "}
 )
 
 // TestSingleChoiceEnterAdoptsHover verifies that pressing Enter while

@@ -3,9 +3,9 @@ package logo
 import (
 	"strings"
 
-	"charm.land/lipgloss/v2"
 	"github.com/MakeNowJust/heredoc"
 	"github.com/charmbracelet/x/exp/slice"
+	"github.com/example-git/crux/foundation/termstyle"
 )
 
 // renderWord renders letterforms to fork a word. stretchIndex is the index of
@@ -27,7 +27,7 @@ func renderWord(spacing int, stretchIndex int, letterforms ...letterform) string
 		renderedLetterforms = slice.Intersperse(renderedLetterforms, strings.Repeat(" ", spacing))
 	}
 	return strings.TrimSpace(
-		lipgloss.JoinHorizontal(lipgloss.Top, renderedLetterforms...),
+		termstyle.JoinHorizontal(termstyle.Top, renderedLetterforms...),
 	)
 }
 
@@ -389,7 +389,7 @@ func LetterYAlt(stretch bool) string {
 }
 
 func joinLetterform(letters ...string) string {
-	return lipgloss.JoinHorizontal(lipgloss.Top, letters...)
+	return termstyle.JoinHorizontal(termstyle.Top, letters...)
 }
 
 // letterformProps defines letterform stretching properties.
@@ -415,5 +415,5 @@ func stretchLetterformPart(s string, p letterformProps) string {
 	for i := range parts {
 		parts[i] = s
 	}
-	return lipgloss.JoinHorizontal(lipgloss.Top, parts...)
+	return termstyle.JoinHorizontal(termstyle.Top, parts...)
 }

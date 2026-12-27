@@ -3,8 +3,8 @@ package completions
 import (
 	"slices"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/internal/ui/list"
 	"github.com/rivo/uniseg"
 	"github.com/sahilm/fuzzy"
@@ -40,13 +40,13 @@ type CompletionItem struct {
 	cache   map[int]string
 
 	// Styles
-	normalStyle  lipgloss.Style
-	focusedStyle lipgloss.Style
-	matchStyle   lipgloss.Style
+	normalStyle  termstyle.Style
+	focusedStyle termstyle.Style
+	matchStyle   termstyle.Style
 }
 
 // NewCompletionItem creates a new completion item.
-func NewCompletionItem(text string, value any, normalStyle, focusedStyle, matchStyle lipgloss.Style) *CompletionItem {
+func NewCompletionItem(text string, value any, normalStyle, focusedStyle, matchStyle termstyle.Style) *CompletionItem {
 	return &CompletionItem{
 		Versioned:    list.NewVersioned(),
 		text:         text,
@@ -128,7 +128,7 @@ func (c *CompletionItem) Render(width int) string {
 }
 
 func renderItem(
-	normalStyle, focusedStyle, matchStyle lipgloss.Style,
+	normalStyle, focusedStyle, matchStyle termstyle.Style,
 	text string,
 	focused bool,
 	width int,
@@ -163,13 +163,13 @@ func renderItem(
 
 	// Apply match highlighting using StyleRanges.
 	if len(match.MatchedIndexes) > 0 {
-		var ranges []lipgloss.Range
+		var ranges []termstyle.Range
 		for _, rng := range matchedRanges(match.MatchedIndexes) {
 			start, stop := bytePosToVisibleCharPos(text, rng)
 			// Offset by 1 for the padding space.
-			ranges = append(ranges, lipgloss.NewRange(start+1, stop+2, matchStyle))
+			ranges = append(ranges, termstyle.NewRange(start+1, stop+2, matchStyle))
 		}
-		content = lipgloss.StyleRanges(content, ranges...)
+		content = termstyle.StyleRanges(content, ranges...)
 	}
 
 	cache[width] = content

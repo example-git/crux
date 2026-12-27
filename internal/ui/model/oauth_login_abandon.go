@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/providerauth"
 	"github.com/example-git/crux/internal/ui/dialog"
 	"github.com/example-git/crux/internal/ui/util"
@@ -19,7 +19,7 @@ type oauthLoginAbandonMsg struct {
 	err      error
 }
 
-func (m *UI) abandonOAuthLoginRecorded(action dialog.ActionOAuthLoginResult, r *oauthLoginRead) tea.Cmd {
+func (m *UI) abandonOAuthLoginRecorded(action dialog.ActionOAuthLoginResult, r *oauthLoginRead) tuiloop.Cmd {
 	capability, ok := r.workspace.(workspace.ProviderOAuthAbandoner)
 	if !ok {
 		return util.CmdHandler(util.InfoMsg{Type: util.InfoTypeError, Msg: "OAuth abandonment is unavailable in this workspace."})
@@ -49,14 +49,14 @@ func (m *UI) abandonOAuthLoginRecorded(action dialog.ActionOAuthLoginResult, r *
 	r.cancel = cancel
 	r.dialog.SetProviders(nil)
 	r.dialog.SetPresentation(dialog.OAuthLoginPresentation{Message: "Abandoning tokenless operation " + request.OriginalWorkspaceID + " / " + request.OriginalOperationID + ". Waiting for any active exchange or result write to finish. A recorded token will cause this action to be refused; its original not-started or unknown state stays unchanged."})
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		defer cancel()
 		outcome, err := capability.AbandonProviderOAuthLoginResult(ctx, request)
 		return oauthLoginAbandonMsg{read: r, sequence: sequence, request: request, outcome: outcome, err: err}
 	}
 }
 
-func (m *UI) completeOAuthLoginAbandon(msg oauthLoginAbandonMsg) tea.Cmd {
+func (m *UI) completeOAuthLoginAbandon(msg oauthLoginAbandonMsg) tuiloop.Cmd {
 	r := msg.read
 	if r == nil || m.oauthLoginReads[r.dialog] != r || r.workspace != m.com.Workspace || !m.oauthDialogOpen(r.dialog) || r.recordedSequence != msg.sequence || r.abandonRequest == nil || *r.abandonRequest != msg.request {
 		return nil

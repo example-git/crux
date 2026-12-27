@@ -1,6 +1,6 @@
 package model
 
-import "github.com/example-git/crux/foundation/bubbles/key"
+import "github.com/example-git/crux/foundation/tuiwidgets/key"
 
 type KeyMap struct {
 	Editor struct {

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/oauth"
 	"github.com/example-git/crux/internal/oauth/callbackrelay"
 	"github.com/example-git/crux/internal/proto"
@@ -131,15 +131,15 @@ func (m *UI) oauthDialogOpen(d *dialog.OAuthLogin) bool {
 	return d != nil && m.dialog != nil && m.dialog.Dialog(dialog.LoginID) == d
 }
 
-func closeOAuthRelay(relay *callbackrelay.Relay) tea.Cmd {
+func closeOAuthRelay(relay *callbackrelay.Relay) tuiloop.Cmd {
 	if relay == nil {
 		return nil
 	}
-	return func() tea.Msg { _ = relay.Close(); return nil }
+	return func() tuiloop.Msg { _ = relay.Close(); return nil }
 }
 
-func (m *UI) pruneOAuthLogins() tea.Cmd {
-	var cmds []tea.Cmd
+func (m *UI) pruneOAuthLogins() tuiloop.Cmd {
+	var cmds []tuiloop.Cmd
 	for d, read := range m.oauthLoginReads {
 		if read.workspace != m.com.Workspace || !m.oauthDialogOpen(d) {
 			read.cancel()
@@ -165,10 +165,10 @@ func (m *UI) pruneOAuthLogins() tea.Cmd {
 			op.message = "Login closed before a request was dispatched."
 		}
 	}
-	return tea.Batch(cmds...)
+	return tuiloop.Batch(cmds...)
 }
 
-func (m *UI) openOAuthAuthentication(selection *dialog.ActionSelectModel, expected *providerauth.Owner) tea.Cmd {
+func (m *UI) openOAuthAuthentication(selection *dialog.ActionSelectModel, expected *providerauth.Owner) tuiloop.Cmd {
 	previous := m.oauthLogins[m.com.Workspace]
 	if oauthLoginReviewBusy(previous) {
 		return util.ReportWarn("Saved authentication review is still pending; its original request and receipt remain retained.")
@@ -220,14 +220,14 @@ func (m *UI) openOAuthAuthentication(selection *dialog.ActionSelectModel, expect
 	}
 	m.oauthLoginReads[d] = read
 	ws := read.workspace
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		defer cancel()
 		snapshot, err := ws.ProviderAuthentication(ctx)
 		return oauthLoginStatusMsg{read, snapshot, err}
 	}
 }
 
-func (m *UI) completeOAuthLoginStatus(msg oauthLoginStatusMsg) tea.Cmd {
+func (m *UI) completeOAuthLoginStatus(msg oauthLoginStatusMsg) tuiloop.Cmd {
 	r := msg.read
 	if r == nil || m.oauthLoginReads[r.dialog] != r || r.workspace != m.com.Workspace || !m.oauthDialogOpen(r.dialog) {
 		return nil
@@ -280,7 +280,7 @@ func (m *UI) completeOAuthLoginStatus(msg oauthLoginStatusMsg) tea.Cmd {
 	return nil
 }
 
-func (m *UI) startOAuthLogin(d *dialog.OAuthLogin, owner providerauth.Owner, originalWorkspaceID, originalOperationID string) tea.Cmd {
+func (m *UI) startOAuthLogin(d *dialog.OAuthLogin, owner providerauth.Owner, originalWorkspaceID, originalOperationID string) tuiloop.Cmd {
 	r := m.oauthLoginReads[d]
 	if r == nil || r.workspace != m.com.Workspace || !m.oauthDialogOpen(d) {
 		return nil
@@ -323,9 +323,9 @@ func (m *UI) startOAuthLogin(d *dialog.OAuthLogin, owner providerauth.Owner, ori
 	return prepareOAuthLoginIDs(op, false)
 }
 
-func prepareOAuthLoginIDs(op *oauthLoginOperation, recovery bool) tea.Cmd {
+func prepareOAuthLoginIDs(op *oauthLoginOperation, recovery bool) tuiloop.Cmd {
 	attempt := op.attempt
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		var ids [4]string
 		var err error
 		for i := range ids {
@@ -342,7 +342,7 @@ func prepareOAuthLoginIDs(op *oauthLoginOperation, recovery bool) tea.Cmd {
 	}
 }
 
-func (m *UI) completeOAuthLoginIDs(msg oauthLoginIDsMsg) tea.Cmd {
+func (m *UI) completeOAuthLoginIDs(msg oauthLoginIDsMsg) tuiloop.Cmd {
 	op := msg.operation
 	if op == nil || m.oauthLogins[op.workspace] != op || !op.preparing || op.attempt != msg.attempt {
 		return nil
@@ -383,7 +383,7 @@ func (m *UI) completeOAuthLoginIDs(msg oauthLoginIDsMsg) tea.Cmd {
 	return m.dispatchOAuthLogin(op, "begin")
 }
 
-func (m *UI) dispatchOAuthLogin(op *oauthLoginOperation, kind string) tea.Cmd {
+func (m *UI) dispatchOAuthLogin(op *oauthLoginOperation, kind string) tuiloop.Cmd {
 	if op.cancel != nil {
 		op.cancel()
 	}
@@ -415,7 +415,7 @@ func (m *UI) dispatchOAuthLogin(op *oauthLoginOperation, kind string) tea.Cmd {
 		op.message = "Closing the original login…"
 	}
 	m.showOAuthLogin(op)
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		defer cancel()
 		result := oauthLoginResultMsg{operation: op, attempt: attempt, ref: ref, kind: kind, after: after, recovery: recovery}
 		switch kind {
@@ -447,7 +447,7 @@ func (m *UI) dispatchOAuthLogin(op *oauthLoginOperation, kind string) tea.Cmd {
 	}
 }
 
-func (m *UI) completeOAuthLoginResult(msg oauthLoginResultMsg) tea.Cmd {
+func (m *UI) completeOAuthLoginResult(msg oauthLoginResultMsg) tuiloop.Cmd {
 	op := msg.operation
 	if op == nil || m.oauthLogins[op.workspace] != op || !op.busy || op.attempt != msg.attempt || op.kind != msg.kind || op.ref != msg.ref {
 		return nil
@@ -505,11 +505,11 @@ func (m *UI) completeOAuthLoginResult(msg oauthLoginResultMsg) tea.Cmd {
 		if validation == nil && op.closed && op.state.Phase == providerauth.OAuthLoginCanceled {
 			op.message = "Sign-in canceled."
 			m.showOAuthLogin(op)
-			return tea.Batch(closeOAuthRelay(op.relay), util.ReportInfo(op.message))
+			return tuiloop.Batch(closeOAuthRelay(op.relay), util.ReportInfo(op.message))
 		}
 		m.showOAuthLogin(op)
 		if op.ended {
-			return tea.Batch(closeOAuthRelay(op.relay), util.ReportError(errors.New(op.message)))
+			return tuiloop.Batch(closeOAuthRelay(op.relay), util.ReportError(errors.New(op.message)))
 		}
 		return util.ReportError(errors.New(op.message))
 	}
@@ -520,11 +520,11 @@ func oauthLoginEnded(phase providerauth.OAuthLoginPhase) bool {
 	return phase == providerauth.OAuthLoginCanceled || phase == providerauth.OAuthLoginExpired || phase == providerauth.OAuthLoginFailed
 }
 
-func (m *UI) advanceOAuthLogin(op *oauthLoginOperation) tea.Cmd {
+func (m *UI) advanceOAuthLogin(op *oauthLoginOperation) tuiloop.Cmd {
 	if op.closed && !op.completeSent && op.state.Phase != providerauth.OAuthLoginComplete && op.state.Phase != providerauth.OAuthLoginCommitting {
 		return m.dispatchOAuthLogin(op, "cancel")
 	}
-	var commands []tea.Cmd
+	var commands []tuiloop.Cmd
 	switch op.state.Phase {
 	case providerauth.OAuthLoginWaitingLoopback:
 		op.message = "Binding the callback listener on this computer…"
@@ -547,7 +547,7 @@ func (m *UI) advanceOAuthLogin(op *oauthLoginOperation) tea.Cmd {
 	case providerauth.OAuthLoginWaitingDevice:
 		op.message = "Open the verification page and enter the displayed code. The workspace is waiting for authorization."
 	case providerauth.OAuthLoginAuthorized, providerauth.OAuthLoginComplete, providerauth.OAuthLoginCommitting:
-		return tea.Batch(closeOAuthRelay(op.relay), m.dispatchOAuthLogin(op, "complete"))
+		return tuiloop.Batch(closeOAuthRelay(op.relay), m.dispatchOAuthLogin(op, "complete"))
 	default:
 		op.message = "Waiting for the workspace to prepare sign-in…"
 	}
@@ -555,10 +555,10 @@ func (m *UI) advanceOAuthLogin(op *oauthLoginOperation) tea.Cmd {
 		commands = append(commands, m.openOAuthBrowser(op))
 	}
 	commands = append(commands, m.dispatchOAuthLogin(op, "wait"))
-	return tea.Batch(commands...)
+	return tuiloop.Batch(commands...)
 }
 
-func (m *UI) startOAuthRelay(op *oauthLoginOperation) tea.Cmd {
+func (m *UI) startOAuthRelay(op *oauthLoginOperation) tuiloop.Cmd {
 	if op.relayBusy {
 		return nil
 	}
@@ -568,23 +568,23 @@ func (m *UI) startOAuthRelay(op *oauthLoginOperation) tea.Cmd {
 	descriptor := oauth.CallbackRequirement{Mode: op.state.Callback.Mode, Port: op.state.Callback.Port, Path: op.state.Callback.Path}
 	attempt, ref := op.relayAttempt, op.ref
 	m.showOAuthLogin(op)
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		relay, err := callbackrelay.Start(context.Background(), descriptor)
 		return oauthLoginRelayMsg{operation: op, attempt: attempt, ref: ref, relay: relay, started: true, err: err}
 	}
 }
 
-func (m *UI) waitOAuthRelay(op *oauthLoginOperation) tea.Cmd {
+func (m *UI) waitOAuthRelay(op *oauthLoginOperation) tuiloop.Cmd {
 	op.relayBusy = true
 	op.relayAttempt++
 	attempt, ref, relay := op.relayAttempt, op.ref, op.relay
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		input, err := relay.Wait(context.Background())
 		return oauthLoginRelayMsg{operation: op, attempt: attempt, ref: ref, relay: relay, input: input, err: err}
 	}
 }
 
-func (m *UI) completeOAuthRelay(msg oauthLoginRelayMsg) tea.Cmd {
+func (m *UI) completeOAuthRelay(msg oauthLoginRelayMsg) tuiloop.Cmd {
 	op := msg.operation
 	if op == nil || m.oauthLogins[op.workspace] != op || msg.ref != op.ref || msg.attempt != op.relayAttempt || !op.relayBusy {
 		return closeOAuthRelay(msg.relay)
@@ -610,7 +610,7 @@ func (m *UI) completeOAuthRelay(msg oauthLoginRelayMsg) tea.Cmd {
 	return m.submitOAuthInput(op, msg.input)
 }
 
-func (m *UI) submitOAuthLogin(d *dialog.OAuthLogin) tea.Cmd {
+func (m *UI) submitOAuthLogin(d *dialog.OAuthLogin) tuiloop.Cmd {
 	op := m.oauthLogins[m.com.Workspace]
 	if op == nil || op.dialog != d || !m.oauthDialogOpen(d) || op.closed || op.completeSent || op.state.Phase != providerauth.OAuthLoginWaitingCode || op.submission.Input != "" {
 		return nil
@@ -618,7 +618,7 @@ func (m *UI) submitOAuthLogin(d *dialog.OAuthLogin) tea.Cmd {
 	return m.submitOAuthInput(op, d.TakeSource())
 }
 
-func (m *UI) submitOAuthInput(op *oauthLoginOperation, input string) tea.Cmd {
+func (m *UI) submitOAuthInput(op *oauthLoginOperation, input string) tuiloop.Cmd {
 	if op.submission.Input != "" {
 		return nil
 	}
@@ -634,7 +634,7 @@ func (m *UI) submitOAuthInput(op *oauthLoginOperation, input string) tea.Cmd {
 	return m.dispatchOAuthLogin(op, "code")
 }
 
-func (m *UI) openOAuthBrowser(op *oauthLoginOperation) tea.Cmd {
+func (m *UI) openOAuthBrowser(op *oauthLoginOperation) tuiloop.Cmd {
 	if op.closed || op.ended || op.state.AuthorizationURL == "" {
 		return nil
 	}
@@ -644,10 +644,10 @@ func (m *UI) openOAuthBrowser(op *oauthLoginOperation) tea.Cmd {
 	}
 	ref, rawURL := op.ref, op.state.AuthorizationURL
 	op.openedURL = rawURL
-	return func() tea.Msg { return oauthLoginOpenMsg{operation: op, ref: ref, url: rawURL, err: opener(rawURL)} }
+	return func() tuiloop.Msg { return oauthLoginOpenMsg{operation: op, ref: ref, url: rawURL, err: opener(rawURL)} }
 }
 
-func (m *UI) completeOAuthBrowser(msg oauthLoginOpenMsg) tea.Cmd {
+func (m *UI) completeOAuthBrowser(msg oauthLoginOpenMsg) tuiloop.Cmd {
 	op := msg.operation
 	if op == nil || m.oauthLogins[op.workspace] != op || op.ref != msg.ref || op.closed || op.state.AuthorizationURL != msg.url || msg.err == nil {
 		return nil
@@ -657,7 +657,7 @@ func (m *UI) completeOAuthBrowser(msg oauthLoginOpenMsg) tea.Cmd {
 	return util.ReportWarn(op.message)
 }
 
-func (m *UI) retryOAuthLogin(d *dialog.OAuthLogin) tea.Cmd {
+func (m *UI) retryOAuthLogin(d *dialog.OAuthLogin) tuiloop.Cmd {
 	op := m.oauthLogins[m.com.Workspace]
 	if op == nil || op.dialog != d || !m.oauthDialogOpen(d) || op.busy || op.preparing || op.resolved || oauthLoginReviewBusy(op) || oauthLoginReviewResolved(op) {
 		return nil
@@ -680,7 +680,7 @@ func (m *UI) retryOAuthLogin(d *dialog.OAuthLogin) tea.Cmd {
 	return m.dispatchOAuthLogin(op, op.kind)
 }
 
-func (m *UI) reloadOAuthLogin(d *dialog.OAuthLogin) tea.Cmd {
+func (m *UI) reloadOAuthLogin(d *dialog.OAuthLogin) tuiloop.Cmd {
 	if !m.oauthDialogOpen(d) {
 		return nil
 	}
@@ -704,10 +704,10 @@ func (m *UI) reloadOAuthLogin(d *dialog.OAuthLogin) tea.Cmd {
 	}
 	m.dialog.CloseDialog(dialog.LoginID)
 	cleanup := m.pruneOAuthLogins()
-	return tea.Batch(cleanup, m.openOAuthAuthentication(selection, expected))
+	return tuiloop.Batch(cleanup, m.openOAuthAuthentication(selection, expected))
 }
 
-func (m *UI) recoverOAuthLogin(action dialog.ActionOAuthLoginRecover) tea.Cmd {
+func (m *UI) recoverOAuthLogin(action dialog.ActionOAuthLoginRecover) tuiloop.Cmd {
 	op := m.oauthLogins[m.com.Workspace]
 	if op == nil || op.dialog != action.Dialog || !m.oauthDialogOpen(action.Dialog) || op.busy || op.preparing || op.resolved || !op.completeSent || op.recoverer == nil || oauthLoginReviewBusy(op) || oauthLoginReviewResolved(op) {
 		return nil
@@ -725,7 +725,7 @@ func (m *UI) recoverOAuthLogin(action dialog.ActionOAuthLoginRecover) tea.Cmd {
 	return prepareOAuthLoginIDs(op, true)
 }
 
-func (m *UI) completeOAuthLoginReceipt(msg oauthLoginResultMsg) tea.Cmd {
+func (m *UI) completeOAuthLoginReceipt(msg oauthLoginResultMsg) tuiloop.Cmd {
 	op := msg.operation
 	if (msg.recovery == nil) != (msg.kind != "recovery") || msg.recovery != nil && (op.recovery == nil || *op.recovery != *msg.recovery) {
 		return nil

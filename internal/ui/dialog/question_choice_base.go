@@ -6,11 +6,11 @@ import (
 	"strconv"
 	"strings"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/example-git/crux/foundation/bubbles/key"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
+	"github.com/example-git/crux/foundation/tuiwidgets/key"
 	"github.com/example-git/crux/internal/question"
 	"github.com/example-git/crux/internal/ui/common"
 	"github.com/example-git/crux/internal/ui/styles"
@@ -45,7 +45,7 @@ type choiceList struct {
 	scrollOffset     int // lines scrolled past the top of the viewport
 	focused          bool
 	lastWidth        int
-	choiceCompositor *lipgloss.Compositor
+	choiceCompositor *termstyle.Compositor
 	suppressScroll   bool // skip scroll clamping after mouse click
 	wheelActive      bool // wheel-scroll mode: skip cursor snap until next keyboard nav
 	hoverX, hoverY   int  // current mouse position for hover highlight
@@ -66,7 +66,7 @@ type choiceList struct {
 // numberKeyIndex returns the zero-based choice index for a number
 // key press (1-9), or -1 if the key is not a valid shortcut for
 // the current choices.
-func (c *choiceList) numberKeyIndex(msg tea.KeyPressMsg) int {
+func (c *choiceList) numberKeyIndex(msg tuiloop.KeyPressMsg) int {
 	if len(msg.Text) != 1 {
 		return -1
 	}
@@ -160,7 +160,7 @@ func (c *choiceList) adoptHover() {
 // handleFillInKey processes keys when the fill-in textarea is
 // focused. Returns (cmd, handled). When handled is true the
 // caller should not process the key further.
-func (c *choiceList) handleFillInKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
+func (c *choiceList) handleFillInKey(msg tuiloop.KeyPressMsg) (tuiloop.Cmd, bool) {
 	switch {
 	case key.Matches(msg, c.keyClose):
 		c.fillIn.Blur()
@@ -189,7 +189,7 @@ func (c *choiceList) handleFillInKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		// regains its gutter bar and any hovered choice releases it.
 		c.wheelActive = false
 		c.mouseActive = false
-		var cmd tea.Cmd
+		var cmd tuiloop.Cmd
 		c.fillIn, cmd = c.fillIn.Update(msg)
 		return cmd, true
 	}
@@ -197,7 +197,7 @@ func (c *choiceList) handleFillInKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 
 // handleNavKey processes up/down navigation keys when the
 // fill-in is NOT focused. Returns true if the key was consumed.
-func (c *choiceList) handleNavKey(msg tea.KeyPressMsg) bool {
+func (c *choiceList) handleNavKey(msg tuiloop.KeyPressMsg) bool {
 	switch {
 	case key.Matches(msg, c.keyUp):
 		c.moveUp()
@@ -266,11 +266,11 @@ func wrapIndent(text string, width int, indent string) string {
 
 // drawStyledText blits an ANSI-styled string into area and returns
 // the number of visual lines it occupies.
-func drawStyledText(scr uv.Screen, area uv.Rectangle, text string) int {
+func drawStyledText(scr termbuf.Screen, area termbuf.Rectangle, text string) int {
 	if text == "" {
 		return 0
 	}
-	uv.NewStyledString(text).Draw(scr, area)
+	termbuf.NewStyledString(text).Draw(scr, area)
 	return strings.Count(text, "\n") + 1
 }
 
@@ -305,7 +305,7 @@ func (c *choiceList) buildLines(innerWidth int, fillInPrefix string, itemFn choi
 
 	// Question header + blank separator.
 	icon := c.iconPrompt()
-	iconWidth := lipgloss.Width(icon)
+	iconWidth := termstyle.Width(icon)
 	qIndent := strings.Repeat(" ", iconWidth)
 	push(icon + c.Styles.Editor.QuestionUnselected.Render(wrapIndent(c.Request.Text, innerWidth-iconWidth, qIndent)))
 	push("")
@@ -336,7 +336,7 @@ func (c *choiceList) buildLines(innerWidth int, fillInPrefix string, itemFn choi
 		}
 
 		if ch.Description != "" {
-			descContent := bodyStyle.Render(wrapIndent(ch.Description, innerWidth-lipgloss.Width(bar), ""))
+			descContent := bodyStyle.Render(wrapIndent(ch.Description, innerWidth-termstyle.Width(bar), ""))
 			for j, ln := range strings.Split(descContent, "\n") {
 				b := bar
 				if j > 0 && !active {
@@ -466,7 +466,7 @@ func (c *choiceList) iconPrompt() string {
 // builds the full line list, clamps the scroll offset to keep the
 // cursor visible, then blits the visible window. Returns the
 // hardware cursor position, or nil.
-func (c *choiceList) drawContent(scr uv.Screen, area uv.Rectangle, fillInPrefix string, itemFn choiceItemRenderer) *tea.Cursor {
+func (c *choiceList) drawContent(scr termbuf.Screen, area termbuf.Rectangle, fillInPrefix string, itemFn choiceItemRenderer) *tuiloop.Cursor {
 	c.lastWidth = area.Dx()
 	viewport := area.Dy()
 
@@ -494,7 +494,7 @@ func (c *choiceList) drawContent(scr uv.Screen, area uv.Rectangle, fillInPrefix 
 	c.clampScroll(lines, viewport)
 
 	// Blit the visible window.
-	var cur *tea.Cursor
+	var cur *tuiloop.Cursor
 	for screenRow := range viewport {
 		idx := c.scrollOffset + screenRow
 		if idx >= len(lines) {
@@ -503,17 +503,17 @@ func (c *choiceList) drawContent(scr uv.Screen, area uv.Rectangle, fillInPrefix 
 		ln := lines[idx]
 		y := area.Min.Y + screenRow
 		if ln.text != "" {
-			uv.NewStyledString(ln.text).Draw(scr, image.Rect(area.Min.X, y, area.Min.X+contentWidth, y+1))
+			termbuf.NewStyledString(ln.text).Draw(scr, image.Rect(area.Min.X, y, area.Min.X+contentWidth, y+1))
 		}
 		if ln.fillInRow {
 			fillPrefix := c.Styles.Editor.QuestionBody.Render("> ")
-			if tc := c.fillInCursor(screenRow, area.Min.X, lipgloss.Width(fillPrefix)); tc != nil {
+			if tc := c.fillInCursor(screenRow, area.Min.X, termstyle.Width(fillPrefix)); tc != nil {
 				cur = tc
 			}
 		}
 		if ln.noteRow {
 			const notePrefix = "> "
-			if tc := c.noteCursor(screenRow, area.Min.X, lipgloss.Width(notePrefix)); tc != nil {
+			if tc := c.noteCursor(screenRow, area.Min.X, termstyle.Width(notePrefix)); tc != nil {
 				cur = tc
 			}
 		}
@@ -538,7 +538,7 @@ func (c *choiceList) drawContent(scr uv.Screen, area uv.Rectangle, fillInPrefix 
 		sb := common.Scrollbar(c.Styles, viewport, len(lines), viewport, c.scrollOffset)
 		if sb != "" {
 			x := area.Max.X - 1
-			uv.NewStyledString(sb).Draw(scr, image.Rect(x, area.Min.Y, x+1, area.Min.Y+viewport))
+			termbuf.NewStyledString(sb).Draw(scr, image.Rect(x, area.Min.Y, x+1, area.Min.Y+viewport))
 		}
 	}
 
@@ -551,7 +551,7 @@ func (c *choiceList) drawContent(scr uv.Screen, area uv.Rectangle, fillInPrefix 
 // buildChoiceCompositor creates hit layers for each visible choice
 // row so that mouse clicks can select choices directly. Each choice
 // gets a single layer spanning all its visible rows.
-func (c *choiceList) buildChoiceCompositor(lines []contentLine, area uv.Rectangle, contentWidth int) {
+func (c *choiceList) buildChoiceCompositor(lines []contentLine, area termbuf.Rectangle, contentWidth int) {
 	// Collect the screen-row range for each choice index.
 	type rowRange struct{ min, max int }
 	ranges := make(map[int]*rowRange)
@@ -578,15 +578,15 @@ func (c *choiceList) buildChoiceCompositor(lines []contentLine, area uv.Rectangl
 		}
 	}
 
-	var layers []*lipgloss.Layer
+	var layers []*termstyle.Layer
 	for choiceIdx, r := range ranges {
 		height := r.max - r.min + 1
 		hitStr := strings.Repeat(strings.Repeat(" ", contentWidth)+"\n", height-1) + strings.Repeat(" ", contentWidth)
 		y := area.Min.Y + r.min
-		layers = append(layers, lipgloss.NewLayer(hitStr).X(area.Min.X).Y(y).ID(fmt.Sprintf("choice_%d", choiceIdx)))
+		layers = append(layers, termstyle.NewLayer(hitStr).X(area.Min.X).Y(y).ID(fmt.Sprintf("choice_%d", choiceIdx)))
 	}
 	if len(layers) > 0 {
-		c.choiceCompositor = lipgloss.NewCompositor(layers...)
+		c.choiceCompositor = termstyle.NewCompositor(layers...)
 	} else {
 		c.choiceCompositor = nil
 	}
@@ -709,11 +709,11 @@ func (c *choiceList) clampScroll(lines []contentLine, viewport int) {
 // done key. Returns (done, cmd, handled). When handled is false
 // the caller should process the key itself.
 func (c *choiceList) handleFillInFocused(
-	msg tea.KeyPressMsg,
+	msg tuiloop.KeyPressMsg,
 	doneKey key.Binding,
-	onClose func() (bool, tea.Cmd),
-	onDone func() (bool, tea.Cmd),
-) (bool, tea.Cmd, bool) {
+	onClose func() (bool, tuiloop.Cmd),
+	onDone func() (bool, tuiloop.Cmd),
+) (bool, tuiloop.Cmd, bool) {
 	if !c.isFillIn() || !c.fillIn.Focused() {
 		return false, nil, false
 	}

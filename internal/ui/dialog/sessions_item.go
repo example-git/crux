@@ -6,11 +6,11 @@ import (
 	"strings"
 	"time"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/dustin/go-humanize"
-	"github.com/example-git/crux/foundation/bubbles/textinput"
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
+	"github.com/example-git/crux/foundation/tuiwidgets/textinput"
 	"github.com/example-git/crux/internal/session"
 	"github.com/example-git/crux/internal/ui/list"
 	"github.com/example-git/crux/internal/ui/styles"
@@ -91,8 +91,8 @@ func (s *SessionItem) InputValue() string {
 }
 
 // HandleInput forwards input message to the update title input
-func (s *SessionItem) HandleInput(msg tea.Msg) tea.Cmd {
-	var cmd tea.Cmd
+func (s *SessionItem) HandleInput(msg tuiloop.Msg) tuiloop.Cmd {
+	var cmd tuiloop.Cmd
 	s.updateTitleInput, cmd = s.updateTitleInput.Update(msg)
 	if s.Versioned != nil {
 		s.Bump()
@@ -101,7 +101,7 @@ func (s *SessionItem) HandleInput(msg tea.Msg) tea.Cmd {
 }
 
 // Cursor returns the cursor of the update title input
-func (s *SessionItem) Cursor() *tea.Cursor {
+func (s *SessionItem) Cursor() *tuiloop.Cursor {
 	return s.updateTitleInput.Cursor()
 }
 
@@ -156,10 +156,10 @@ func (s *SessionItem) Render(width int) string {
 }
 
 type ListItemStyles struct {
-	ItemBlurred     lipgloss.Style
-	ItemFocused     lipgloss.Style
-	InfoTextBlurred lipgloss.Style
-	InfoTextFocused lipgloss.Style
+	ItemBlurred     termstyle.Style
+	ItemFocused     termstyle.Style
+	InfoTextBlurred termstyle.Style
+	InfoTextFocused termstyle.Style
 }
 
 func renderItem(t ListItemStyles, title string, info string, focused bool, width int, cache map[int]string, m *fuzzy.Match) string {
@@ -188,7 +188,7 @@ func renderItem(t ListItemStyles, title string, info string, focused bool, width
 		// Cap the info column so a long value (e.g. a provider name) can
 		// truncate instead of overflowing the row or squeezing the title
 		// to nothing; the title keeps at least half the width.
-		if maxInfo := lineWidth / 2; lipgloss.Width(info)+2 > maxInfo {
+		if maxInfo := lineWidth / 2; termstyle.Width(info)+2 > maxInfo {
 			info = ansi.Truncate(info, max(0, maxInfo-2), "…")
 		}
 		infoText = fmt.Sprintf(" %s ", info)
@@ -198,11 +198,11 @@ func renderItem(t ListItemStyles, title string, info string, focused bool, width
 			infoText = t.InfoTextBlurred.Render(infoText)
 		}
 
-		infoWidth = lipgloss.Width(infoText)
+		infoWidth = termstyle.Width(infoText)
 	}
 
 	title = ansi.Truncate(title, max(0, lineWidth-infoWidth), "…")
-	titleWidth := lipgloss.Width(title)
+	titleWidth := termstyle.Width(title)
 	gap := strings.Repeat(" ", max(0, lineWidth-titleWidth-infoWidth))
 	content := title
 	if m != nil && len(m.MatchedIndexes) > 0 {

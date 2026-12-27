@@ -7,8 +7,8 @@ import (
 	"log/slog"
 	"os"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/client"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/connection"
@@ -58,8 +58,8 @@ func resolveStartupExecutionTarget(cmd *cobra.Command) workspaceSwitchTarget {
 
 func runConnectionsHub(cmd *cobra.Command) error {
 	model := menushell.NewConnections(dialog.ServerTabConnections)
-	var environment uv.Environ = os.Environ()
-	program := tea.NewProgram(model, tea.WithEnvironment(environment), tea.WithContext(cmd.Context()))
+	var environment termbuf.Environ = os.Environ()
+	program := tuiloop.NewProgram(model, tuiloop.WithEnvironment(environment), tuiloop.WithContext(cmd.Context()))
 	if _, err := program.Run(); err != nil {
 		return fmt.Errorf("run connections hub: %w", err)
 	}
@@ -97,13 +97,13 @@ func runWithWorkspaceSupervisor(cmd *cobra.Command, initial workspaceSwitchTarge
 		com := common.DefaultCommon(ws)
 		model := ui.New(com, "", false, "")
 		inputFilter := ui.NewFilter()
-		var environment uv.Environ = os.Environ()
-		program := tea.NewProgram(
+		var environment termbuf.Environ = os.Environ()
+		program := tuiloop.NewProgram(
 			model,
-			tea.WithEnvironment(environment),
-			tea.WithContext(cmd.Context()),
-			tea.WithFilter(inputFilter.Filter),
-			tea.WithInputCoalescer(inputFilter.Coalesce),
+			tuiloop.WithEnvironment(environment),
+			tuiloop.WithContext(cmd.Context()),
+			tuiloop.WithFilter(inputFilter.Filter),
+			tuiloop.WithInputCoalescer(inputFilter.Coalesce),
 		)
 		go ws.Subscribe(program)
 		_, runErr := program.Run()

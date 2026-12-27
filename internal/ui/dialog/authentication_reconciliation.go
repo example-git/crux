@@ -5,11 +5,11 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
-	"github.com/example-git/crux/foundation/bubbles/help"
-	"github.com/example-git/crux/foundation/bubbles/key"
-	"github.com/example-git/crux/foundation/bubbles/textinput"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/tuiloop"
+	"github.com/example-git/crux/foundation/tuiwidgets/help"
+	"github.com/example-git/crux/foundation/tuiwidgets/key"
+	"github.com/example-git/crux/foundation/tuiwidgets/textinput"
 	"github.com/example-git/crux/internal/providerauth"
 	"github.com/example-git/crux/internal/ui/common"
 	"github.com/example-git/crux/internal/workspace"
@@ -89,8 +89,8 @@ func (d *AuthenticationReconciliation) SetState(message, preview string, pending
 }
 func (d *AuthenticationReconciliation) SetFinished(finished bool) { d.finished = finished }
 func (d *AuthenticationReconciliation) SetRetired(retired bool)   { d.retired = retired }
-func (d *AuthenticationReconciliation) HandleMsg(msg tea.Msg) Action {
-	if kp, ok := msg.(tea.KeyPressMsg); ok {
+func (d *AuthenticationReconciliation) HandleMsg(msg tuiloop.Msg) Action {
+	if kp, ok := msg.(tuiloop.KeyPressMsg); ok {
 		switch kp.String() {
 		case "esc", "alt+esc":
 			return ActionClose{}
@@ -200,7 +200,7 @@ func (d *AuthenticationReconciliation) FullHelp() [][]key.Binding {
 	return [][]key.Binding{d.ShortHelp()}
 }
 
-func (d *AuthenticationReconciliation) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
+func (d *AuthenticationReconciliation) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
 	t := d.com.Styles
 	width := max(0, min(76, area.Dx()-t.Dialog.View.GetHorizontalBorderSize()))
 	inner := max(0, width-t.Dialog.View.GetHorizontalFrameSize())

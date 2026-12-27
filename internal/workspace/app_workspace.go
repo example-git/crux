@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/agent"
 	mcptools "github.com/example-git/crux/internal/agent/tools/mcp"
 	"github.com/example-git/crux/internal/app"
@@ -848,7 +848,7 @@ func (w *AppWorkspace) MCPAuthURL(name string) string {
 
 // -- Lifecycle --
 
-func (w *AppWorkspace) Subscribe(program *tea.Program) {
+func (w *AppWorkspace) Subscribe(program *tuiloop.Program) {
 	w.app.Subscribe(program)
 }
 

@@ -6,11 +6,11 @@ import (
 	"strconv"
 	"strings"
 
-	"charm.land/lipgloss/v2"
 	"github.com/alecthomas/chroma/v2"
 	"github.com/alecthomas/chroma/v2/lexers"
 	"github.com/aymanbagabas/go-udiff"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/internal/ansiext"
 	"github.com/example-git/crux/internal/ui/xchroma"
 	"github.com/zeebo/xxh3"
@@ -236,7 +236,7 @@ func (dv *DiffView) String() string {
 		dv.resizeCodeWidth()
 	}
 
-	style := lipgloss.NewStyle()
+	style := termstyle.NewStyle()
 	if dv.width > 0 {
 		style = style.MaxWidth(dv.width)
 	}
@@ -303,8 +303,8 @@ func (dv *DiffView) convertDiffToSplit() {
 
 // adjustStyles adjusts adds padding and alignment to the styles.
 func (dv *DiffView) adjustStyles() {
-	setPadding := func(s lipgloss.Style) lipgloss.Style {
-		return s.Padding(0, lineNumPadding).Align(lipgloss.Right)
+	setPadding := func(s termstyle.Style) termstyle.Style {
+		return s.Padding(0, lineNumPadding).Align(termstyle.Right)
 	}
 	dv.style.MissingLine.LineNumber = setPadding(dv.style.MissingLine.LineNumber)
 	dv.style.DividerLine.LineNumber = setPadding(dv.style.DividerLine.LineNumber)
@@ -429,7 +429,7 @@ func (dv *DiffView) resizeCodeWidth() {
 func (dv *DiffView) renderUnified() string {
 	var b strings.Builder
 
-	fullContentStyle := lipgloss.NewStyle().MaxWidth(dv.fullCodeWidth)
+	fullContentStyle := termstyle.NewStyle().MaxWidth(dv.fullCodeWidth)
 	printedLines := -dv.yOffset
 	shouldWrite := func() bool { return printedLines >= 0 }
 
@@ -552,8 +552,8 @@ outer:
 func (dv *DiffView) renderSplit() string {
 	var b strings.Builder
 
-	beforeFullContentStyle := lipgloss.NewStyle().MaxWidth(dv.fullCodeWidth)
-	afterFullContentStyle := lipgloss.NewStyle().MaxWidth(dv.fullCodeWidth + btoi(dv.extraColOnAfter))
+	beforeFullContentStyle := termstyle.NewStyle().MaxWidth(dv.fullCodeWidth)
+	afterFullContentStyle := termstyle.NewStyle().MaxWidth(dv.fullCodeWidth + btoi(dv.extraColOnAfter))
 	printedLines := -dv.yOffset
 	shouldWrite := func() bool { return printedLines >= 0 }
 

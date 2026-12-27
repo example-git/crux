@@ -10,9 +10,9 @@ import (
 	"slices"
 	"time"
 
-	"charm.land/log/v2"
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/term"
+	"github.com/example-git/crux/foundation/termlog"
 	"github.com/example-git/crux/internal/config"
 	"github.com/nxadm/tail"
 	"github.com/spf13/cobra"
@@ -45,10 +45,10 @@ var logsCmd = &cobra.Command{
 			return fmt.Errorf("failed to get tail flag: %v", err)
 		}
 
-		log.SetLevel(log.DebugLevel)
-		log.SetOutput(os.Stdout)
+		termlog.SetLevel(termlog.DebugLevel)
+		termlog.SetOutput(os.Stdout)
 		if !term.IsTerminal(os.Stdout.Fd()) {
-			log.SetColorProfile(colorprofile.NoTTY)
+			termlog.SetColorProfile(colorprofile.NoTTY)
 		}
 
 		cfg, err := config.Load(cwd, dataDir, false)
@@ -58,7 +58,7 @@ var logsCmd = &cobra.Command{
 		logsFile := filepath.Join(cfg.Config().Options.DataDirectory, "logs", "crux.log")
 		_, err = os.Stat(logsFile)
 		if os.IsNotExist(err) {
-			log.Warn("Looks like you are not in a Crux project. No logs found.")
+			termlog.Warn("Looks like you are not in a Crux project. No logs found.")
 			return nil
 		}
 
@@ -193,7 +193,7 @@ func printLogLine(lineText string) {
 			otherData = append(otherData, k, data[k])
 		}
 	}
-	log.SetTimeFunction(func(_ time.Time) time.Time {
+	termlog.SetTimeFunction(func(_ time.Time) time.Time {
 		// parse the timestamp from the log line if available
 		t, err := time.Parse(time.RFC3339, data["time"].(string))
 		if err != nil {
@@ -203,14 +203,14 @@ func printLogLine(lineText string) {
 	})
 	switch level {
 	case "INFO":
-		log.Info(msg, otherData...)
+		termlog.Info(msg, otherData...)
 	case "DEBUG":
-		log.Debug(msg, otherData...)
+		termlog.Debug(msg, otherData...)
 	case "ERROR":
-		log.Error(msg, otherData...)
+		termlog.Error(msg, otherData...)
 	case "WARN":
-		log.Warn(msg, otherData...)
+		termlog.Warn(msg, otherData...)
 	default:
-		log.Info(msg, otherData...)
+		termlog.Info(msg, otherData...)
 	}
 }

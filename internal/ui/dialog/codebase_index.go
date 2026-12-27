@@ -6,13 +6,13 @@ import (
 	"strings"
 	"time"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/example-git/crux/foundation/bubbles/help"
-	"github.com/example-git/crux/foundation/bubbles/key"
-	"github.com/example-git/crux/foundation/bubbles/textinput"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
+	"github.com/example-git/crux/foundation/tuiwidgets/help"
+	"github.com/example-git/crux/foundation/tuiwidgets/key"
+	"github.com/example-git/crux/foundation/tuiwidgets/textinput"
 	"github.com/example-git/crux/internal/proto"
 	"github.com/example-git/crux/internal/ui/common"
 )
@@ -65,7 +65,7 @@ type CodebaseIndex struct {
 
 var _ Dialog = (*CodebaseIndex)(nil)
 
-func NewCodebaseIndex(com *common.Common) (*CodebaseIndex, tea.Cmd) {
+func NewCodebaseIndex(com *common.Common) (*CodebaseIndex, tuiloop.Cmd) {
 	index := &CodebaseIndex{com: com}
 	index.help = help.New()
 	index.help.Styles = com.Styles.DialogHelpStyles()
@@ -96,7 +96,7 @@ func (*CodebaseIndex) ID() string {
 	return CodebaseIndexID
 }
 
-func (d *CodebaseIndex) HandleMsg(msg tea.Msg) Action {
+func (d *CodebaseIndex) HandleMsg(msg tuiloop.Msg) Action {
 	switch msg := msg.(type) {
 	case codebaseIndexResultMsg:
 		d.busy = false
@@ -115,13 +115,13 @@ func (d *CodebaseIndex) HandleMsg(msg tea.Msg) Action {
 			d.exclude.SetValue(strings.Join(msg.status.ExcludePaths, ", "))
 		}
 		if msg.status.State == "indexing" {
-			return ActionCmd{Cmd: tea.Tick(1500*time.Millisecond, func(time.Time) tea.Msg {
+			return ActionCmd{Cmd: tuiloop.Tick(1500*time.Millisecond, func(time.Time) tuiloop.Msg {
 				return codebaseIndexPollMsg{}
 			})}
 		}
 	case codebaseIndexPollMsg:
 		return ActionCmd{Cmd: d.refreshCmd()}
-	case tea.KeyPressMsg:
+	case tuiloop.KeyPressMsg:
 		switch {
 		case key.Matches(msg, d.keyMap.Close):
 			return ActionClose{}
@@ -155,7 +155,7 @@ func (d *CodebaseIndex) HandleMsg(msg tea.Msg) Action {
 			d.enabled = !d.enabled
 			return nil
 		}
-		var cmd tea.Cmd
+		var cmd tuiloop.Cmd
 		switch d.focus {
 		case codebaseIndexDatabase:
 			d.database, cmd = d.database.Update(msg)
@@ -171,7 +171,7 @@ func (d *CodebaseIndex) HandleMsg(msg tea.Msg) Action {
 	return nil
 }
 
-func (d *CodebaseIndex) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
+func (d *CodebaseIndex) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
 	t := d.com.Styles
 	width := max(0, min(88, area.Dx()-t.Dialog.View.GetHorizontalBorderSize()))
 	innerWidth := max(0, width-t.Dialog.View.GetHorizontalFrameSize())
@@ -229,7 +229,7 @@ func (d *CodebaseIndex) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 
 	rc := NewRenderContext(t, width)
 	rc.Title = "Codebase Index"
-	rc.AddPart(lipgloss.JoinVertical(lipgloss.Left, rows...))
+	rc.AddPart(termstyle.JoinVertical(termstyle.Left, rows...))
 	rc.Help = renderDialogHelp(t, &d.help, d, innerWidth)
 	DrawCenter(scr, area, rc.Render())
 	return nil
@@ -261,7 +261,7 @@ func (d *CodebaseIndex) setFocus(focus int) {
 	}
 }
 
-func (d *CodebaseIndex) rowStyle(row int) lipgloss.Style {
+func (d *CodebaseIndex) rowStyle(row int) termstyle.Style {
 	if d.focus == row {
 		return d.com.Styles.Dialog.SelectedItem
 	}
@@ -303,15 +303,15 @@ func (d *CodebaseIndex) refresh() Action {
 	return ActionCmd{Cmd: d.refreshCmd()}
 }
 
-func (d *CodebaseIndex) refreshCmd() tea.Cmd {
-	return func() tea.Msg {
+func (d *CodebaseIndex) refreshCmd() tuiloop.Cmd {
+	return func() tuiloop.Msg {
 		status, err := d.com.Workspace.CodebaseIndexStatus(context.Background())
 		return codebaseIndexResultMsg{status: status, err: err}
 	}
 }
 
-func (d *CodebaseIndex) updateCmd(update proto.CodebaseIndexUpdate) tea.Cmd {
-	return func() tea.Msg {
+func (d *CodebaseIndex) updateCmd(update proto.CodebaseIndexUpdate) tuiloop.Cmd {
+	return func() tuiloop.Msg {
 		status, err := d.com.Workspace.UpdateCodebaseIndex(context.Background(), update)
 		return codebaseIndexResultMsg{status: status, err: err, saved: err == nil}
 	}

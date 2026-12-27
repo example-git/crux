@@ -7,11 +7,11 @@ import (
 	"strings"
 	"unicode"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/example-git/crux/foundation/bubbles/textinput"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
+	"github.com/example-git/crux/foundation/tuiwidgets/textinput"
 	"github.com/example-git/crux/internal/session"
 	"github.com/example-git/crux/internal/ui/chat"
 	"github.com/example-git/crux/internal/ui/util"
@@ -56,7 +56,7 @@ func (m *UI) openChatSearch() {
 	m.chatSearchInput.Focus()
 }
 
-func (m *UI) openChatSearchFromEditor(query string) tea.Cmd {
+func (m *UI) openChatSearchFromEditor(query string) tuiloop.Cmd {
 	if m.state != uiChat && !m.hasSession() {
 		return util.ReportInfo("Start or open a session to search the transcript")
 	}
@@ -101,7 +101,7 @@ func nearestSearchMatchIndex(matches []chatSearchMatch, anchorItem, anchorLine i
 	return chosen
 }
 
-func (m *UI) updateChatSearch(query string) tea.Cmd {
+func (m *UI) updateChatSearch(query string) tuiloop.Cmd {
 	m.chatSearchQuery = query
 	m.chatSearchMatches = m.chat.SearchMatches(query)
 	if len(m.chatSearchMatches) == 0 {
@@ -113,7 +113,7 @@ func (m *UI) updateChatSearch(query string) tea.Cmd {
 	return m.focusChatSearchMatch(m.chatSearchIdx)
 }
 
-func (m *UI) stepChatSearch(delta int) tea.Cmd {
+func (m *UI) stepChatSearch(delta int) tuiloop.Cmd {
 	if len(m.chatSearchMatches) == 0 {
 		return nil
 	}
@@ -122,7 +122,7 @@ func (m *UI) stepChatSearch(delta int) tea.Cmd {
 	return m.focusChatSearchMatch(m.chatSearchIdx)
 }
 
-func (m *UI) focusChatSearchMatch(index int) tea.Cmd {
+func (m *UI) focusChatSearchMatch(index int) tuiloop.Cmd {
 	if index < 0 || index >= len(m.chatSearchMatches) {
 		return nil
 	}
@@ -156,7 +156,7 @@ func (m *UI) focusChatSearchMatch(index int) tea.Cmd {
 	return m.chat.ScrollToItemLineAndAnimate(match.itemIdx, match.startLine)
 }
 
-func isChatSearchNextKey(msg tea.KeyPressMsg, inputFocused bool) bool {
+func isChatSearchNextKey(msg tuiloop.KeyPressMsg, inputFocused bool) bool {
 	switch msg.String() {
 	case "ctrl+n":
 		return true
@@ -169,8 +169,8 @@ func isChatSearchNextKey(msg tea.KeyPressMsg, inputFocused bool) bool {
 	}
 }
 
-func isChatSearchPrevKey(msg tea.KeyPressMsg, inputFocused bool) bool {
-	if msg.Mod.Contains(tea.ModCtrl|tea.ModShift) && (unicode.ToLower(msg.Code) == 'n' || unicode.ToLower(msg.BaseCode) == 'n') {
+func isChatSearchPrevKey(msg tuiloop.KeyPressMsg, inputFocused bool) bool {
+	if msg.Mod.Contains(tuiloop.ModCtrl|tuiloop.ModShift) && (unicode.ToLower(msg.Code) == 'n' || unicode.ToLower(msg.BaseCode) == 'n') {
 		return true
 	}
 	switch msg.String() {
@@ -185,7 +185,7 @@ func isChatSearchPrevKey(msg tea.KeyPressMsg, inputFocused bool) bool {
 	}
 }
 
-func (m *UI) drawChatSearchBar(scr uv.Screen, area uv.Rectangle) {
+func (m *UI) drawChatSearchBar(scr termbuf.Screen, area termbuf.Rectangle) {
 	if area.Dx() < 4 || area.Dy() < 1 {
 		return
 	}
@@ -206,17 +206,17 @@ func (m *UI) drawChatSearchBar(scr uv.Screen, area uv.Rectangle) {
 		left = m.chatSearchInput.View()
 	}
 	rightStyled := t.Resource.AdditionalText.Render(status)
-	availLeft := max(1, area.Dx()-lipgloss.Width(rightStyled)-3)
+	availLeft := max(1, area.Dx()-termstyle.Width(rightStyled)-3)
 	left = ansi.Truncate(left, availLeft, "…")
-	gap := max(1, area.Dx()-lipgloss.Width(left)-lipgloss.Width(rightStyled)-2)
-	bar := lipgloss.NewStyle().
+	gap := max(1, area.Dx()-termstyle.Width(left)-termstyle.Width(rightStyled)-2)
+	bar := termstyle.NewStyle().
 		Background(t.PanelBackground).
 		Width(area.Dx()).
 		Render(" " + left + strings.Repeat(" ", gap) + rightStyled + " ")
-	uv.NewStyledString(bar).Draw(scr, area)
+	termbuf.NewStyledString(bar).Draw(scr, area)
 }
 
-func (m *UI) branchFromSelectedTurn() tea.Cmd {
+func (m *UI) branchFromSelectedTurn() tuiloop.Cmd {
 	if !m.hasSession() {
 		return nil
 	}
@@ -229,13 +229,13 @@ func (m *UI) branchFromSelectedTurn() tea.Cmd {
 	}
 	ws := m.com.Workspace
 	sessionID := m.session.ID
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		forked, err := ws.BranchSession(context.Background(), sessionID, msgID)
 		return branchSessionMsg{session: forked, err: err}
 	}
 }
 
-func (m *UI) drillIntoSubagent(agentItem *chat.AgentToolMessageItem) tea.Cmd {
+func (m *UI) drillIntoSubagent(agentItem *chat.AgentToolMessageItem) tuiloop.Cmd {
 	if !m.hasSession() || agentItem == nil {
 		return nil
 	}
@@ -252,7 +252,7 @@ func (m *UI) drillIntoSubagent(agentItem *chat.AgentToolMessageItem) tea.Cmd {
 	return m.loadSession(childID)
 }
 
-func (m *UI) popSubagentDrillIn() tea.Cmd {
+func (m *UI) popSubagentDrillIn() tuiloop.Cmd {
 	if len(m.parentSessionStack) == 0 {
 		return nil
 	}
@@ -262,7 +262,7 @@ func (m *UI) popSubagentDrillIn() tea.Cmd {
 	return m.loadSession(parent.sessionID)
 }
 
-func (m *UI) drawSubagentBreadcrumbBar(scr uv.Screen, area uv.Rectangle) {
+func (m *UI) drawSubagentBreadcrumbBar(scr termbuf.Screen, area termbuf.Rectangle) {
 	if area.Dx() < 4 || area.Dy() < 1 || len(m.parentSessionStack) == 0 {
 		return
 	}
@@ -275,10 +275,10 @@ func (m *UI) drawSubagentBreadcrumbBar(scr uv.Screen, area uv.Rectangle) {
 	crumb := fmt.Sprintf(" %s %s %s ", ansi.Truncate(parent, 24, "…"), headerDiag, ansi.Truncate(child, 24, "…"))
 	hint := t.Resource.AdditionalText.Render("esc/backspace return ")
 	left := t.Header.Percentage.Bold(true).Render(crumb)
-	gap := max(1, area.Dx()-lipgloss.Width(left)-lipgloss.Width(hint))
-	bar := lipgloss.NewStyle().
+	gap := max(1, area.Dx()-termstyle.Width(left)-termstyle.Width(hint))
+	bar := termstyle.NewStyle().
 		Background(t.PanelBackground).
 		Width(area.Dx()).
 		Render(left + strings.Repeat(" ", gap) + hint)
-	uv.NewStyledString(bar).Draw(scr, area)
+	termbuf.NewStyledString(bar).Draw(scr, area)
 }

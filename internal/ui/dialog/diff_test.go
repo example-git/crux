@@ -4,8 +4,8 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/ui/common"
 	"github.com/example-git/crux/internal/ui/styles"
 	"github.com/stretchr/testify/require"
@@ -25,7 +25,7 @@ func TestDiffDialogNavigationAndModeToggles(t *testing.T) {
 	require.Equal(t, DiffID, d.ID())
 	require.Equal(t, 0, d.SelectedIndex())
 
-	scr := uv.NewScreenBuffer(120, 30)
+	scr := termbuf.NewScreenBuffer(120, 30)
 	d.Draw(scr, scr.Bounds())
 	rendered := ansi.Strip(scr.Render())
 	require.Contains(t, rendered, "[1/2]")
@@ -33,21 +33,21 @@ func TestDiffDialogNavigationAndModeToggles(t *testing.T) {
 	require.Contains(t, rendered, "func A()")
 
 	// Switch to next file with ']'.
-	require.Nil(t, d.HandleMsg(tea.KeyPressMsg{Code: ']', Text: "]"}))
+	require.Nil(t, d.HandleMsg(tuiloop.KeyPressMsg{Code: ']', Text: "]"}))
 	require.Equal(t, 1, d.SelectedIndex())
-	scr = uv.NewScreenBuffer(120, 30)
+	scr = termbuf.NewScreenBuffer(120, 30)
 	d.Draw(scr, scr.Bounds())
 	require.Contains(t, ansi.Strip(scr.Render()), "b.go")
 
 	// Toggle split/unified with 't' and fullscreen with 'f'.
 	wasSplit := d.IsSplitMode()
-	require.Nil(t, d.HandleMsg(tea.KeyPressMsg{Code: 't', Text: "t"}))
+	require.Nil(t, d.HandleMsg(tuiloop.KeyPressMsg{Code: 't', Text: "t"}))
 	require.Equal(t, !wasSplit, d.IsSplitMode())
-	require.Nil(t, d.HandleMsg(tea.KeyPressMsg{Code: 'f', Text: "f"}))
+	require.Nil(t, d.HandleMsg(tuiloop.KeyPressMsg{Code: 'f', Text: "f"}))
 	require.True(t, d.fullscreen)
 
 	// Close with 'esc'.
-	act := d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEscape})
+	act := d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEscape})
 	_, isClose := act.(ActionClose)
 	require.True(t, isClose)
 }

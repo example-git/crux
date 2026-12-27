@@ -17,7 +17,7 @@
 //   - If focus events are not supported in local sessions, notifications are disabled (NoopBackend)
 package notification
 
-import tea "github.com/example-git/crux/foundation/bubbletea"
+import "github.com/example-git/crux/foundation/tuiloop"
 
 // Notification represents a desktop notification request.
 type Notification struct {
@@ -31,5 +31,5 @@ type Notification struct {
 // (terminal escape sequences) delivery. Policy decisions (config checks,
 // focus state) are handled by the caller.
 type Backend interface {
-	Send(n Notification) tea.Cmd
+	Send(n Notification) tuiloop.Cmd
 }

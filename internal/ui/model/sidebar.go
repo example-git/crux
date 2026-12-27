@@ -7,12 +7,12 @@ import (
 	"image/color"
 	"strings"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/exp/charmtone"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
-	"github.com/example-git/crux/foundation/ultraviolet/layout"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/termbuf/layout"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
 	mcp "github.com/example-git/crux/internal/agent/tools/mcp"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/ui/common"
@@ -107,8 +107,8 @@ func (m *UI) sidebarBrand() *providerBrand {
 	return m.brand
 }
 
-func (m *UI) handleSidebarLogoClick(msg tea.MouseClickMsg) bool {
-	if m.state != uiChat || msg.Button != uv.MouseLeft || m.brand == nil || m.sidebarBrandLogoHeight <= 0 {
+func (m *UI) handleSidebarLogoClick(msg tuiloop.MouseClickMsg) bool {
+	if m.state != uiChat || msg.Button != termbuf.MouseLeft || m.brand == nil || m.sidebarBrandLogoHeight <= 0 {
 		return false
 	}
 	if point := image.Pt(msg.X, msg.Y); !point.In(m.layout.sidebar.Inset(1)) || msg.Y >= m.layout.sidebar.Min.Y+1+m.sidebarBrandLogoHeight {
@@ -119,8 +119,8 @@ func (m *UI) handleSidebarLogoClick(msg tea.MouseClickMsg) bool {
 	return true
 }
 
-func (m *UI) handleSidebarFilesClick(msg tea.MouseClickMsg) bool {
-	if m.state != uiChat || m.isCompact || msg.Button != uv.MouseLeft || m.sidebarContent == "" || m.sidebarFilesHeaderLine < 0 {
+func (m *UI) handleSidebarFilesClick(msg tuiloop.MouseClickMsg) bool {
+	if m.state != uiChat || m.isCompact || msg.Button != termbuf.MouseLeft || m.sidebarContent == "" || m.sidebarFilesHeaderLine < 0 {
 		return false
 	}
 	if !image.Pt(msg.X, msg.Y).In(m.layout.sidebar.Inset(1)) {
@@ -128,7 +128,7 @@ func (m *UI) handleSidebarFilesClick(msg tea.MouseClickMsg) bool {
 	}
 	logoHeight := 0
 	if m.sidebarDrawLogo != "" {
-		logoHeight = lipgloss.Height(m.sidebarDrawLogo)
+		logoHeight = termstyle.Height(m.sidebarDrawLogo)
 	}
 	contentTop := m.layout.sidebar.Min.Y + 1 + logoHeight
 	contentLine := msg.Y - contentTop + m.sidebarOffset
@@ -139,8 +139,8 @@ func (m *UI) handleSidebarFilesClick(msg tea.MouseClickMsg) bool {
 	return true
 }
 
-func (m *UI) handleSidebarFileRowClick(msg tea.MouseClickMsg) (bool, tea.Cmd) {
-	if m.state != uiChat || m.isCompact || msg.Button != uv.MouseLeft || m.sidebarContent == "" || len(m.sidebarFileLineToIndex) == 0 {
+func (m *UI) handleSidebarFileRowClick(msg tuiloop.MouseClickMsg) (bool, tuiloop.Cmd) {
+	if m.state != uiChat || m.isCompact || msg.Button != termbuf.MouseLeft || m.sidebarContent == "" || len(m.sidebarFileLineToIndex) == 0 {
 		return false, nil
 	}
 	if !image.Pt(msg.X, msg.Y).In(m.layout.sidebar.Inset(1)) {
@@ -148,7 +148,7 @@ func (m *UI) handleSidebarFileRowClick(msg tea.MouseClickMsg) (bool, tea.Cmd) {
 	}
 	logoHeight := 0
 	if m.sidebarDrawLogo != "" {
-		logoHeight = lipgloss.Height(m.sidebarDrawLogo)
+		logoHeight = termstyle.Height(m.sidebarDrawLogo)
 	}
 	contentTop := m.layout.sidebar.Min.Y + 1 + logoHeight
 	contentLine := msg.Y - contentTop + m.sidebarOffset
@@ -160,8 +160,8 @@ func (m *UI) handleSidebarFileRowClick(msg tea.MouseClickMsg) (bool, tea.Cmd) {
 	return true, m.openDiffDialog(idx)
 }
 
-func (m *UI) handleSidebarSectionClick(msg tea.MouseClickMsg) bool {
-	if m.state != uiChat || m.isCompact || msg.Button != uv.MouseLeft || m.sidebarContent == "" {
+func (m *UI) handleSidebarSectionClick(msg tuiloop.MouseClickMsg) bool {
+	if m.state != uiChat || m.isCompact || msg.Button != termbuf.MouseLeft || m.sidebarContent == "" {
 		return false
 	}
 	if !image.Pt(msg.X, msg.Y).In(m.layout.sidebar.Inset(1)) {
@@ -169,7 +169,7 @@ func (m *UI) handleSidebarSectionClick(msg tea.MouseClickMsg) bool {
 	}
 	logoHeight := 0
 	if m.sidebarDrawLogo != "" {
-		logoHeight = lipgloss.Height(m.sidebarDrawLogo)
+		logoHeight = termstyle.Height(m.sidebarDrawLogo)
 	}
 	contentLine := msg.Y - m.layout.sidebar.Min.Y - 1 - logoHeight + m.sidebarOffset
 	if contentLine < m.sidebarOffset || contentLine >= m.sidebarOffset+m.sidebarContentHeight {
@@ -276,7 +276,7 @@ func (m *UI) updateSidebarScrollState() {
 		if sidebarLogo == "" {
 			return 0
 		}
-		return lipgloss.Height(sidebarLogo)
+		return termstyle.Height(sidebarLogo)
 	}
 	if total()+logoHeight() > height {
 		gap = 0
@@ -422,7 +422,7 @@ func (m *UI) updateSidebarScrollState() {
 // drawSidebar renders the chat sidebar with a fixed logo and a
 // virtual-scrolling content area with an auto-hiding scrollbar. While the
 // sidebar is focused, the scrollbar stays visible.
-func (m *UI) drawSidebar(scr uv.Screen, area uv.Rectangle) {
+func (m *UI) drawSidebar(scr termbuf.Screen, area termbuf.Rectangle) {
 	if m.session == nil || area.Dx() < 3 || area.Dy() < 3 {
 		return
 	}
@@ -453,16 +453,16 @@ func (m *UI) drawSidebar(scr uv.Screen, area uv.Rectangle) {
 	scrollbarVisible := totalLines > contentHeight && (m.sidebarScrollbarVisible || m.focus == uiFocusSidebar)
 
 	// Draw the fixed logo.
-	uv.NewStyledString(
-		lipgloss.NewStyle().
+	termbuf.NewStyledString(
+		termstyle.NewStyle().
 			MaxWidth(contentWidth).
-			MaxHeight(lipgloss.Height(sidebarLogo)).
+			MaxHeight(termstyle.Height(sidebarLogo)).
 			Render(sidebarLogo),
 	).Draw(scr, logoRect)
 
 	// Draw the visible content in the scrollable area.
-	uv.NewStyledString(
-		lipgloss.NewStyle().
+	termbuf.NewStyledString(
+		termstyle.NewStyle().
 			MaxWidth(contentWidth).
 			MaxHeight(contentHeight).
 			Render(visibleStr),
@@ -476,23 +476,23 @@ func (m *UI) drawSidebar(scr uv.Screen, area uv.Rectangle) {
 				Min: image.Point{X: area.Max.X - 1, Y: contentRect.Min.Y},
 				Max: image.Point{X: area.Max.X, Y: area.Max.Y},
 			}
-			uv.NewStyledString(scrollbar).Draw(scr, scrollbarArea)
+			termbuf.NewStyledString(scrollbar).Draw(scr, scrollbarArea)
 		}
 	}
 
 	fillSurfaceBackground(scr, area, m.com.Styles.Sidebar.Background)
 	m.drawSidebarSessionSelection(scr)
 	if frameArea.Dx() >= 2 && frameArea.Dy() >= 2 {
-		frame := lipgloss.NewStyle().Foreground(m.editorAccent()).Background(m.com.Styles.Sidebar.Background)
-		uv.NewStyledString(frame.Render("╭"+strings.Repeat("─", frameArea.Dx()-2)+"╮")).Draw(scr, image.Rect(frameArea.Min.X, frameArea.Min.Y, frameArea.Max.X, frameArea.Min.Y+1))
-		uv.NewStyledString(frame.Render("╰"+strings.Repeat("─", frameArea.Dx()-2)+"╯")).Draw(scr, image.Rect(frameArea.Min.X, frameArea.Max.Y-1, frameArea.Max.X, frameArea.Max.Y))
+		frame := termstyle.NewStyle().Foreground(m.editorAccent()).Background(m.com.Styles.Sidebar.Background)
+		termbuf.NewStyledString(frame.Render("╭"+strings.Repeat("─", frameArea.Dx()-2)+"╮")).Draw(scr, image.Rect(frameArea.Min.X, frameArea.Min.Y, frameArea.Max.X, frameArea.Min.Y+1))
+		termbuf.NewStyledString(frame.Render("╰"+strings.Repeat("─", frameArea.Dx()-2)+"╯")).Draw(scr, image.Rect(frameArea.Min.X, frameArea.Max.Y-1, frameArea.Max.X, frameArea.Max.Y))
 
-		controls := lipgloss.NewStyle().Foreground(lipgloss.Color("#000000")).Background(m.editorAccent())
+		controls := termstyle.NewStyle().Foreground(termstyle.Color("#000000")).Background(m.editorAccent())
 		label := " ctrl+left show ctrl+right hide "
-		uv.NewStyledString(controls.Width(frameArea.Dx()-2).Render(label)).Draw(scr, image.Rect(frameArea.Min.X+1, frameArea.Max.Y-1, frameArea.Max.X-1, frameArea.Max.Y))
+		termbuf.NewStyledString(controls.Width(frameArea.Dx()-2).Render(label)).Draw(scr, image.Rect(frameArea.Min.X+1, frameArea.Max.Y-1, frameArea.Max.X-1, frameArea.Max.Y))
 		for y := frameArea.Min.Y + 1; y < frameArea.Max.Y-1; y++ {
-			uv.NewStyledString(frame.Render("│")).Draw(scr, image.Rect(frameArea.Min.X, y, frameArea.Min.X+1, y+1))
-			uv.NewStyledString(frame.Render("│")).Draw(scr, image.Rect(frameArea.Max.X-1, y, frameArea.Max.X, y+1))
+			termbuf.NewStyledString(frame.Render("│")).Draw(scr, image.Rect(frameArea.Min.X, y, frameArea.Min.X+1, y+1))
+			termbuf.NewStyledString(frame.Render("│")).Draw(scr, image.Rect(frameArea.Max.X-1, y, frameArea.Max.X, y+1))
 		}
 	}
 }
@@ -522,11 +522,11 @@ func (m *UI) usageBars(width int, withPercent bool) string {
 
 	nameWidth := 0
 	for _, w := range u.Windows {
-		nameWidth = max(nameWidth, lipgloss.Width(w.Name))
+		nameWidth = max(nameWidth, termstyle.Width(w.Name))
 	}
 	suffixWidth := 0
 	if withPercent {
-		suffixWidth = lipgloss.Width(" 100% left")
+		suffixWidth = termstyle.Width(" 100% left")
 	}
 	nameWidth = min(nameWidth, max(1, width-6-suffixWidth))
 
@@ -538,11 +538,11 @@ func (m *UI) usageBars(width int, withPercent bool) string {
 			suffix = fmt.Sprintf(" %d%% left", remaining)
 		}
 		// name + space + "[" + bar + "]" + suffix
-		barWidth := min(20, width-nameWidth-3-lipgloss.Width(suffix))
+		barWidth := min(20, width-nameWidth-3-termstyle.Width(suffix))
 		if barWidth < 3 {
 			// Even a narrow surface should retain the quota value.
 			percent := fmt.Sprintf("%d%%", remaining)
-			name := ansi.Truncate(w.Name, max(0, width-lipgloss.Width(percent)-1), "…")
+			name := ansi.Truncate(w.Name, max(0, width-termstyle.Width(percent)-1), "…")
 			line := strings.TrimSpace(name + " " + percent)
 			lines = append(lines, t.Header.Percentage.Render(ansi.Truncate(line, width, "")))
 			continue
@@ -553,7 +553,7 @@ func (m *UI) usageBars(width int, withPercent bool) string {
 		if m.brand != nil {
 			barColor = m.brand.Accent
 		}
-		barStyle := lipgloss.NewStyle().Foreground(barColor)
+		barStyle := termstyle.NewStyle().Foreground(barColor)
 		switch {
 		case remaining <= 10:
 			barStyle = barStyle.Foreground(charmtone.Sriracha)
@@ -561,7 +561,7 @@ func (m *UI) usageBars(width int, withPercent bool) string {
 			barStyle = barStyle.Foreground(charmtone.Mustard)
 		}
 		name := ansi.Truncate(w.Name, nameWidth, "…")
-		name += strings.Repeat(" ", max(0, nameWidth-lipgloss.Width(name)))
+		name += strings.Repeat(" ", max(0, nameWidth-termstyle.Width(name)))
 		line := t.Header.Percentage.Render(name) +
 			" [" + barStyle.Render(bar) + "]" +
 			t.Header.Percentage.Render(suffix)

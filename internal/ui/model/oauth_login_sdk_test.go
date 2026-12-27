@@ -18,7 +18,7 @@ import (
 	"time"
 
 	fantasy "github.com/example-git/crux/foundation"
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/client"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/connection"
@@ -279,17 +279,17 @@ func TestOAuthUIThroughWorkspaceTLSAndActualCallback(t *testing.T) {
 				owner, ok := ws.Config().ProviderOwner("example-responses")
 				require.True(t, ok)
 				selection := dialog.ActionSelectModel{Provider: (&config.ProviderConfig{ID: "example-responses", Name: "Example OAuth"}).ToProvider(), Model: config.SelectedModel{Provider: "example-responses", Model: "example-small"}, ModelType: config.SelectedModelTypeLarge, ProviderOwner: owner, ProviderOwnerSet: true, ReAuthenticate: true}
-				messages := make(chan tea.Msg, 128)
+				messages := make(chan tuiloop.Msg, 128)
 				ctx, cancel := context.WithCancel(t.Context())
 				var workers sync.WaitGroup
-				var dispatch func(tea.Cmd)
-				dispatch = func(cmd tea.Cmd) {
+				var dispatch func(tuiloop.Cmd)
+				dispatch = func(cmd tuiloop.Cmd) {
 					if cmd == nil || ctx.Err() != nil {
 						return
 					}
 					workers.Go(func() {
 						message := cmd()
-						if batch, ok := message.(tea.BatchMsg); ok {
+						if batch, ok := message.(tuiloop.BatchMsg); ok {
 							for _, child := range batch {
 								dispatch(child)
 							}
@@ -375,9 +375,9 @@ func TestOAuthUIThroughWorkspaceTLSAndActualCallback(t *testing.T) {
 					case message := <-messages:
 						if paste, ok := message.(oauthUIPasteRequest); ok {
 							d := ui.dialog.Dialog(dialog.LoginID).(*dialog.OAuthLogin)
-							_, pasteCmd := ui.Update(tea.PasteMsg{Content: paste.input})
+							_, pasteCmd := ui.Update(tuiloop.PasteMsg{Content: paste.input})
 							dispatch(pasteCmd)
-							dispatch(ui.handleDialogAction(d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter})))
+							dispatch(ui.handleDialogAction(d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})))
 							continue
 						}
 						_, cmd := ui.Update(message)
@@ -409,7 +409,7 @@ func TestOAuthUIThroughWorkspaceTLSAndActualCallback(t *testing.T) {
 							// Select "Start a new login" after the overlay's 425 ms
 							// input grace instead of bypassing that user choice.
 							time.Sleep(450 * time.Millisecond)
-							_, cmd = ui.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+							_, cmd = ui.Update(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})
 							dispatch(cmd)
 							newLoginChoices++
 							require.NotNil(t, ui.oauthLogins[ws])
@@ -417,7 +417,7 @@ func TestOAuthUIThroughWorkspaceTLSAndActualCallback(t *testing.T) {
 							require.Empty(t, ui.oauthLogins[ws].recordedOperationID)
 						}
 						if result, ok := message.(oauthLoginResultMsg); ok && result.err != nil && result.operation != nil && !result.operation.busy && retryActions < int(lostReplies.Load()) {
-							action := result.operation.dialog.HandleMsg(tea.KeyPressMsg{Code: 't', Mod: tea.ModCtrl})
+							action := result.operation.dialog.HandleMsg(tuiloop.KeyPressMsg{Code: 't', Mod: tuiloop.ModCtrl})
 							require.IsType(t, dialog.ActionOAuthLoginRetry{}, action)
 							retryActions++
 							dispatch(ui.handleDialogAction(action))

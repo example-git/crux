@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"os"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/term"
+	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/internal/ui/logo"
 	"github.com/example-git/crux/internal/ui/styles"
 )
@@ -27,6 +27,6 @@ func main() {
 		Width:        w,
 	}
 
-	lipgloss.Println(logo.Render(s.Logo.GradCanvas, "v1.0.0", true, opts))
-	lipgloss.Println(logo.Render(s.Logo.GradCanvas, "v1.0.0", false, opts))
+	termstyle.Println(logo.Render(s.Logo.GradCanvas, "v1.0.0", true, opts))
+	termstyle.Println(logo.Render(s.Logo.GradCanvas, "v1.0.0", false, opts))
 }

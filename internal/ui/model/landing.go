@@ -6,8 +6,8 @@ import (
 
 	"github.com/example-git/crux/internal/config"
 
-	"charm.land/lipgloss/v2"
-	"github.com/example-git/crux/foundation/ultraviolet/layout"
+	"github.com/example-git/crux/foundation/termbuf/layout"
+	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/internal/ui/common"
 	"github.com/example-git/crux/internal/workspace"
 )
@@ -57,11 +57,11 @@ func (m *UI) landingView() string {
 	}
 
 	parts = append(parts, "", m.modelInfo(width))
-	infoSection := lipgloss.JoinVertical(lipgloss.Left, parts...)
+	infoSection := termstyle.JoinVertical(termstyle.Left, parts...)
 
 	var remainingHeightArea image.Rectangle
 	layout.Vertical(
-		layout.Len(lipgloss.Height(infoSection)+1),
+		layout.Len(termstyle.Height(infoSection)+1),
 		layout.Fill(1),
 	).Split(m.layout.main).Assign(new(image.Rectangle), &remainingHeightArea)
 
@@ -71,13 +71,13 @@ func (m *UI) landingView() string {
 	mcpSection := m.mcpInfo(mcpLspSectionWidth, max(1, remainingHeightArea.Dy()), false)
 	skillsSection := m.skillsInfo(mcpLspSectionWidth, max(1, remainingHeightArea.Dy()), false)
 
-	content := lipgloss.JoinHorizontal(lipgloss.Left, lspSection, " ", mcpSection, " ", skillsSection)
+	content := termstyle.JoinHorizontal(termstyle.Left, lspSection, " ", mcpSection, " ", skillsSection)
 
-	return lipgloss.NewStyle().
+	return termstyle.NewStyle().
 		Width(width).
 		Height(m.layout.main.Dy() - 1).
 		PaddingTop(1).
 		Render(
-			lipgloss.JoinVertical(lipgloss.Left, infoSection, "", content),
+			termstyle.JoinVertical(termstyle.Left, infoSection, "", content),
 		)
 }

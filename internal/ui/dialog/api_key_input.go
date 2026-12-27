@@ -5,14 +5,14 @@ import (
 	"slices"
 	"strings"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/example-git/crux/foundation/bubbles/help"
-	"github.com/example-git/crux/foundation/bubbles/key"
-	"github.com/example-git/crux/foundation/bubbles/textinput"
-	"github.com/example-git/crux/foundation/bubbles/viewport"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
+	"github.com/example-git/crux/foundation/tuiwidgets/help"
+	"github.com/example-git/crux/foundation/tuiwidgets/key"
+	"github.com/example-git/crux/foundation/tuiwidgets/textinput"
+	"github.com/example-git/crux/foundation/tuiwidgets/viewport"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/ui/common"
 )
@@ -71,7 +71,7 @@ type APIKeyInput struct {
 	choose, previous, next                               key.Binding
 }
 
-func NewAPIKeyInput(com *common.Common, isOnboarding bool, selection ActionSelectModel) (*APIKeyInput, tea.Cmd) {
+func NewAPIKeyInput(com *common.Common, isOnboarding bool, selection ActionSelectModel) (*APIKeyInput, tuiloop.Cmd) {
 	m := &APIKeyInput{com: com, isOnboarding: isOnboarding, providerName: selection.Provider.Name}
 	if m.providerName == "" {
 		m.providerName = selection.Model.Provider
@@ -153,11 +153,11 @@ func (m *APIKeyInput) TakeSource() string {
 	return value
 }
 
-func (m *APIKeyInput) HandleMsg(msg tea.Msg) Action {
-	if press, ok := msg.(tea.KeyPressMsg); ok {
+func (m *APIKeyInput) HandleMsg(msg tuiloop.Msg) Action {
+	if press, ok := msg.(tuiloop.KeyPressMsg); ok {
 		switch {
 		case key.Matches(press, m.scroll):
-			var cmd tea.Cmd
+			var cmd tuiloop.Cmd
 			m.details, cmd = m.details.Update(msg)
 			if cmd != nil {
 				return ActionCmd{cmd}
@@ -196,7 +196,7 @@ func (m *APIKeyInput) HandleMsg(msg tea.Msg) Action {
 	if !m.presentation.Editable || len(m.choices) != 0 {
 		return nil
 	}
-	var cmd tea.Cmd
+	var cmd tuiloop.Cmd
 	m.input, cmd = m.input.Update(msg)
 	if cmd != nil {
 		return ActionCmd{cmd}
@@ -204,7 +204,7 @@ func (m *APIKeyInput) HandleMsg(msg tea.Msg) Action {
 	return nil
 }
 
-func (m *APIKeyInput) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
+func (m *APIKeyInput) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
 	t := m.com.Styles
 	m.width = max(0, min(72, area.Dx()-t.Dialog.View.GetHorizontalBorderSize()))
 	inner := max(0, m.width-t.Dialog.View.GetHorizontalFrameSize())
@@ -227,7 +227,7 @@ func (m *APIKeyInput) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 		style, marker := t.Dialog.PrimaryText, "  "
 		if i == m.selected {
 			if len(rows) > 0 {
-				selectedLine = lipgloss.Height(strings.Join(rows, "\n"))
+				selectedLine = termstyle.Height(strings.Join(rows, "\n"))
 			}
 			style, marker = t.Dialog.SelectedItem, "> "
 		}
@@ -248,16 +248,16 @@ func (m *APIKeyInput) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 	body += "\n" + t.Dialog.SecondaryText.Width(inner).Render("Save destination: the selected workspace credential owner's global configuration.")
 	m.details.SetWidth(inner)
 	m.details.SetContent(body)
-	fixed := lipgloss.Height(title) + lipgloss.Height(footer)
+	fixed := termstyle.Height(title) + termstyle.Height(footer)
 	if input != "" {
-		fixed += lipgloss.Height(input)
+		fixed += termstyle.Height(input)
 	}
 	if fixed >= available && input != "" {
-		fixed -= lipgloss.Height(input)
+		fixed -= termstyle.Height(input)
 		input = ""
 	}
 	if fixed >= available {
-		fixed -= lipgloss.Height(title)
+		fixed -= termstyle.Height(title)
 		title = ""
 	}
 	m.details.SetHeight(min(max(0, available-fixed), m.details.TotalLineCount()))
@@ -281,7 +281,7 @@ func (m *APIKeyInput) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 	}
 	parts = append(parts, footer)
 	content := strings.Join(parts, "\n")
-	var cur *tea.Cursor
+	var cur *tuiloop.Cursor
 	if m.presentation.Editable && input != "" {
 		cur = InputCursor(t, m.input.Cursor())
 	}

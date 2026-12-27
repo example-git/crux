@@ -7,9 +7,9 @@ import (
 	"hash/fnv"
 	"strings"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/message"
 	"github.com/example-git/crux/internal/ui/anim"
 	"github.com/example-git/crux/internal/ui/common"
@@ -95,7 +95,7 @@ func (s *assistantSection) store(width int, srcHash, extra uint64, out string, a
 	s.srcHash = srcHash
 	s.extra = extra
 	s.out = out
-	s.h = lipgloss.Height(out)
+	s.h = termstyle.Height(out)
 	s.aux = aux
 	s.valid = true
 }
@@ -258,7 +258,7 @@ func NewAssistantMessageItem(sty *styles.Styles, message *message.Message) Messa
 }
 
 // StartAnimation starts the assistant message animation if it should be spinning.
-func (a *AssistantMessageItem) StartAnimation() tea.Cmd {
+func (a *AssistantMessageItem) StartAnimation() tuiloop.Cmd {
 	if !a.isSpinning() {
 		return nil
 	}
@@ -266,7 +266,7 @@ func (a *AssistantMessageItem) StartAnimation() tea.Cmd {
 }
 
 // Animate progresses the assistant message animation if it should be spinning.
-func (a *AssistantMessageItem) Animate(msg anim.StepMsg) tea.Cmd {
+func (a *AssistantMessageItem) Animate(msg anim.StepMsg) tuiloop.Cmd {
 	if !a.isSpinning() {
 		return nil
 	}
@@ -420,7 +420,7 @@ func (a *AssistantMessageItem) compositionKey() uint64 {
 func (a *AssistantMessageItem) renderMessageContent(width int) (string, int) {
 	if a.message.IsSummaryMessage {
 		content := a.renderSummary(width)
-		return content, lipgloss.Height(content)
+		return content, termstyle.Height(content)
 	}
 
 	var messageParts []string
@@ -449,7 +449,7 @@ func (a *AssistantMessageItem) renderMessageContent(width int) (string, int) {
 	}
 
 	out := strings.Join(messageParts, "\n")
-	return out, lipgloss.Height(out)
+	return out, termstyle.Height(out)
 }
 
 func (a *AssistantMessageItem) renderSummary(width int) string {
@@ -654,7 +654,7 @@ func (a *AssistantMessageItem) renderThinkingFrame(content string, width int, cl
 			lines = append(lines, "│"+strings.Repeat(" ", left)+line+strings.Repeat(" ", right)+"│")
 		}
 	} else {
-		textStyle := lipgloss.NewStyle().Foreground(lipgloss.Color(*a.sty.ThinkingMarkdown.Document.Color))
+		textStyle := termstyle.NewStyle().Foreground(termstyle.Color(*a.sty.ThinkingMarkdown.Document.Color))
 		for _, line := range strings.Split(content, "\n") {
 			if strings.TrimSpace(ansi.Strip(line)) != "" {
 				lines = append(lines, "• "+textStyle.Render(line))
@@ -708,7 +708,7 @@ func (a *AssistantMessageItem) renderThinking(thinking string, width int) string
 			label = visibleLines[0]
 		}
 		result := a.renderThinkingFrame(label, width, true)
-		a.thinkingBoxHeight = lipgloss.Height(result)
+		a.thinkingBoxHeight = termstyle.Height(result)
 		return result
 	}
 	if a.thinkingHashLen != len(thinking) {
@@ -727,7 +727,7 @@ func (a *AssistantMessageItem) renderThinking(thinking string, width int) string
 		rendered = hint + "\n" + rendered
 	}
 	result := a.renderThinkingFrame(rendered, width, false)
-	a.thinkingBoxHeight = lipgloss.Height(result)
+	a.thinkingBoxHeight = termstyle.Height(result)
 	if !a.message.IsThinking() {
 		duration := a.message.ThinkingDuration()
 		if duration.String() != "0s" {
@@ -785,7 +785,7 @@ func (a *AssistantMessageItem) renderError(width int) string {
 		detailsText = cmp.Or(detailsText, refusalDetails)
 	}
 	errTag := a.sty.Messages.ErrorTag.Render(tagLabel)
-	truncated := ansi.Truncate(titleText, width-2-lipgloss.Width(errTag), "...")
+	truncated := ansi.Truncate(titleText, width-2-termstyle.Width(errTag), "...")
 	title := fmt.Sprintf("%s %s", errTag, a.sty.Messages.ErrorTitle.Render(truncated))
 	if detailsText == "" {
 		return title
@@ -807,7 +807,7 @@ func (a *AssistantMessageItem) isSpinning() bool {
 // sub-section caches whose source text or extras changed are
 // invalidated; the others survive and serve cache hits on the next
 // RawRender.
-func (a *AssistantMessageItem) SetMessage(msg *message.Message) tea.Cmd {
+func (a *AssistantMessageItem) SetMessage(msg *message.Message) tuiloop.Cmd {
 	wasSpinning := a.isSpinning()
 	a.message = msg
 	_, retrying := a.message.Retrying()
@@ -937,7 +937,7 @@ func (a *AssistantMessageItem) HandleMouseClick(btn ansi.MouseButton, x, y int) 
 }
 
 // HandleKeyEvent implements KeyEventHandler.
-func (a *AssistantMessageItem) HandleKeyEvent(key tea.KeyMsg) (bool, tea.Cmd) {
+func (a *AssistantMessageItem) HandleKeyEvent(key tuiloop.KeyMsg) (bool, tuiloop.Cmd) {
 	switch key.String() {
 	case "c":
 		text := MarkdownToPlainText(a.message.Content().Text)

@@ -7,10 +7,10 @@ import (
 	"strings"
 	"time"
 
-	"charm.land/lipgloss/v2"
-	tea "github.com/example-git/crux/foundation/bubbletea"
 	"github.com/example-git/crux/foundation/catalog"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/message"
 	"github.com/example-git/crux/internal/ui/anim"
@@ -35,8 +35,8 @@ type Identifiable interface {
 
 // Animatable is an interface for items that support animation.
 type Animatable interface {
-	StartAnimation() tea.Cmd
-	Animate(msg anim.StepMsg) tea.Cmd
+	StartAnimation() tuiloop.Cmd
+	Animate(msg anim.StepMsg) tuiloop.Cmd
 }
 
 // Expandable is an interface for items that can be expanded or collapsed.
@@ -48,7 +48,7 @@ type Expandable interface {
 
 // KeyEventHandler is an interface for items that can handle key events.
 type KeyEventHandler interface {
-	HandleKeyEvent(key tea.KeyMsg) (bool, tea.Cmd)
+	HandleKeyEvent(key tuiloop.KeyMsg) (bool, tuiloop.Cmd)
 }
 
 // MessageItem represents a [message.Message] item that can be displayed in the
@@ -89,7 +89,7 @@ type SearchHighlightSpan struct {
 // SearchHighlightable is implemented by chat items that can highlight multiple
 // transcript search matches with distinct passive and active styles.
 type SearchHighlightable interface {
-	SetSearchHighlights(spans []SearchHighlightSpan, passive, active uv.Style) bool
+	SetSearchHighlights(spans []SearchHighlightSpan, passive, active termbuf.Style) bool
 }
 
 // SearchExpandable is implemented by collapsible chat items whose hidden
@@ -115,8 +115,8 @@ type highlightableMessageItem struct {
 	highlighter        list.Highlighter
 
 	searchSpans        []SearchHighlightSpan
-	searchPassiveStyle uv.Style
-	searchActiveStyle  uv.Style
+	searchPassiveStyle termbuf.Style
+	searchActiveStyle  termbuf.Style
 }
 
 var (
@@ -139,7 +139,7 @@ func (h *highlightableMessageItem) SetCustomHighlighter(custom list.Highlighter)
 
 // SetSearchHighlights updates multi-span search highlights on this item,
 // bumping the item version only when the spans actually change.
-func (h *highlightableMessageItem) SetSearchHighlights(spans []SearchHighlightSpan, passive, active uv.Style) bool {
+func (h *highlightableMessageItem) SetSearchHighlights(spans []SearchHighlightSpan, passive, active termbuf.Style) bool {
 	if len(spans) == 0 && len(h.searchSpans) == 0 {
 		return false
 	}
@@ -411,7 +411,7 @@ func (a *AssistantInfoItem) RawRender(width int) string {
 	content, height, ok := a.getCachedRender(innerWidth)
 	if !ok {
 		content = a.renderContent(innerWidth)
-		height = lipgloss.Height(content)
+		height = termstyle.Height(content)
 		a.setCachedRender(content, innerWidth, height)
 	}
 	return a.renderHighlighted(content, innerWidth, height)

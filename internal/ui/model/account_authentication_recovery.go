@@ -8,7 +8,7 @@ import (
 	"math"
 	"time"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/ui/dialog"
 	"github.com/example-git/crux/internal/ui/util"
 	"github.com/example-git/crux/internal/workspace"
@@ -27,7 +27,7 @@ type authenticationRecoveryPreparedMsg struct {
 	err         error
 }
 
-func (m *UI) beginAuthenticationRecovery(action dialog.ActionAuthenticationRecover) tea.Cmd {
+func (m *UI) beginAuthenticationRecovery(action dialog.ActionAuthenticationRecover) tuiloop.Cmd {
 	if !m.authenticationDialogOpen(action.Dialog) {
 		return nil
 	}
@@ -52,14 +52,14 @@ func (m *UI) beginAuthenticationRecovery(action dialog.ActionAuthenticationRecov
 	operation.recoveryPreparing = preparation
 	operation.message = "Preparing explicit recovery of " + operation.description() + "…"
 	m.updateAuthenticationDialogs()
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		var id [16]byte
 		_, err := rand.Read(id[:])
 		return authenticationRecoveryPreparedMsg{operation: operation, preparation: preparation, id: hex.EncodeToString(id[:]), err: err}
 	}
 }
 
-func (m *UI) completeAuthenticationRecoveryPreparation(msg authenticationRecoveryPreparedMsg) tea.Cmd {
+func (m *UI) completeAuthenticationRecoveryPreparation(msg authenticationRecoveryPreparedMsg) tuiloop.Cmd {
 	operation, preparation := msg.operation, msg.preparation
 	if operation == nil || preparation == nil || m.authenticationOperations[operation.workspace] != operation || operation.recoveryPreparing != preparation {
 		return nil
@@ -85,7 +85,7 @@ func (m *UI) completeAuthenticationRecoveryPreparation(msg authenticationRecover
 	return m.dispatchAuthenticationRecovery(operation, request, false)
 }
 
-func (m *UI) dispatchAuthenticationRecovery(operation *authenticationOperation, request workspace.ProviderAuthenticationRecoveryRequest, retry bool) tea.Cmd {
+func (m *UI) dispatchAuthenticationRecovery(operation *authenticationOperation, request workspace.ProviderAuthenticationRecoveryRequest, retry bool) tuiloop.Cmd {
 	operation.pending, operation.delivered = true, false
 	operation.attempt++
 	operation.message = "Attempting recovery for " + operation.description() + "…"
@@ -94,7 +94,7 @@ func (m *UI) dispatchAuthenticationRecovery(operation *authenticationOperation, 
 	}
 	m.updateAuthenticationDialogs()
 	recoverer, attempt := operation.recoverer, operation.attempt
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
 		outcome, err := recoverer.RecoverProviderAuthentication(ctx, request)

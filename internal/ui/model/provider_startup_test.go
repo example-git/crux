@@ -7,8 +7,8 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/env"
 	"github.com/example-git/crux/internal/ui/common"
@@ -58,13 +58,13 @@ func TestProviderStartupScreenFromLoadedConfig(t *testing.T) {
 			require.False(t, m.dialog.ContainsDialog(dialog.ModelsID))
 			require.Nil(t, m.continueStartup())
 			require.Equal(t, "pending prompt", m.initialPrompt)
-			screen := uv.NewScreenBuffer(100, 36)
+			screen := termbuf.NewScreenBuffer(100, 36)
 			m.dialog.Draw(screen, screen.Bounds())
 			view := ansi.Strip(screen.Render())
 			for _, text := range []string{"Providers not loaded", "codex", "gemini-ag", "Continue"} {
 				require.Contains(t, view, text)
 			}
-			cmd := m.handleKeyPressMsg(tea.KeyPressMsg{Code: tea.KeyEnter})
+			cmd := m.handleKeyPressMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})
 			if ready {
 				require.NotNil(t, cmd)
 			}

@@ -5,10 +5,10 @@ import (
 	"strings"
 	"time"
 
-	"charm.land/lipgloss/v2"
-	"github.com/example-git/crux/foundation/bubbles/key"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
+	"github.com/example-git/crux/foundation/tuiwidgets/key"
 
 	"github.com/example-git/crux/internal/home"
 	"github.com/example-git/crux/internal/ui/common"
@@ -16,8 +16,8 @@ import (
 )
 
 // markProjectInitializedCmd marks the current project as initialized in the config.
-func (m *UI) markProjectInitializedCmd() tea.Cmd {
-	return func() tea.Msg {
+func (m *UI) markProjectInitializedCmd() tuiloop.Cmd {
+	return func() tuiloop.Msg {
 		if err := m.com.Workspace.MarkProjectInitialized(); err != nil {
 			return util.InfoMsg{
 				Type: util.InfoTypeError,
@@ -30,7 +30,7 @@ func (m *UI) markProjectInitializedCmd() tea.Cmd {
 }
 
 // updateInitializeView handles keyboard input for the project initialization prompt.
-func (m *UI) updateInitializeView(msg tea.KeyPressMsg) (cmds []tea.Cmd) {
+func (m *UI) updateInitializeView(msg tuiloop.KeyPressMsg) (cmds []tuiloop.Cmd) {
 	switch {
 	case key.Matches(msg, m.keyMap.Initialize.Enter):
 		if m.onboarding.yesInitializeSelected {
@@ -52,9 +52,9 @@ func (m *UI) updateInitializeView(msg tea.KeyPressMsg) (cmds []tea.Cmd) {
 // chat. During startup it deliberately keeps the pending prompt's session:
 // the initialization message is processed first and the pending prompt is then
 // submitted to that same session by tea.Sequence.
-func (m *UI) initializeProject() tea.Cmd {
+func (m *UI) initializeProject() tuiloop.Cmd {
 	startup := m.state == uiInitialize
-	var cmds []tea.Cmd
+	var cmds []tuiloop.Cmd
 	if !startup {
 		if cmd := m.newSession(); cmd != nil {
 			cmds = append(cmds, cmd)
@@ -66,7 +66,7 @@ func (m *UI) initializeProject() tea.Cmd {
 			cmds = append(cmds, cmd)
 		}
 	}
-	initialize := func() tea.Msg {
+	initialize := func() tuiloop.Msg {
 		initPrompt, err := m.com.Workspace.InitializePrompt()
 		if err != nil {
 			return util.InfoMsg{
@@ -80,14 +80,14 @@ func (m *UI) initializeProject() tea.Cmd {
 	if cmd := m.sendInitialPrompt(); cmd != nil {
 		cmds = append(cmds, cmd)
 	}
-	return tea.Sequence(cmds...)
+	return tuiloop.Sequence(cmds...)
 }
 
 // skipInitializeProject skips project initialization and transitions to the landing view.
-func (m *UI) skipInitializeProject() tea.Cmd {
+func (m *UI) skipInitializeProject() tuiloop.Cmd {
 	startup := m.state == uiInitialize
 	m.setState(uiLanding, uiFocusEditor)
-	var cmds []tea.Cmd
+	var cmds []tuiloop.Cmd
 	if startup {
 		if cmd := m.loadInitialSession(); cmd != nil {
 			cmds = append(cmds, cmd)
@@ -97,7 +97,7 @@ func (m *UI) skipInitializeProject() tea.Cmd {
 	if cmd := m.sendInitialPrompt(); cmd != nil {
 		cmds = append(cmds, cmd)
 	}
-	return tea.Sequence(cmds...)
+	return tuiloop.Sequence(cmds...)
 }
 
 // initializeView renders the project initialization prompt with Yes/No buttons.
@@ -121,11 +121,11 @@ func (m *UI) initializeView() string {
 	// max width 60 so the text is compact
 	width := min(m.layout.main.Dx(), 60)
 
-	view := lipgloss.NewStyle().
+	view := termstyle.NewStyle().
 		Width(width).
 		Height(m.layout.main.Dy()).
 		PaddingBottom(1).
-		AlignVertical(lipgloss.Bottom).
+		AlignVertical(termstyle.Bottom).
 		Render(strings.Join(
 			[]string{
 				header,
@@ -141,7 +141,7 @@ func (m *UI) initializeView() string {
 	return view
 }
 
-func (m *UI) handleInitializeHover(msg tea.MouseMotionMsg) bool {
+func (m *UI) handleInitializeHover(msg tuiloop.MouseMotionMsg) bool {
 	if m.state != uiInitialize {
 		return false
 	}
@@ -149,8 +149,8 @@ func (m *UI) handleInitializeHover(msg tea.MouseMotionMsg) bool {
 	return true
 }
 
-func (m *UI) handleInitializeClick(msg tea.MouseClickMsg) (tea.Cmd, bool) {
-	if m.state != uiInitialize || msg.Button != uv.MouseLeft {
+func (m *UI) handleInitializeClick(msg tuiloop.MouseClickMsg) (tuiloop.Cmd, bool) {
+	if m.state != uiInitialize || msg.Button != termbuf.MouseLeft {
 		return nil, false
 	}
 	index := common.HitButtonIndex(m.onboarding.buttonCompositor, msg.X, msg.Y)

@@ -5,8 +5,8 @@ import (
 	"os"
 	"path/filepath"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/pathtranslate"
 	"github.com/example-git/crux/internal/ui/common"
 )
@@ -27,9 +27,9 @@ type pathTranslationFoldersDialog struct {
 	hits      []pathTranslationHit
 }
 
-func (b *pathTranslationFoldersDialog) loadCmd() tea.Cmd {
+func (b *pathTranslationFoldersDialog) loadCmd() tuiloop.Cmd {
 	directory := b.directory
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		if !filepath.IsAbs(directory) {
 			return pathTranslationDirectoryMsg{owner: b, err: fmt.Errorf("workspace directory is not an absolute path: %s", directory)}
 		}
@@ -52,7 +52,7 @@ func (b *pathTranslationFoldersDialog) loadCmd() tea.Cmd {
 	}
 }
 
-func (d *PathTranslation) handleFolderMsg(msg tea.Msg) Action {
+func (d *PathTranslation) handleFolderMsg(msg tuiloop.Msg) Action {
 	b := d.browser
 	switch msg := msg.(type) {
 	case pathTranslationDirectoryMsg:
@@ -66,7 +66,7 @@ func (d *PathTranslation) handleFolderMsg(msg tea.Msg) Action {
 			b.lastError = msg.err.Error()
 		}
 		b.focus = 0
-	case tea.KeyPressMsg:
+	case tuiloop.KeyPressMsg:
 		if msg.String() == "esc" {
 			d.browser = nil
 			return nil
@@ -97,8 +97,8 @@ func (d *PathTranslation) handleFolderMsg(msg tea.Msg) Action {
 		case "ctrl+r":
 			return b.open(b.directory)
 		}
-	case tea.MouseClickMsg:
-		if msg.Button == uv.MouseLeft && !b.busy {
+	case tuiloop.MouseClickMsg:
+		if msg.Button == termbuf.MouseLeft && !b.busy {
 			for _, hit := range b.hits {
 				if msg.X >= hit.area.Min.X && msg.X < hit.area.Max.X && msg.Y >= hit.area.Min.Y && msg.Y < hit.area.Max.Y {
 					b.focus = hit.field
@@ -157,7 +157,7 @@ func (d *PathTranslation) addFolder(path string) Action {
 	return d.save()
 }
 
-func (b *pathTranslationFoldersDialog) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
+func (b *pathTranslationFoldersDialog) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
 	rows := []pathTranslationRow{
 		{"Current folder: " + filepath.Base(b.directory), -1},
 		{pathTranslationDisplayPath(b.directory, min(88, area.Dx())-8), -1},

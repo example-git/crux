@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"strings"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/internal/home"
 	"github.com/example-git/crux/internal/ui/brand"
 	"github.com/example-git/crux/internal/ui/styles"
@@ -60,7 +60,7 @@ func ModelInfo(t *styles.Styles, modelName, providerID, providerName, reasoningI
 		modelWithProvider := fmt.Sprintf("%s %s %s", modelIcon, modelName, providerInfo)
 
 		// Check if it fits on one line
-		if lipgloss.Width(modelWithProvider) <= width {
+		if termstyle.Width(modelWithProvider) <= width {
 			firstLine = modelWithProvider
 		} else {
 			// If it doesn't fit, put provider on next line
@@ -84,11 +84,11 @@ func ModelInfo(t *styles.Styles, modelName, providerID, providerName, reasoningI
 
 	if context != nil {
 		formattedInfo := formatTokensAndCost(t, context.ContextUsed, context.ModelContext, context.Cost, context.EstimatedUsage)
-		parts = append(parts, lipgloss.NewStyle().PaddingLeft(2).Render(formattedInfo))
+		parts = append(parts, termstyle.NewStyle().PaddingLeft(2).Render(formattedInfo))
 	}
 
-	return lipgloss.NewStyle().Width(width).Render(
-		lipgloss.JoinVertical(lipgloss.Left, parts...),
+	return termstyle.NewStyle().Width(width).Render(
+		termstyle.JoinVertical(termstyle.Left, parts...),
 	)
 }
 
@@ -179,11 +179,11 @@ func Status(t *styles.Styles, opts StatusOpts, width int) string {
 	title = t.Resource.RowTitleBase.Foreground(titleColor).Render(title)
 
 	if description != "" {
-		extraContentWidth := lipgloss.Width(opts.ExtraContent)
+		extraContentWidth := termstyle.Width(opts.ExtraContent)
 		if extraContentWidth > 0 {
 			extraContentWidth += 1
 		}
-		description = ansi.Truncate(description, width-lipgloss.Width(icon)-lipgloss.Width(title)-2-extraContentWidth, "…")
+		description = ansi.Truncate(description, width-termstyle.Width(icon)-termstyle.Width(title)-2-extraContentWidth, "…")
 		description = t.Resource.RowDescBase.Foreground(descriptionColor).Render(description)
 	}
 
@@ -206,7 +206,7 @@ func Status(t *styles.Styles, opts StatusOpts, width int) string {
 // the remaining width.
 func Section(t *styles.Styles, text string, width int, info ...string) string {
 	char := styles.SectionSeparator
-	length := lipgloss.Width(text) + 1
+	length := termstyle.Width(text) + 1
 	remainingWidth := width - length
 
 	var infoText string
@@ -214,7 +214,7 @@ func Section(t *styles.Styles, text string, width int, info ...string) string {
 		infoText = strings.Join(info, " ")
 		if len(infoText) > 0 {
 			infoText = " " + infoText
-			remainingWidth -= lipgloss.Width(infoText)
+			remainingWidth -= termstyle.Width(infoText)
 		}
 	}
 
@@ -229,11 +229,11 @@ func Section(t *styles.Styles, text string, width int, info ...string) string {
 // remaining width. When the title alone exceeds the available width it is
 // truncated with an ellipsis so it never wraps.
 func DialogTitle(t *styles.Styles, title string, width int, fromColor, toColor color.Color) string {
-	if width > 0 && lipgloss.Width(title) > width {
+	if width > 0 && termstyle.Width(title) > width {
 		return ansi.Truncate(title, width, "…")
 	}
 	char := "╱"
-	length := lipgloss.Width(title) + 1
+	length := termstyle.Width(title) + 1
 	remainingWidth := width - length
 	if remainingWidth > 0 {
 		lines := strings.Repeat(char, remainingWidth)

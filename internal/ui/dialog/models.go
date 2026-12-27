@@ -6,12 +6,12 @@ import (
 	"log/slog"
 	"slices"
 
-	"github.com/example-git/crux/foundation/bubbles/help"
-	"github.com/example-git/crux/foundation/bubbles/key"
-	"github.com/example-git/crux/foundation/bubbles/textinput"
-	tea "github.com/example-git/crux/foundation/bubbletea"
 	"github.com/example-git/crux/foundation/catalog"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/tuiloop"
+	"github.com/example-git/crux/foundation/tuiwidgets/help"
+	"github.com/example-git/crux/foundation/tuiwidgets/key"
+	"github.com/example-git/crux/foundation/tuiwidgets/textinput"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/ui/common"
 	"github.com/example-git/crux/internal/ui/util"
@@ -172,9 +172,9 @@ func (m *Models) ID() string {
 }
 
 // HandleMsg implements Dialog.
-func (m *Models) HandleMsg(msg tea.Msg) Action {
+func (m *Models) HandleMsg(msg tuiloop.Msg) Action {
 	switch msg := msg.(type) {
-	case tea.KeyPressMsg:
+	case tuiloop.KeyPressMsg:
 		switch {
 		case key.Matches(msg, m.keyMap.Close):
 			return ActionClose{}
@@ -230,7 +230,7 @@ func (m *Models) HandleMsg(msg tea.Msg) Action {
 				return util.ReportError(err)
 			}
 		default:
-			var cmd tea.Cmd
+			var cmd tuiloop.Cmd
 			m.input, cmd = m.input.Update(msg)
 			value := m.input.Value()
 			m.list.Focus()
@@ -244,7 +244,7 @@ func (m *Models) HandleMsg(msg tea.Msg) Action {
 }
 
 // Cursor returns the cursor for the dialog.
-func (m *Models) Cursor() *tea.Cursor {
+func (m *Models) Cursor() *tuiloop.Cursor {
 	return InputCursor(m.com.Styles, m.input.Cursor())
 }
 
@@ -269,7 +269,7 @@ func (m *Models) modelTypeRadioView() string {
 }
 
 // Draw implements [Dialog].
-func (m *Models) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
+func (m *Models) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
 	t := m.com.Styles
 	width := max(0, min(defaultModelsDialogMaxWidth, area.Dx()-t.Dialog.View.GetHorizontalBorderSize()))
 	height := max(0, min(defaultDialogHeight, area.Dy()-t.Dialog.View.GetVerticalBorderSize()))

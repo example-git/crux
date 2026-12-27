@@ -7,8 +7,8 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/csync"
 	"github.com/example-git/crux/internal/providerregistry"
@@ -30,7 +30,7 @@ func TestCodebaseIndexShortcutOpensDialog(t *testing.T) {
 			ui.state = uiLanding
 		}
 		ui.textarea.SetValue("keep this draft")
-		cmd := ui.handleKeyPressMsg(tea.KeyPressMsg{Code: 'i', Mod: tea.ModCtrl})
+		cmd := ui.handleKeyPressMsg(tuiloop.KeyPressMsg{Code: 'i', Mod: tuiloop.ModCtrl})
 		require.NotNil(t, cmd)
 		require.True(t, ui.dialog.ContainsDialog(dialog.CodebaseIndexID))
 		require.Equal(t, "keep this draft", ui.textarea.Value())
@@ -64,11 +64,11 @@ func (modelsDialogStub) ID() string {
 	return dialog.ModelsID
 }
 
-func (modelsDialogStub) HandleMsg(tea.Msg) dialog.Action {
+func (modelsDialogStub) HandleMsg(tuiloop.Msg) dialog.Action {
 	return nil
 }
 
-func (modelsDialogStub) Draw(uv.Screen, uv.Rectangle) *tea.Cursor {
+func (modelsDialogStub) Draw(termbuf.Screen, termbuf.Rectangle) *tuiloop.Cursor {
 	return nil
 }
 
@@ -76,11 +76,11 @@ func (instructionsDialogStub) ID() string {
 	return dialog.InstructionsID
 }
 
-func (instructionsDialogStub) HandleMsg(tea.Msg) dialog.Action {
+func (instructionsDialogStub) HandleMsg(tuiloop.Msg) dialog.Action {
 	return nil
 }
 
-func (instructionsDialogStub) Draw(uv.Screen, uv.Rectangle) *tea.Cursor {
+func (instructionsDialogStub) Draw(termbuf.Screen, termbuf.Rectangle) *tuiloop.Cursor {
 	return nil
 }
 
@@ -88,14 +88,14 @@ func (*resizePreviewDialogStub) ID() string {
 	return dialog.InstructionsPreviewID
 }
 
-func (d *resizePreviewDialogStub) HandleMsg(msg tea.Msg) dialog.Action {
-	if _, ok := msg.(tea.WindowSizeMsg); ok {
+func (d *resizePreviewDialogStub) HandleMsg(msg tuiloop.Msg) dialog.Action {
+	if _, ok := msg.(tuiloop.WindowSizeMsg); ok {
 		d.resizeCount++
 	}
 	return nil
 }
 
-func (*resizePreviewDialogStub) Draw(uv.Screen, uv.Rectangle) *tea.Cursor {
+func (*resizePreviewDialogStub) Draw(termbuf.Screen, termbuf.Rectangle) *tuiloop.Cursor {
 	return nil
 }
 
@@ -103,14 +103,14 @@ func (clickActionDialogStub) ID() string {
 	return "click-action"
 }
 
-func (clickActionDialogStub) HandleMsg(msg tea.Msg) dialog.Action {
-	if msg, ok := msg.(tea.MouseClickMsg); ok && msg.Button == uv.MouseLeft {
+func (clickActionDialogStub) HandleMsg(msg tuiloop.Msg) dialog.Action {
+	if msg, ok := msg.(tuiloop.MouseClickMsg); ok && msg.Button == termbuf.MouseLeft {
 		return dialog.ActionClose{}
 	}
 	return nil
 }
 
-func (clickActionDialogStub) Draw(uv.Screen, uv.Rectangle) *tea.Cursor {
+func (clickActionDialogStub) Draw(termbuf.Screen, termbuf.Rectangle) *tuiloop.Cursor {
 	return nil
 }
 
@@ -120,10 +120,10 @@ func TestDialogMouseClickAppliesReturnedAction(t *testing.T) {
 	ui := newTestUI()
 	ui.dialog = dialog.NewOverlay(clickActionDialogStub{})
 
-	_, _ = ui.Update(tea.MouseClickMsg(tea.Mouse{Button: uv.MouseRight}))
+	_, _ = ui.Update(tuiloop.MouseClickMsg(tuiloop.Mouse{Button: termbuf.MouseRight}))
 	require.True(t, ui.dialog.HasDialogs())
 
-	_, _ = ui.Update(tea.MouseClickMsg(tea.Mouse{Button: uv.MouseLeft}))
+	_, _ = ui.Update(tuiloop.MouseClickMsg(tuiloop.Mouse{Button: termbuf.MouseLeft}))
 	require.False(t, ui.dialog.HasDialogs())
 }
 
@@ -134,7 +134,7 @@ func TestInstructionPreviewReceivesWindowResize(t *testing.T) {
 	preview := &resizePreviewDialogStub{}
 	ui.dialog = dialog.NewOverlay(preview)
 
-	_, _ = ui.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	_, _ = ui.Update(tuiloop.WindowSizeMsg{Width: 80, Height: 24})
 
 	require.Equal(t, 1, preview.resizeCount)
 }
@@ -146,14 +146,14 @@ func TestInstructionPreviewTabChangesVisibleFormatThroughUI(t *testing.T) {
 	ui.attachments = attachments.New(nil, attachments.Keymap{})
 	preview := dialog.NewInstructionsPreview(ui.com, []dialog.InstructionPreviewSection{{Content: "# Heading"}}, ui.width)
 	ui.dialog = dialog.NewOverlay(preview)
-	var runCommand func(tea.Cmd)
-	runCommand = func(command tea.Cmd) {
+	var runCommand func(tuiloop.Cmd)
+	runCommand = func(command tuiloop.Cmd) {
 		if command == nil {
 			return
 		}
 		switch message := command().(type) {
 		case nil:
-		case tea.BatchMsg:
+		case tuiloop.BatchMsg:
 			for _, child := range message {
 				runCommand(child)
 			}
@@ -163,9 +163,9 @@ func TestInstructionPreviewTabChangesVisibleFormatThroughUI(t *testing.T) {
 		}
 	}
 	runCommand(preview.StartLoading())
-	_, command := ui.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	_, command := ui.Update(tuiloop.KeyPressMsg{Code: tuiloop.KeyTab})
 	runCommand(command)
-	screen := uv.NewScreenBuffer(ui.width, ui.height)
+	screen := termbuf.NewScreenBuffer(ui.width, ui.height)
 	ui.dialog.Draw(screen, image.Rect(0, 0, ui.width, ui.height))
 	if output := ansi.Strip(screen.String()); !strings.Contains(output, "Effective Instructions   Text") {
 		t.Fatalf("preview did not switch to text mode: %q", output)
@@ -213,7 +213,7 @@ func TestCtrlCClosesCompletionsBeforeClearingPrompt(t *testing.T) {
 	ui.completionsQuery = "query"
 	ui.textarea.SetValue("@query")
 
-	ui.handleKeyPressMsg(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
+	ui.handleKeyPressMsg(tuiloop.KeyPressMsg{Code: 'c', Mod: tuiloop.ModCtrl})
 
 	require.False(t, ui.completionsOpen)
 	require.Empty(t, ui.completionsQuery)

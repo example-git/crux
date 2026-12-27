@@ -4,9 +4,9 @@ import (
 	"strings"
 	"testing"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/internal/ui/styles"
 	"github.com/stretchr/testify/require"
 )
@@ -15,7 +15,7 @@ func TestMarkdownCodeBlockBackgroundIsDistinct(t *testing.T) {
 	InvalidateMarkdownRendererCache()
 	t.Cleanup(InvalidateMarkdownRendererCache)
 	sty := styles.CharmtonePantera()
-	background := lipgloss.Color(*sty.Markdown.CodeBlock.BackgroundColor)
+	background := termstyle.Color(*sty.Markdown.CodeBlock.BackgroundColor)
 	require.NotEqual(t, sty.Background, background)
 	r, g, b, a := background.RGBA()
 	wr, wg, wb, wa := sty.PanelBackground.RGBA()
@@ -26,8 +26,8 @@ func TestMarkdownCodeBlockBackgroundIsDistinct(t *testing.T) {
 		renderer := MarkdownRenderer(&sty, 60)
 		rendered, err := renderer.Render("Prose before.\n\n```" + language + "\nprintln(42)\n```\n\nProse after.")
 		require.NoError(t, err)
-		buffer := uv.NewScreenBuffer(60, lipgloss.Height(rendered))
-		uv.NewStyledString(rendered).Draw(&buffer, buffer.Bounds())
+		buffer := termbuf.NewScreenBuffer(60, termstyle.Height(rendered))
+		termbuf.NewStyledString(rendered).Draw(&buffer, buffer.Bounds())
 		found := false
 		for y, line := range strings.Split(ansi.Strip(rendered), "\n") {
 			start := strings.Index(line, "println(42)")

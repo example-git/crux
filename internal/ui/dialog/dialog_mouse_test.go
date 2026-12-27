@@ -4,16 +4,16 @@ import (
 	"image"
 	"testing"
 
-	"charm.land/lipgloss/v2"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/permission"
 	"github.com/example-git/crux/internal/ui/common"
 	"github.com/example-git/crux/internal/ui/styles"
 	"github.com/stretchr/testify/require"
 )
 
-func findDialogButtonPoint(t *testing.T, compositor *lipgloss.Compositor, index, width, height int) (int, int) {
+func findDialogButtonPoint(t *testing.T, compositor *termstyle.Compositor, index, width, height int) (int, int) {
 	t.Helper()
 	require.NotNil(t, compositor)
 	for y := range height {
@@ -49,10 +49,10 @@ func TestPermissionDialogButtonsRespondToMouseClicks(t *testing.T) {
 			t.Parallel()
 			sty := styles.CharmtonePantera()
 			dialog := NewPermissions(&common.Common{Styles: &sty}, permission.PermissionRequest{ID: "permission", ToolCallID: "tool", ToolName: "bash"})
-			dialog.Draw(uv.NewScreenBuffer(test.width, test.height), image.Rect(0, 0, test.width, test.height))
+			dialog.Draw(termbuf.NewScreenBuffer(test.width, test.height), image.Rect(0, 0, test.width, test.height))
 			x, y := findDialogButtonPoint(t, dialog.buttonCompositor, test.index, test.width, test.height)
 
-			action, ok := dialog.HandleMsg(tea.MouseClickMsg(tea.Mouse{X: x, Y: y, Button: uv.MouseLeft})).(ActionPermissionResponse)
+			action, ok := dialog.HandleMsg(tuiloop.MouseClickMsg(tuiloop.Mouse{X: x, Y: y, Button: termbuf.MouseLeft})).(ActionPermissionResponse)
 			require.True(t, ok)
 			require.Equal(t, test.action, action.Action)
 		})
@@ -66,14 +66,14 @@ func TestQuitDialogButtonsRespondToMouseClicks(t *testing.T) {
 	area := image.Rect(0, 0, 80, 24)
 
 	confirm := NewQuit(&common.Common{Styles: &sty})
-	confirm.Draw(uv.NewScreenBuffer(80, 24), area)
+	confirm.Draw(termbuf.NewScreenBuffer(80, 24), area)
 	x, y := findDialogButtonPoint(t, confirm.buttonCompositor, 0, 80, 24)
-	require.Equal(t, ActionQuit{}, confirm.HandleMsg(tea.MouseClickMsg(tea.Mouse{X: x, Y: y, Button: uv.MouseLeft})))
+	require.Equal(t, ActionQuit{}, confirm.HandleMsg(tuiloop.MouseClickMsg(tuiloop.Mouse{X: x, Y: y, Button: termbuf.MouseLeft})))
 
 	cancel := NewQuit(&common.Common{Styles: &sty})
-	cancel.Draw(uv.NewScreenBuffer(80, 24), area)
+	cancel.Draw(termbuf.NewScreenBuffer(80, 24), area)
 	x, y = findDialogButtonPoint(t, cancel.buttonCompositor, 1, 80, 24)
-	require.Equal(t, ActionClose{}, cancel.HandleMsg(tea.MouseClickMsg(tea.Mouse{X: x, Y: y, Button: uv.MouseLeft})))
+	require.Equal(t, ActionClose{}, cancel.HandleMsg(tuiloop.MouseClickMsg(tuiloop.Mouse{X: x, Y: y, Button: termbuf.MouseLeft})))
 }
 
 func TestDialogButtonsIgnoreNonLeftClicks(t *testing.T) {
@@ -81,9 +81,9 @@ func TestDialogButtonsIgnoreNonLeftClicks(t *testing.T) {
 
 	sty := styles.CharmtonePantera()
 	dialog := NewQuit(&common.Common{Styles: &sty})
-	dialog.Draw(uv.NewScreenBuffer(80, 24), image.Rect(0, 0, 80, 24))
+	dialog.Draw(termbuf.NewScreenBuffer(80, 24), image.Rect(0, 0, 80, 24))
 	x, y := findDialogButtonPoint(t, dialog.buttonCompositor, 0, 80, 24)
-	require.Nil(t, dialog.HandleMsg(tea.MouseClickMsg(tea.Mouse{X: x, Y: y, Button: uv.MouseRight})))
+	require.Nil(t, dialog.HandleMsg(tuiloop.MouseClickMsg(tuiloop.Mouse{X: x, Y: y, Button: termbuf.MouseRight})))
 	require.True(t, dialog.selectedNo)
 }
 
@@ -92,14 +92,14 @@ func TestQuitDialogButtonHoverDoesNotChangeSelection(t *testing.T) {
 
 	sty := styles.CharmtonePantera()
 	dialog := NewQuit(&common.Common{Styles: &sty})
-	dialog.Draw(uv.NewScreenBuffer(80, 24), image.Rect(0, 0, 80, 24))
+	dialog.Draw(termbuf.NewScreenBuffer(80, 24), image.Rect(0, 0, 80, 24))
 	x, y := findDialogButtonPoint(t, dialog.buttonCompositor, 0, 80, 24)
 
-	require.Nil(t, dialog.HandleMsg(tea.MouseMotionMsg(tea.Mouse{X: x, Y: y})))
+	require.Nil(t, dialog.HandleMsg(tuiloop.MouseMotionMsg(tuiloop.Mouse{X: x, Y: y})))
 	require.Equal(t, 1, dialog.hoveredButton)
 	require.True(t, dialog.selectedNo)
 
-	require.Nil(t, dialog.HandleMsg(tea.MouseMotionMsg(tea.Mouse{X: -1, Y: -1})))
+	require.Nil(t, dialog.HandleMsg(tuiloop.MouseMotionMsg(tuiloop.Mouse{X: -1, Y: -1})))
 	require.Zero(t, dialog.hoveredButton)
 	require.True(t, dialog.selectedNo)
 }
@@ -109,15 +109,15 @@ func TestPermissionDialogButtonHoverDoesNotChangeSelection(t *testing.T) {
 
 	sty := styles.CharmtonePantera()
 	dialog := NewPermissions(&common.Common{Styles: &sty}, permission.PermissionRequest{ID: "permission", ToolCallID: "tool", ToolName: "bash"})
-	dialog.Draw(uv.NewScreenBuffer(100, 40), image.Rect(0, 0, 100, 40))
+	dialog.Draw(termbuf.NewScreenBuffer(100, 40), image.Rect(0, 0, 100, 40))
 	x, y := findDialogButtonPoint(t, dialog.buttonCompositor, 2, 100, 40)
 
-	require.Nil(t, dialog.HandleMsg(tea.MouseMotionMsg(tea.Mouse{X: x, Y: y})))
+	require.Nil(t, dialog.HandleMsg(tuiloop.MouseMotionMsg(tuiloop.Mouse{X: x, Y: y})))
 	require.Equal(t, 3, dialog.hoveredButton)
 	require.Zero(t, dialog.selectedOption)
 	require.True(t, dialog.buttonOptions()[2].Hovered)
 
-	require.Nil(t, dialog.HandleMsg(tea.MouseMotionMsg(tea.Mouse{X: -1, Y: -1})))
+	require.Nil(t, dialog.HandleMsg(tuiloop.MouseMotionMsg(tuiloop.Mouse{X: -1, Y: -1})))
 	require.Zero(t, dialog.hoveredButton)
 	require.Zero(t, dialog.selectedOption)
 	for _, button := range dialog.buttonOptions() {

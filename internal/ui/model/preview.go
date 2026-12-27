@@ -13,9 +13,9 @@ import (
 	"reflect"
 	"strings"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
 	"github.com/example-git/crux/foundation/catalog"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/tuiloop"
 	mcptools "github.com/example-git/crux/internal/agent/tools/mcp"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/csync"
@@ -445,7 +445,7 @@ func (p *Preview) Render(o PreviewOptions) (PreviewFrame, error) {
 	}
 	if o.Click != nil && image.Pt(o.Click.X, o.Click.Y).In(u.layout.sidebar) {
 		u.updateSidebarScrollState()
-		u.Update(tea.MouseClickMsg(tea.Mouse{X: o.Click.X, Y: o.Click.Y, Button: uv.MouseLeft}))
+		u.Update(tuiloop.MouseClickMsg(tuiloop.Mouse{X: o.Click.X, Y: o.Click.Y, Button: termbuf.MouseLeft}))
 	}
 	if o.Click != nil && image.Pt(o.Click.X, o.Click.Y).In(u.layout.main) {
 		x, y := o.Click.X-u.layout.main.Min.X, o.Click.Y-u.layout.main.Min.Y
@@ -463,7 +463,7 @@ func (p *Preview) Render(o PreviewOptions) (PreviewFrame, error) {
 	}
 	view := u.View()
 	if o.Hover != nil {
-		u.Update(tea.MouseMotionMsg{X: o.Hover.X, Y: o.Hover.Y, Button: uv.MouseNone})
+		u.Update(tuiloop.MouseMotionMsg{X: o.Hover.X, Y: o.Hover.Y, Button: termbuf.MouseNone})
 		view = u.View()
 	}
 	// Drive production updates deterministically without running async fixture
@@ -476,9 +476,9 @@ func (p *Preview) Render(o PreviewOptions) (PreviewFrame, error) {
 		view = u.View()
 	}
 	if o.Drag != nil {
-		u.Update(tea.MouseClickMsg{X: o.Drag.From.X, Y: o.Drag.From.Y, Button: uv.MouseLeft})
-		u.Update(tea.MouseMotionMsg{X: o.Drag.To.X, Y: o.Drag.To.Y, Button: uv.MouseLeft})
-		u.Update(tea.MouseReleaseMsg{X: o.Drag.To.X, Y: o.Drag.To.Y, Button: uv.MouseLeft})
+		u.Update(tuiloop.MouseClickMsg{X: o.Drag.From.X, Y: o.Drag.From.Y, Button: termbuf.MouseLeft})
+		u.Update(tuiloop.MouseMotionMsg{X: o.Drag.To.X, Y: o.Drag.To.Y, Button: termbuf.MouseLeft})
+		u.Update(tuiloop.MouseReleaseMsg{X: o.Drag.To.X, Y: o.Drag.To.Y, Button: termbuf.MouseLeft})
 		view = u.View()
 	}
 	if panelClick != nil && u.taskPanel != nil {

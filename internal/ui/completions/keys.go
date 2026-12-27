@@ -1,7 +1,7 @@
 package completions
 
 import (
-	"github.com/example-git/crux/foundation/bubbles/key"
+	"github.com/example-git/crux/foundation/tuiwidgets/key"
 )
 
 // KeyMap defines the key bindings for the completions component.

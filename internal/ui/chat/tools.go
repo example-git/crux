@@ -8,10 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"charm.land/lipgloss/v2"
-	"charm.land/lipgloss/v2/tree"
 	"github.com/charmbracelet/x/ansi"
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/termstyle/tree"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/agent"
 	"github.com/example-git/crux/internal/agent/tools"
 	"github.com/example-git/crux/internal/config"
@@ -333,7 +333,7 @@ func (t *baseToolMessageItem) ID() string {
 }
 
 // StartAnimation starts the assistant message animation if it should be spinning.
-func (t *baseToolMessageItem) StartAnimation() tea.Cmd {
+func (t *baseToolMessageItem) StartAnimation() tuiloop.Cmd {
 	if !t.isSpinning() {
 		return nil
 	}
@@ -349,7 +349,7 @@ func (t *baseToolMessageItem) StartAnimation() tea.Cmd {
 // rendered frame indefinitely and the spinner would appear frozen.
 // The ID gate keeps unrelated ticks (routed here by a future change
 // to chat.Animate's dispatch) from churning the cache.
-func (t *baseToolMessageItem) Animate(msg anim.StepMsg) tea.Cmd {
+func (t *baseToolMessageItem) Animate(msg anim.StepMsg) tuiloop.Cmd {
 	if !t.isSpinning() {
 		return nil
 	}
@@ -364,7 +364,7 @@ func (t *baseToolMessageItem) Animate(msg anim.StepMsg) tea.Cmd {
 func (t *baseToolMessageItem) RawRender(width int) string {
 	prefixWidth := MessageLeftPaddingTotal
 	if t.isCompact {
-		prefixWidth = lipgloss.Width(t.sty.Messages.ToolCallCompact.Render())
+		prefixWidth = termstyle.Width(t.sty.Messages.ToolCallCompact.Render())
 	}
 	toolItemWidth := max(1, width-prefixWidth)
 	if t.hasCappedWidth {
@@ -391,7 +391,7 @@ func (t *baseToolMessageItem) RawRender(width int) string {
 			}
 		}
 
-		height = lipgloss.Height(content)
+		height = termstyle.Height(content)
 		// cache the rendered content
 		t.setCachedRender(content, toolItemWidth, height)
 	}
@@ -537,7 +537,7 @@ func (t *baseToolMessageItem) SetExpanded(expanded bool) {
 func (t *baseToolMessageItem) RawRenderExpanded(width int) string {
 	prefixWidth := MessageLeftPaddingTotal
 	if t.isCompact {
-		prefixWidth = lipgloss.Width(t.sty.Messages.ToolCallCompact.Render())
+		prefixWidth = termstyle.Width(t.sty.Messages.ToolCallCompact.Render())
 	}
 	toolItemWidth := max(1, width-prefixWidth)
 	if t.hasCappedWidth {
@@ -592,7 +592,7 @@ func (t *baseToolMessageItem) HandleMouseClick(btn ansi.MouseButton, x, y int) b
 }
 
 // HandleKeyEvent implements KeyEventHandler.
-func (t *baseToolMessageItem) HandleKeyEvent(key tea.KeyMsg) (bool, tea.Cmd) {
+func (t *baseToolMessageItem) HandleKeyEvent(key tuiloop.KeyMsg) (bool, tuiloop.Cmd) {
 	switch key.String() {
 	case "c", "y":
 		text := t.formatCleanToolForCopy()
@@ -803,7 +803,7 @@ func toolErrorContent(sty *styles.Styles, result *message.ToolResult, width int,
 	}
 	isExpanded := len(expanded) > 0 && expanded[0]
 	flat := strings.ReplaceAll(content, "\n", " ")
-	available := max(1, width-lipgloss.Width(tag)-1)
+	available := max(1, width-termstyle.Width(tag)-1)
 	if isExpanded {
 		return tag + "\n" + textStyle.Render(ansi.Hardwrap(content, max(1, width), true)) + "\n" + renderOutputFooter(sty, width, summaryDisclosure("Error details", true), sty.PanelBackground)
 	}
@@ -853,14 +853,14 @@ func toolParamList(sty *styles.Styles, params []string, width int, opts *ToolRen
 	output := mainParam
 	if len(kvPairs) > 0 {
 		partsStr := strings.Join(kvPairs, ", ")
-		if remaining := width - lipgloss.Width(partsStr) - 3; remaining >= minSpaceForMainParam {
+		if remaining := width - termstyle.Width(partsStr) - 3; remaining >= minSpaceForMainParam {
 			output = fmt.Sprintf("%s (%s)", mainParam, partsStr)
 		}
 	}
 
 	if width >= 0 && (opts == nil || !opts.ExpandedContent) {
 		output = ansi.Truncate(output, width, "…")
-	} else if opts != nil && opts.ExpandedContent && width > 0 && lipgloss.Width(output) > width {
+	} else if opts != nil && opts.ExpandedContent && width > 0 && termstyle.Width(output) > width {
 		output = ansi.Hardwrap(output, width, false)
 	}
 	return sty.Tool.ParamMain.Render(output)
@@ -877,7 +877,7 @@ func toolHeader(sty *styles.Styles, status ToolStatus, name string, width int, o
 	}
 	toolName := nameStyle.Render(name)
 	prefix := fmt.Sprintf("%s %s ", icon, toolName)
-	prefixWidth := lipgloss.Width(prefix)
+	prefixWidth := termstyle.Width(prefix)
 	remainingWidth := width - prefixWidth
 	paramsStr := toolParamList(sty, params, remainingWidth, opts)
 
@@ -1000,7 +1000,7 @@ func toolOutputCodePanel(sty *styles.Styles, path, content string, offset, width
 				lineNum = sty.Tool.ContentLineNumber.Render(strings.Repeat(" ", maxDigits))
 			}
 			codeLine := sty.Tool.ContentCodeLine.Width(codeWidth).Render(text)
-			out = append(out, lipgloss.JoinHorizontal(lipgloss.Left, lineNum, codeLine))
+			out = append(out, termstyle.JoinHorizontal(termstyle.Left, lineNum, codeLine))
 		}
 	}
 
@@ -1040,7 +1040,7 @@ func InlineImagePreviewSizes(sty *styles.Styles, chatWidth int) [2][2]int {
 }
 
 func renderInlineImagePanel(sty *styles.Styles, preview string, bodyWidth int, expanded bool) string {
-	panel := lipgloss.NewStyle().
+	panel := termstyle.NewStyle().
 		Background(sty.PanelBackground).
 		Padding(0, 1).
 		Width(max(1, bodyWidth)).
@@ -1110,18 +1110,18 @@ func toolOutputHookIndicator(sty *styles.Styles, metadata string, width int) str
 	maxDetailWidth := 0
 	for i, hi := range h.Hooks {
 		sanitizedNames[i] = strings.ReplaceAll(hi.Name, "\n", "¶")
-		w := lipgloss.Width(sty.Tool.HookName.Render(sanitizedNames[i]))
+		w := termstyle.Width(sty.Tool.HookName.Render(sanitizedNames[i]))
 		if w > maxNameWidth {
 			maxNameWidth = w
 		}
 		if hi.Matcher != "" {
-			mw := lipgloss.Width(sty.Tool.HookMatcher.Render(hi.Matcher))
+			mw := termstyle.Width(sty.Tool.HookMatcher.Render(hi.Matcher))
 			if mw > maxMatcherWidth {
 				maxMatcherWidth = mw
 			}
 		}
 		details[i] = hookDetail(sty, hi)
-		if dw := lipgloss.Width(details[i]); dw > maxDetailWidth {
+		if dw := termstyle.Width(details[i]); dw > maxDetailWidth {
 			maxDetailWidth = dw
 		}
 	}
@@ -1134,11 +1134,11 @@ func toolOutputHookIndicator(sty *styles.Styles, metadata string, width int) str
 	// per-line layout is:
 	//   "Hook " + name(padded) + [" " + matcher(padded)] + " → " + detail
 	if width > 0 {
-		fixed := lipgloss.Width(sty.Tool.HookLabel.Render("Hook")) + 1
+		fixed := termstyle.Width(sty.Tool.HookLabel.Render("Hook")) + 1
 		if maxMatcherWidth > 0 {
 			fixed += 1 + maxMatcherWidth
 		}
-		fixed += 1 + lipgloss.Width(sty.Tool.HookArrow.Render(styles.ArrowRightIcon)) + 1
+		fixed += 1 + termstyle.Width(sty.Tool.HookArrow.Render(styles.ArrowRightIcon)) + 1
 		fixed += maxDetailWidth
 		if budget := width - fixed; budget < maxNameWidth {
 			maxNameWidth = max(1, budget)
@@ -1187,13 +1187,13 @@ func isLikelyPath(s string) bool {
 // renderHookLine renders a single hook indicator line with aligned columns.
 func renderHookLine(sty *styles.Styles, hi hooks.HookInfo, rawName, detail string, maxNameWidth, maxMatcherWidth int) string {
 	name := sty.Tool.HookName.Render(rawName)
-	namePad := strings.Repeat(" ", max(0, maxNameWidth-lipgloss.Width(name)))
+	namePad := strings.Repeat(" ", max(0, maxNameWidth-termstyle.Width(name)))
 
 	var matcherPart string
 	if maxMatcherWidth > 0 {
 		if hi.Matcher != "" {
 			matcher := sty.Tool.HookMatcher.Render(hi.Matcher)
-			matcherPad := strings.Repeat(" ", maxMatcherWidth-lipgloss.Width(matcher))
+			matcherPad := strings.Repeat(" ", maxMatcherWidth-termstyle.Width(matcher))
 			matcherPart = " " + matcher + matcherPad
 		} else {
 			matcherPart = " " + strings.Repeat(" ", maxMatcherWidth)
@@ -1410,7 +1410,7 @@ func toolOutputMarkdownPanel(sty *styles.Styles, content string, width int, expa
 		return toolOutputPlainContent(sty, content, width, expanded)
 	}
 
-	lines := strings.Split(trimGlamourMargins(rendered), "\n")
+	lines := strings.Split(trimMarkdownMargins(rendered), "\n")
 	maxLines := responseContextHeight
 	if expanded {
 		maxLines = len(lines)

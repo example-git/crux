@@ -3,8 +3,8 @@ package chat
 import (
 	"testing"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/internal/message"
 	"github.com/example-git/crux/internal/ui/styles"
 	"github.com/stretchr/testify/require"
@@ -110,14 +110,14 @@ func TestAssistantMessageItemRendersRetryStatusInRed(t *testing.T) {
 
 	rendered := item.RawRender(100)
 	require.Contains(t, ansi.Strip(rendered), "Thinking")
-	redT := lipgloss.NewStyle().Foreground(sty.RetryLabelColor).Render("T")
+	redT := termstyle.NewStyle().Foreground(sty.RetryLabelColor).Render("T")
 	require.Contains(t, rendered, redT)
 
 	msg.AppendReasoningContent("Trying again")
 	item.SetMessage(msg)
 	rendered = item.RawRender(100)
 	require.Contains(t, ansi.Strip(rendered), "Thinking")
-	providerT := lipgloss.NewStyle().Foreground(sty.WorkingLabelColor).Render("T")
+	providerT := termstyle.NewStyle().Foreground(sty.WorkingLabelColor).Render("T")
 	require.Contains(t, rendered, providerT)
 }
 

@@ -5,8 +5,8 @@ import (
 	"image"
 	"os"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/clipboard"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/providerregistry"
@@ -83,7 +83,7 @@ func largeModelProviderID(ws workspace.Workspace) string {
 
 // CenterRect returns a new [Rectangle] centered within the given area with the
 // specified width and height.
-func CenterRect(area uv.Rectangle, width, height int) uv.Rectangle {
+func CenterRect(area termbuf.Rectangle, width, height int) termbuf.Rectangle {
 	centerX := area.Min.X + area.Dx()/2
 	centerY := area.Min.Y + area.Dy()/2
 	minX := centerX - width/2
@@ -95,7 +95,7 @@ func CenterRect(area uv.Rectangle, width, height int) uv.Rectangle {
 
 // BottomLeftRect returns a new [Rectangle] positioned at the bottom-left within the given area with the
 // specified width and height.
-func BottomLeftRect(area uv.Rectangle, width, height int) uv.Rectangle {
+func BottomLeftRect(area termbuf.Rectangle, width, height int) termbuf.Rectangle {
 	minX := area.Min.X
 	maxX := minX + width
 	maxY := area.Max.Y
@@ -121,17 +121,17 @@ func IsFileTooBig(filePath string, sizeLimit int64) (bool, error) {
 // CopyToClipboard copies the given text to the clipboard using both OSC 52
 // (terminal escape sequence) and native clipboard for maximum compatibility.
 // Returns a command that reports success to the user with the given message.
-func CopyToClipboard(text, successMessage string) tea.Cmd {
+func CopyToClipboard(text, successMessage string) tuiloop.Cmd {
 	return CopyToClipboardWithCallback(text, successMessage, nil)
 }
 
 // CopyToClipboardWithCallback copies text to clipboard and executes a callback
 // before showing the success message.
 // This is useful when you need to perform additional actions like clearing UI state.
-func CopyToClipboardWithCallback(text, successMessage string, callback tea.Cmd) tea.Cmd {
-	return tea.Sequence(
-		tea.SetClipboard(text),
-		func() tea.Msg {
+func CopyToClipboardWithCallback(text, successMessage string, callback tuiloop.Cmd) tuiloop.Cmd {
+	return tuiloop.Sequence(
+		tuiloop.SetClipboard(text),
+		func() tuiloop.Msg {
 			clipboard.WriteText(text)
 			return nil
 		},

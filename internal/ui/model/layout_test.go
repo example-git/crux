@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/example-git/crux/foundation/bubbles/textarea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/tuiwidgets/textarea"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/session"
 	"github.com/example-git/crux/internal/ui/chat"
@@ -243,7 +243,7 @@ func TestFollowStaysAtBottomWhenContentGrows(t *testing.T) {
 
 	// Trigger a draw (which renders the list and updates cached heights).
 	// The follow re-anchor in Draw should keep us pinned to the bottom.
-	scr := uv.NewScreenBuffer(u.width, u.height)
+	scr := termbuf.NewScreenBuffer(u.width, u.height)
 	u.chat.Draw(scr, u.layout.main)
 
 	if !u.chat.AtBottom() {

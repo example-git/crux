@@ -10,7 +10,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 	fantasy "github.com/example-git/crux/foundation"
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/agent/tools"
 	"github.com/example-git/crux/internal/app"
 	"github.com/example-git/crux/internal/ui/util"
@@ -54,7 +54,7 @@ func TestForegroundNativeKeyDetachesBash(t *testing.T) {
 	require.True(t, ui.canDetachForeground())
 	ui.foregroundWaitCount = 0
 	ui.agentBusyCache.set(false)
-	cmd := ui.handleKeyPressMsg(tea.KeyPressMsg{Code: 'b', Mod: tea.ModCtrl})
+	cmd := ui.handleKeyPressMsg(tuiloop.KeyPressMsg{Code: 'b', Mod: tuiloop.ModCtrl})
 	require.NotNil(t, cmd)
 	info, ok := cmd().(util.InfoMsg)
 	require.True(t, ok)

@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"strings"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/fsext"
 	oauthusage "github.com/example-git/crux/internal/oauth/usage"
@@ -89,8 +89,8 @@ func (h *header) refresh() {
 // from the UI's memoized LSP state: drawing runs on every frame and must not
 // probe the workspace (a synchronous HTTP round-trip in client/server mode).
 func (h *header) drawHeader(
-	scr uv.Screen,
-	area uv.Rectangle,
+	scr termbuf.Screen,
+	area termbuf.Rectangle,
 	session *session.Session,
 	compact bool,
 	detailsOpen bool,
@@ -108,7 +108,7 @@ func (h *header) drawHeader(
 	h.compact = compact
 
 	if !compact || session == nil {
-		uv.NewStyledString(h.logo).Draw(scr, area)
+		termbuf.NewStyledString(h.logo).Draw(scr, area)
 		return
 	}
 
@@ -128,7 +128,7 @@ func (h *header) drawHeader(
 		b.WriteString(t.Header.Percentage.Bold(true).Render(crumb))
 	}
 
-	availDetailWidth := width - leftPadding - rightPadding - lipgloss.Width(b.String()) - minHeaderDiags - diagToDetailsSpacing
+	availDetailWidth := width - leftPadding - rightPadding - termstyle.Width(b.String()) - minHeaderDiags - diagToDetailsSpacing
 	details := renderHeaderDetails(
 		h.com,
 		session,
@@ -140,8 +140,8 @@ func (h *header) drawHeader(
 	)
 
 	remainingWidth := width -
-		lipgloss.Width(b.String()) -
-		lipgloss.Width(details) -
+		termstyle.Width(b.String()) -
+		termstyle.Width(details) -
 		leftPadding -
 		rightPadding -
 		diagToDetailsSpacing
@@ -159,7 +159,7 @@ func (h *header) drawHeader(
 
 	b.WriteString(details)
 
-	view := uv.NewStyledString(
+	view := termbuf.NewStyledString(
 		t.Header.Wrapper.Padding(0, rightPadding, 0, leftPadding).Render(b.String()),
 	)
 	view.Draw(scr, area)

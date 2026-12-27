@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/session"
 	"github.com/example-git/crux/internal/ui/common"
@@ -21,14 +21,14 @@ import (
 func TestFrameCacheHitMissAndInvalidation(t *testing.T) {
 	t.Parallel()
 	var fc frameCache
-	src := uv.NewScreenBuffer(12, 3)
-	uv.NewStyledString("cached line").Draw(&src, src.Bounds())
+	src := termbuf.NewScreenBuffer(12, 3)
+	termbuf.NewStyledString("cached line").Draw(&src, src.Bounds())
 
 	k1 := frameCacheKey{mutationGen: 1, width: 12, height: 3, chatAnchorIdx: 5}
-	cur := tea.NewCursor(2, 1)
+	cur := tuiloop.NewCursor(2, 1)
 	fc.put(k1, &src, cur)
 
-	dst := uv.NewScreenBuffer(12, 3)
+	dst := termbuf.NewScreenBuffer(12, 3)
 	gotCur, hit := fc.get(k1, &dst)
 	require.True(t, hit)
 	require.NotNil(t, gotCur)
@@ -57,14 +57,14 @@ func TestActiveProgressBarFourStates(t *testing.T) {
 	u.unfocusedError = true
 	pb := u.activeProgressBar()
 	require.NotNil(t, pb)
-	require.Equal(t, tea.ProgressBarError, pb.State)
+	require.Equal(t, tuiloop.ProgressBarError, pb.State)
 	u.unfocusedError = false
 
 	// Active QuestionForm -> ProgressBarWarning (amber).
 	u.activeInline = &dialog.QuestionForm{}
 	pb = u.activeProgressBar()
 	require.NotNil(t, pb)
-	require.Equal(t, tea.ProgressBarWarning, pb.State)
+	require.Equal(t, tuiloop.ProgressBarWarning, pb.State)
 	u.activeInline = nil
 
 	// Busy without todos -> Indeterminate.
@@ -72,7 +72,7 @@ func TestActiveProgressBarFourStates(t *testing.T) {
 	u.session = &session.Session{}
 	pb = u.activeProgressBar()
 	require.NotNil(t, pb)
-	require.Equal(t, tea.ProgressBarIndeterminate, pb.State)
+	require.Equal(t, tuiloop.ProgressBarIndeterminate, pb.State)
 
 	// Busy with todos -> Default percentage.
 	u.session.Todos = []session.Todo{
@@ -83,7 +83,7 @@ func TestActiveProgressBarFourStates(t *testing.T) {
 	}
 	pb = u.activeProgressBar()
 	require.NotNil(t, pb)
-	require.Equal(t, tea.ProgressBarDefault, pb.State)
+	require.Equal(t, tuiloop.ProgressBarDefault, pb.State)
 	require.Equal(t, 37, pb.Value)
 }
 
@@ -95,31 +95,31 @@ func TestMouseCursorShapesAndHyperlinkLookup(t *testing.T) {
 		layout: uiLayout{
 			editor: image.Rect(0, 10, 40, 15),
 		},
-		canvas: uv.NewScreenBuffer(40, 20),
+		canvas: termbuf.NewScreenBuffer(40, 20),
 	}
 	// Link cell -> pointer cursor and hyperlinkAt match.
-	cell := uv.NewCell(u.canvas.WidthMethod(), "x")
+	cell := termbuf.NewCell(u.canvas.WidthMethod(), "x")
 	cell.Link.URL = "https://example.com"
 	u.canvas.SetCell(5, 2, cell)
 	require.Equal(t, "https://example.com", u.hyperlinkAt(5, 2))
-	require.Equal(t, tea.MouseCursorPointer, u.mouseCursorAt(5, 2))
+	require.Equal(t, tuiloop.MouseCursorPointer, u.mouseCursorAt(5, 2))
 
 	// file:// link cell -> pointer cursor and hyperlinkAt match.
-	fileCell := uv.NewCell(u.canvas.WidthMethod(), "f")
+	fileCell := termbuf.NewCell(u.canvas.WidthMethod(), "f")
 	fileCell.Link.URL = "file:///tmp/sample.go#L27"
 	u.canvas.SetCell(6, 2, fileCell)
 	require.Equal(t, "file:///tmp/sample.go#L27", u.hyperlinkAt(6, 2))
-	require.Equal(t, tea.MouseCursorPointer, u.mouseCursorAt(6, 2))
+	require.Equal(t, tuiloop.MouseCursorPointer, u.mouseCursorAt(6, 2))
 
 	// Editor area -> text cursor.
-	require.Equal(t, tea.MouseCursorText, u.mouseCursorAt(10, 12))
+	require.Equal(t, tuiloop.MouseCursorText, u.mouseCursorAt(10, 12))
 
 	// Empty area -> default cursor.
-	require.Equal(t, tea.MouseCursorDefault, u.mouseCursorAt(35, 1))
+	require.Equal(t, tuiloop.MouseCursorDefault, u.mouseCursorAt(35, 1))
 
 	// Blurred window -> default cursor.
 	u.terminalBlurred = true
-	require.Equal(t, tea.MouseCursorDefault, u.mouseCursorAt(5, 2))
+	require.Equal(t, tuiloop.MouseCursorDefault, u.mouseCursorAt(5, 2))
 }
 
 func TestOpenFileLinkUsesEditorAtLineAndChecksExistence(t *testing.T) {
@@ -132,7 +132,7 @@ func TestOpenFileLinkUsesEditorAtLineAndChecksExistence(t *testing.T) {
 
 	var captured *exec.Cmd
 	u := &UI{
-		fileEditorExec: func(cmd *exec.Cmd, _ tea.ExecCallback) tea.Cmd {
+		fileEditorExec: func(cmd *exec.Cmd, _ tuiloop.ExecCallback) tuiloop.Cmd {
 			captured = cmd
 			return nil
 		},

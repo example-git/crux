@@ -7,10 +7,10 @@ import (
 	"testing"
 	"time"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/message"
 	managedtask "github.com/example-git/crux/internal/task"
 	"github.com/example-git/crux/internal/ui/common"
@@ -89,7 +89,7 @@ func runTaskDialogAction(t *testing.T, dialog *Tasks, action Action) {
 	command, ok := action.(ActionCmd)
 	require.True(t, ok)
 	message := command.Cmd()
-	if batch, ok := message.(tea.BatchMsg); ok {
+	if batch, ok := message.(tuiloop.BatchMsg); ok {
 		for _, cmd := range batch {
 			dialog.HandleMsg(cmd())
 		}
@@ -111,7 +111,7 @@ func TestTasksDialogListsNewestFirstAndLoadsUnreadDetail(t *testing.T) {
 	require.Equal(t, newer.ID, dialog.tasks[0].ID)
 	require.Equal(t, taskDialogList, dialog.mode)
 
-	action := dialog.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter})
+	action := dialog.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})
 	runTaskDialogAction(t, dialog, action)
 	require.Equal(t, taskDialogDetail, dialog.mode)
 	require.Equal(t, "finished", dialog.output.Output)
@@ -174,21 +174,21 @@ func TestTasksDialogScrollsFocusedShellOutput(t *testing.T) {
 	dialog.output = managedtask.OutputResult{Task: running, Output: strings.Join(lines, "\n")}
 	dialog.drawDetail(70, 18)
 
-	require.Nil(t, dialog.HandleMsg(tea.KeyPressMsg{Code: tea.KeyTab}))
+	require.Nil(t, dialog.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyTab}))
 	require.True(t, dialog.terminalFocused)
-	require.Nil(t, dialog.HandleMsg(tea.KeyPressMsg{Code: tea.KeyUp}))
+	require.Nil(t, dialog.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyUp}))
 	require.Equal(t, 1, dialog.terminalScroll)
 	require.Contains(t, ansi.Strip(dialog.drawDetail(70, 18)), "↑/↓ scroll")
 
-	dialog.terminalRect = uv.Rect(0, 0, 20, 20)
-	require.Nil(t, dialog.HandleMsg(tea.MouseWheelMsg(tea.Mouse{X: 1, Y: 1, Button: tea.MouseWheelUp})))
+	dialog.terminalRect = termbuf.Rect(0, 0, 20, 20)
+	require.Nil(t, dialog.HandleMsg(tuiloop.MouseWheelMsg(tuiloop.Mouse{X: 1, Y: 1, Button: tuiloop.MouseWheelUp})))
 	require.Equal(t, 4, dialog.terminalScroll)
 	updatedLines := append(append([]string(nil), lines...), "line 21")
 	dialog.HandleMsg(taskOutputLoadedMsg{result: managedtask.OutputResult{Task: running, Output: strings.Join(updatedLines, "\n")}})
 	require.Equal(t, 5, dialog.terminalScroll)
-	require.Nil(t, dialog.HandleMsg(tea.MouseWheelMsg(tea.Mouse{X: 30, Y: 30, Button: tea.MouseWheelUp})))
+	require.Nil(t, dialog.HandleMsg(tuiloop.MouseWheelMsg(tuiloop.Mouse{X: 30, Y: 30, Button: tuiloop.MouseWheelUp})))
 	require.Equal(t, 5, dialog.terminalScroll)
-	require.Nil(t, dialog.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnd}))
+	require.Nil(t, dialog.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnd}))
 	require.Zero(t, dialog.terminalScroll)
 }
 
@@ -234,7 +234,7 @@ func TestTasksDialogTruncatesImageDescriptionToOneLine(t *testing.T) {
 		}
 	}
 	require.Len(t, contentLines, 1)
-	require.LessOrEqual(t, lipgloss.Width(contentLines[0]), width)
+	require.LessOrEqual(t, termstyle.Width(contentLines[0]), width)
 	require.True(t, strings.HasSuffix(contentLines[0], "..."))
 	require.NotContains(t, contentLines[0], "…")
 }
@@ -270,7 +270,7 @@ func TestTasksDialogStopsAndContinuesSupportedTasks(t *testing.T) {
 	}
 	dialog := newTasksTestDialog(workspace)
 	runTaskDialogAction(t, dialog, dialog.HandleMsg(dialog.InitialCmd()()))
-	runTaskDialogAction(t, dialog, dialog.HandleMsg(tea.KeyPressMsg{Code: 's'}))
+	runTaskDialogAction(t, dialog, dialog.HandleMsg(tuiloop.KeyPressMsg{Code: 's'}))
 	require.Equal(t, running.ID, workspace.stopID)
 	require.Equal(t, managedtask.StatusKilled, dialog.tasks[0].State.Status)
 
@@ -281,9 +281,9 @@ func TestTasksDialogStopsAndContinuesSupportedTasks(t *testing.T) {
 	workspace.continued = continued
 	dialog = newTasksTestDialog(workspace)
 	runTaskDialogAction(t, dialog, dialog.HandleMsg(dialog.InitialCmd()()))
-	require.Nil(t, dialog.HandleMsg(tea.KeyPressMsg{Code: 'c'}))
+	require.Nil(t, dialog.HandleMsg(tuiloop.KeyPressMsg{Code: 'c'}))
 	dialog.input.SetValue("inspect result")
-	runTaskDialogAction(t, dialog, dialog.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter}))
+	runTaskDialogAction(t, dialog, dialog.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter}))
 	require.Equal(t, agentTask.ID, workspace.continueID)
 	require.Equal(t, "parent", workspace.continueSessionID)
 	require.Equal(t, "inspect result", workspace.continuePrompt)

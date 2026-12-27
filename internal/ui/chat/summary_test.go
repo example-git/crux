@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/internal/agent/tools"
 	"github.com/example-git/crux/internal/message"
 	"github.com/example-git/crux/internal/session"
@@ -36,8 +36,8 @@ func TestSummaryPanelPaintsNestedStylesUniformly(t *testing.T) {
 	for _, line := range strings.Split(body, "\n") {
 		require.Equal(t, 32, ansi.StringWidth(line), "panel row width: %q", ansi.Strip(line))
 	}
-	buffer := uv.NewScreenBuffer(32, lipgloss.Height(body))
-	uv.NewStyledString(body).Draw(&buffer, buffer.Bounds())
+	buffer := termbuf.NewScreenBuffer(32, termstyle.Height(body))
+	termbuf.NewStyledString(body).Draw(&buffer, buffer.Bounds())
 	want := sty.Tool.SummaryPanel.GetBackground()
 	for y := 0; y < buffer.Height(); y++ {
 		for x := 0; x < buffer.Width(); x++ {
@@ -73,10 +73,10 @@ func TestSearchSummaryGroupsHighlightsAndExpandsMatches(t *testing.T) {
 		require.Contains(t, plain, "2 more matches")
 		require.Contains(t, plain, "Space")
 		require.NotContains(t, plain, "TAIL5")
-		buffer := uv.NewScreenBuffer(width, lipgloss.Height(view))
-		uv.NewStyledString(view).Draw(&buffer, buffer.Bounds())
-		expected := uv.NewScreenBuffer(8, 1)
-		uv.NewStyledString(sty.Tool.SummaryMatch.Render("identity")).Draw(&expected, expected.Bounds())
+		buffer := termbuf.NewScreenBuffer(width, termstyle.Height(view))
+		termbuf.NewStyledString(view).Draw(&buffer, buffer.Bounds())
+		expected := termbuf.NewScreenBuffer(8, 1)
+		termbuf.NewStyledString(sty.Tool.SummaryMatch.Render("identity")).Draw(&expected, expected.Bounds())
 		matched := false
 		for y, line := range strings.Split(plain, "\n") {
 			if !strings.Contains(line, "Keep identity") {
@@ -288,14 +288,14 @@ func TestSummaryCardsPreserveUnicodeAndToolErrors(t *testing.T) {
 
 func TestThinkingTextUsesCompletedMutedColor(t *testing.T) {
 	sty := styles.CharmtonePantera()
-	want := lipgloss.Color(*sty.ThinkingMarkdown.Document.Color)
+	want := termstyle.Color(*sty.ThinkingMarkdown.Document.Color)
 	for _, width := range []int{40, 80} {
 		for _, answer := range []string{"", "Answer"} {
 			item := NewAssistantMessageItem(&sty, thinkingMessage("muted", "THOUGHT\n\nTHOUGHT", answer)).(*AssistantMessageItem)
 			item.thinkingViewMode = thinkingFullExpanded
 			out := item.cachedThinking(width)
-			buffer := uv.NewScreenBuffer(width, lipgloss.Height(out))
-			uv.NewStyledString(out).Draw(&buffer, buffer.Bounds())
+			buffer := termbuf.NewScreenBuffer(width, termstyle.Height(out))
+			termbuf.NewStyledString(out).Draw(&buffer, buffer.Bounds())
 			found := 0
 			for y, line := range strings.Split(ansi.Strip(out), "\n") {
 				index := strings.Index(line, "• THOUGHT")
@@ -326,7 +326,7 @@ func TestTodoStatusStaysOneLine(t *testing.T) {
 		for _, width := range []int{40, 80, 160} {
 			item := summaryTestItem(&sty, tools.TodosToolName, `{"todos":[{"content":"PRIVATE TASK","status":"in_progress"}]}`, "Updated", metadata)
 			before := item.Render(width)
-			require.Equal(t, 1, lipgloss.Height(before))
+			require.Equal(t, 1, termstyle.Height(before))
 			requireSummaryWidth(t, before, width)
 			require.Contains(t, ansi.Strip(before), "To-Do")
 			require.NotContains(t, ansi.Strip(before), "PRIVATE TASK")
@@ -350,7 +350,7 @@ func TestTodoErrorsRemainExpandable(t *testing.T) {
 		require.Contains(t, ansi.Strip(expanded), "FINALERROR")
 		requireSummaryWidth(t, expanded, width)
 		item.SetResult(&message.ToolResult{ToolCallID: item.ID(), Content: "Updated"})
-		require.Equal(t, 1, lipgloss.Height(item.Render(width)))
+		require.Equal(t, 1, termstyle.Height(item.Render(width)))
 		require.False(t, item.(Expandable).ToggleExpanded())
 	}
 }
@@ -384,5 +384,5 @@ func TestThinkingAndTodoPresentationStaysInsetAndBounded(t *testing.T) {
 	requireSummaryWidth(t, view, 48)
 	require.NotContains(t, view, "FINALTODO")
 	require.NotContains(t, view, "Task details")
-	require.Equal(t, 1, lipgloss.Height(view))
+	require.Equal(t, 1, termstyle.Height(view))
 }

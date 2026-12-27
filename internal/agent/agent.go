@@ -24,12 +24,12 @@ import (
 	"sync/atomic"
 	"time"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/exp/charmtone"
 	fantasy "github.com/example-git/crux/foundation"
 	"github.com/example-git/crux/foundation/catalog"
 	"github.com/example-git/crux/foundation/providers/anthropic"
+	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/internal/agent/notify"
 	"github.com/example-git/crux/internal/agent/tools"
 	"github.com/example-git/crux/internal/agent/tools/mcp"
@@ -1973,7 +1973,7 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 			var fantasyErr *fantasy.Error
 			var providerErr *fantasy.ProviderError
 			const defaultTitle = "Provider Error"
-			linkStyle := lipgloss.NewStyle().Foreground(charmtone.Guac).Underline(true)
+			linkStyle := termstyle.NewStyle().Foreground(charmtone.Guac).Underline(true)
 			if steered {
 				finishReason := message.FinishReasonEndTurn
 				if len(toolCalls) > 0 {

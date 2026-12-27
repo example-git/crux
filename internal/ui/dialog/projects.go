@@ -4,11 +4,11 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/example-git/crux/foundation/bubbles/help"
-	"github.com/example-git/crux/foundation/bubbles/key"
-	"github.com/example-git/crux/foundation/bubbles/textinput"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/tuiloop"
+	"github.com/example-git/crux/foundation/tuiwidgets/help"
+	"github.com/example-git/crux/foundation/tuiwidgets/key"
+	"github.com/example-git/crux/foundation/tuiwidgets/textinput"
 	"github.com/example-git/crux/internal/proto"
 	"github.com/example-git/crux/internal/ui/common"
 	"github.com/example-git/crux/internal/ui/list"
@@ -81,19 +81,19 @@ func (p *Projects) ID() string {
 	return ProjectsID
 }
 
-func (p *Projects) InitialCmd() tea.Cmd {
-	return func() tea.Msg {
+func (p *Projects) InitialCmd() tuiloop.Cmd {
+	return func() tuiloop.Msg {
 		entries, err := p.com.Workspace.ListProjects(context.Background())
 		return projectsLoadedMsg{projects: entries, err: err}
 	}
 }
 
-func (p *Projects) HandleMsg(msg tea.Msg) Action {
+func (p *Projects) HandleMsg(msg tuiloop.Msg) Action {
 	switch msg := msg.(type) {
 	case projectsLoadedMsg:
 		p.loadErr = msg.err
 		p.setItems(msg.projects)
-	case tea.KeyPressMsg:
+	case tuiloop.KeyPressMsg:
 		switch {
 		case key.Matches(msg, p.keyMap.Close):
 			return ActionClose{}
@@ -118,7 +118,7 @@ func (p *Projects) HandleMsg(msg tea.Msg) Action {
 			}
 			return ActionSelectProject{Slug: item.project.Slug}
 		default:
-			var cmd tea.Cmd
+			var cmd tuiloop.Cmd
 			p.input, cmd = p.input.Update(msg)
 			p.list.SetFilter(p.input.Value())
 			p.list.ScrollToTop()
@@ -129,11 +129,11 @@ func (p *Projects) HandleMsg(msg tea.Msg) Action {
 	return nil
 }
 
-func (p *Projects) Cursor() *tea.Cursor {
+func (p *Projects) Cursor() *tuiloop.Cursor {
 	return InputCursor(p.com.Styles, p.input.Cursor())
 }
 
-func (p *Projects) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
+func (p *Projects) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
 	t := p.com.Styles
 	width := max(0, min(projectsDialogMaxWidth, area.Dx()-t.Dialog.View.GetHorizontalBorderSize()))
 	height := max(0, min(projectsDialogMaxHeight, area.Dy()-t.Dialog.View.GetVerticalBorderSize()))

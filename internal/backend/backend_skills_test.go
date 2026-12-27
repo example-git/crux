@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/backend"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/proto"
@@ -219,7 +219,7 @@ func containsSkillName(states []*skills.SkillState, name string) bool {
 // the timeout elapses. Non-skills events on the channel are silently
 // skipped — the backend fans in many event types and we only care
 // about skills here.
-func waitForSkillsEvent(t *testing.T, ch <-chan pubsub.Event[tea.Msg], marker string, timeout time.Duration) bool {
+func waitForSkillsEvent(t *testing.T, ch <-chan pubsub.Event[tuiloop.Msg], marker string, timeout time.Duration) bool {
 	t.Helper()
 	deadline := time.After(timeout)
 	for {

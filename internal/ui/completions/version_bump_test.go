@@ -3,7 +3,7 @@ package completions
 import (
 	"testing"
 
-	"charm.land/lipgloss/v2"
+	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/sahilm/fuzzy"
 	"github.com/stretchr/testify/require"
 )
@@ -21,9 +21,9 @@ func TestCompletionItem_MutatorsBumpVersion(t *testing.T) {
 		return NewCompletionItem(
 			"internal/ui/chat/user.go",
 			FileCompletionValue{Path: "internal/ui/chat/user.go"},
-			lipgloss.NewStyle(),
-			lipgloss.NewStyle(),
-			lipgloss.NewStyle(),
+			termstyle.NewStyle(),
+			termstyle.NewStyle(),
+			termstyle.NewStyle(),
 		)
 	}
 

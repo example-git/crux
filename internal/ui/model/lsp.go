@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/powernap/pkg/lsp/protocol"
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/lsp"
 	"github.com/example-git/crux/internal/ui/common"
 	"github.com/example-git/crux/internal/ui/styles"
@@ -41,7 +41,7 @@ type LSPInfo struct {
 // requestLSPRefresh schedules an off-thread refresh of the memoized LSP
 // state. While a fetch is already in flight it only marks the state dirty;
 // applyLSPStates re-dispatches so the freshest data still lands.
-func (m *UI) requestLSPRefresh() tea.Cmd {
+func (m *UI) requestLSPRefresh() tuiloop.Cmd {
 	if m.lspFetchInFlight {
 		m.lspRefreshQueued = true
 		return nil
@@ -54,7 +54,7 @@ func (m *UI) requestLSPRefresh() tea.Cmd {
 // HTTP round-trip in client/server mode), delivering an lspStatesMsg. It
 // returns nil while a fetch is already in flight. The closure captures only
 // locals (never m) so it is safe off-thread.
-func (m *UI) dispatchLSPRefresh() tea.Cmd {
+func (m *UI) dispatchLSPRefresh() tuiloop.Cmd {
 	if m.lspFetchInFlight || m.com == nil || m.com.Workspace == nil {
 		return nil
 	}
@@ -63,7 +63,7 @@ func (m *UI) dispatchLSPRefresh() tea.Cmd {
 	// keep re-requesting while this fetch is in flight.
 	m.lspCheckedAt = time.Now()
 	ws := m.com.Workspace
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		states := ws.LSPGetStates()
 		diagnostics := make(map[string]lsp.DiagnosticCounts, len(states))
 		for name := range states {
@@ -75,7 +75,7 @@ func (m *UI) dispatchLSPRefresh() tea.Cmd {
 
 // applyLSPStates stores an off-thread LSP fetch result and re-dispatches
 // when events arrived while it was in flight. Runs on the Update goroutine.
-func (m *UI) applyLSPStates(msg lspStatesMsg) tea.Cmd {
+func (m *UI) applyLSPStates(msg lspStatesMsg) tuiloop.Cmd {
 	m.lspFetchInFlight = false
 	m.lspCheckedAt = time.Now()
 	m.lspStates = msg.states
@@ -132,7 +132,7 @@ func (m *UI) lspInfo(width, maxItems int, isSection bool) string {
 		list = lspList(t, lsps, width, maxItems)
 	}
 
-	return lipgloss.NewStyle().Width(width).Render(fmt.Sprintf("%s\n\n%s", title, list))
+	return termstyle.NewStyle().Width(width).Render(fmt.Sprintf("%s\n\n%s", title, list))
 }
 
 // lspDiagnostics formats diagnostic counts with appropriate icons and colors.
@@ -202,7 +202,7 @@ func lspList(t *styles.Styles, lsps []LSPInfo, width, maxItems int) string {
 		visibleItems := renderedLsps[:maxItems-1]
 		remaining := len(renderedLsps) - maxItems
 		visibleItems = append(visibleItems, t.Resource.AdditionalText.Render(fmt.Sprintf("…and %d more", remaining)))
-		return lipgloss.JoinVertical(lipgloss.Left, visibleItems...)
+		return termstyle.JoinVertical(termstyle.Left, visibleItems...)
 	}
-	return lipgloss.JoinVertical(lipgloss.Left, renderedLsps...)
+	return termstyle.JoinVertical(termstyle.Left, renderedLsps...)
 }

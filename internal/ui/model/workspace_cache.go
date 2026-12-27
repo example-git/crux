@@ -28,7 +28,7 @@ import (
 	"slices"
 	"time"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 
 	"github.com/example-git/crux/internal/agent"
 	"github.com/example-git/crux/internal/workspace"
@@ -111,7 +111,7 @@ type agentModelChangedMsg struct{}
 // the refresh probes the coordinator only once the update has completed.
 // Callers should reach for updateAgentModelCmd rather than sequencing this
 // by hand.
-func agentModelChangedCmd() tea.Msg { return agentModelChangedMsg{} }
+func agentModelChangedCmd() tuiloop.Msg { return agentModelChangedMsg{} }
 
 // currentSessionID returns the active session's ID, or "" when none.
 func (m *UI) currentSessionID() string {
@@ -143,14 +143,14 @@ func (m *UI) invalidatePromptQueue() {
 // returns nil while a probe is already in flight. The closure captures only
 // locals (never m) so it is safe off-thread; state is applied by
 // applyBusyState on the Update goroutine.
-func (m *UI) dispatchBusyRefresh() tea.Cmd {
+func (m *UI) dispatchBusyRefresh() tuiloop.Cmd {
 	if m.busyFetchInFlight || m.com == nil || m.com.Workspace == nil {
 		return nil
 	}
 	m.busyFetchInFlight = true
 	ws := m.com.Workspace
 	gen := m.busyFetchGen
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		st := busyStateMsg{gen: gen}
 		if ws.AgentIsReady() {
 			st.ready = true
@@ -168,13 +168,13 @@ func (m *UI) dispatchBusyRefresh() tea.Cmd {
 // be re-probed after the rebuild lands (a synchronous HTTP round-trip in
 // client/server mode), so the message drives the refresh instead of each
 // call site remembering to.
-func (m *UI) updateAgentModelCmd(pre tea.Cmd) tea.Cmd {
-	return tea.Sequence(pre, agentModelChangedCmd)
+func (m *UI) updateAgentModelCmd(pre tuiloop.Cmd) tuiloop.Cmd {
+	return tuiloop.Sequence(pre, agentModelChangedCmd)
 }
 
 // applyBusyState stores an off-thread probe result and reacts to busy
 // edges (todo spinner, pills). Runs on the Update goroutine.
-func (m *UI) applyBusyState(msg busyStateMsg) []tea.Cmd {
+func (m *UI) applyBusyState(msg busyStateMsg) []tuiloop.Cmd {
 	m.busyFetchInFlight = false
 	if msg.gen != m.busyFetchGen {
 		// This probe started before a newer state transition (optimistic
@@ -182,7 +182,7 @@ func (m *UI) applyBusyState(msg busyStateMsg) []tea.Cmd {
 		// re-dispatch so the required authoritative refresh is not lost
 		// merely because this older request was in flight.
 		if cmd := m.dispatchBusyRefresh(); cmd != nil {
-			return []tea.Cmd{cmd}
+			return []tuiloop.Cmd{cmd}
 		}
 		return nil
 	}
@@ -200,7 +200,7 @@ func (m *UI) applyBusyState(msg busyStateMsg) []tea.Cmd {
 		m.setEditorPrompt(msg.yolo)
 	}
 
-	var cmds []tea.Cmd
+	var cmds []tuiloop.Cmd
 	busy := m.isAgentBusy()
 	if m.hasSession() && hasInProgressTodo(m.session.Todos) && busy && !m.todoIsSpinning {
 		m.todoIsSpinning = true
@@ -219,7 +219,7 @@ func (m *UI) applyBusyState(msg busyStateMsg) []tea.Cmd {
 // prompts off the Update goroutine, delivering a promptQueueMsg. It returns
 // nil while a fetch is already in flight. With no active session the queue
 // is simply cleared.
-func (m *UI) dispatchPromptQueueRefresh() tea.Cmd {
+func (m *UI) dispatchPromptQueueRefresh() tuiloop.Cmd {
 	if m.promptQueueInFlight || m.com == nil || m.com.Workspace == nil {
 		return nil
 	}
@@ -241,7 +241,7 @@ func (m *UI) dispatchPromptQueueRefresh() tea.Cmd {
 	ws := m.com.Workspace
 	sessionID := m.session.ID
 	gen := m.promptQueueGen
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		msg := promptQueueMsg{forSession: sessionID, gen: gen}
 		if ws.AgentIsReady() {
 			msg.prompts = ws.AgentQueuedPromptsList(sessionID)
@@ -252,7 +252,7 @@ func (m *UI) dispatchPromptQueueRefresh() tea.Cmd {
 
 // applyPromptQueue stores an off-thread queue fetch and re-layouts when the
 // count changed. Runs on the Update goroutine.
-func (m *UI) applyPromptQueue(msg promptQueueMsg) []tea.Cmd {
+func (m *UI) applyPromptQueue(msg promptQueueMsg) []tuiloop.Cmd {
 	m.promptQueueInFlight = false
 	if msg.forSession != m.currentSessionID() || msg.gen != m.promptQueueGen {
 		// The fetch raced a session switch or a newer queue transition
@@ -260,7 +260,7 @@ func (m *UI) applyPromptQueue(msg promptQueueMsg) []tea.Cmd {
 		// re-fetch so newer state is not clobbered and the authoritative
 		// refresh is not lost to this older in-flight request.
 		if cmd := m.dispatchPromptQueueRefresh(); cmd != nil {
-			return []tea.Cmd{cmd}
+			return []tuiloop.Cmd{cmd}
 		}
 		return nil
 	}
@@ -282,7 +282,7 @@ func (m *UI) applyPromptQueue(msg promptQueueMsg) []tea.Cmd {
 // Update: when any memoized workspace state has outlived its TTL (and no
 // event edge refreshed it), schedule an off-thread re-probe. It never does
 // IO itself — a couple of time comparisons per message at most.
-func (m *UI) staleWorkspaceRefreshCmds() []tea.Cmd {
+func (m *UI) staleWorkspaceRefreshCmds() []tuiloop.Cmd {
 	if m.com == nil || m.com.Workspace == nil {
 		return nil
 	}
@@ -294,7 +294,7 @@ func (m *UI) staleWorkspaceRefreshCmds() []tea.Cmd {
 		queueTTL *= 10
 		lspTTL *= 10
 	}
-	var cmds []tea.Cmd
+	var cmds []tuiloop.Cmd
 	if !m.agentBusyCache.fresh(busyTTL) || !m.yoloCache.fresh(busyTTL) {
 		if cmd := m.dispatchBusyRefresh(); cmd != nil {
 			cmds = append(cmds, cmd)

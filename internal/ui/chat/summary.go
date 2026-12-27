@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
 	"github.com/example-git/crux/internal/ui/common"
 	"github.com/example-git/crux/internal/ui/styles"
 )
@@ -76,11 +76,11 @@ func renderSummaryPanel(sty *styles.Styles, width int, rows []string, footer str
 	}
 	lines := strings.Split(summaryWrap(strings.Join(rows, "\n"), innerWidth), "\n")
 	body := panel.Width(width).Render(strings.Join(lines, "\n"))
-	buffer := uv.NewScreenBuffer(width, len(lines))
-	uv.NewStyledString(body).Draw(&buffer, buffer.Bounds())
+	buffer := termbuf.NewScreenBuffer(width, len(lines))
+	termbuf.NewStyledString(body).Draw(&buffer, buffer.Bounds())
 	for y := 0; y < buffer.Height(); y++ {
 		for x := 0; x < buffer.Width(); {
-			cell := uv.Cell{Content: " ", Width: 1}
+			cell := termbuf.Cell{Content: " ", Width: 1}
 			if existing := buffer.CellAt(x, y); existing != nil && !existing.IsZero() {
 				cell = *existing
 			}

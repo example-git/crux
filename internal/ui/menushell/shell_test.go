@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/proto"
 	"github.com/example-git/crux/internal/ui/dialog"
 	"github.com/stretchr/testify/require"
@@ -36,7 +36,7 @@ func (f *fakeMenuClient) CreateProject(context.Context, proto.PeerWorkspaceCreat
 // ActionCmd it produces) through the model's Update, mirroring how a real
 // tea.Program would drive commands to completion, so tests can synchronously
 // observe the settled state.
-func settle(t *testing.T, m *Model, cmd tea.Cmd) {
+func settle(t *testing.T, m *Model, cmd tuiloop.Cmd) {
 	t.Helper()
 	if cmd == nil {
 		return
@@ -44,12 +44,12 @@ func settle(t *testing.T, m *Model, cmd tea.Cmd) {
 	deliver(t, m, cmd())
 }
 
-func deliver(t *testing.T, m *Model, msg tea.Msg) {
+func deliver(t *testing.T, m *Model, msg tuiloop.Msg) {
 	t.Helper()
 	if msg == nil {
 		return
 	}
-	if batch, ok := msg.(tea.BatchMsg); ok {
+	if batch, ok := msg.(tuiloop.BatchMsg); ok {
 		for _, c := range batch {
 			settle(t, m, c)
 		}
@@ -83,7 +83,7 @@ func TestInitBuildsOverlayAndAppliesInitialError(t *testing.T) {
 func TestUpdateWindowSizeMsgResizesCanvas(t *testing.T) {
 	m := New(t.Context(), &fakeMenuClient{})
 	settle(t, m, m.Init())
-	_, cmd := m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	_, cmd := m.Update(tuiloop.WindowSizeMsg{Width: 120, Height: 40})
 	require.Nil(t, cmd)
 	require.Equal(t, 120, m.width)
 	require.Equal(t, 40, m.height)
@@ -94,22 +94,22 @@ func TestSelectingAWorkspaceQuitsWithSelection(t *testing.T) {
 	m := New(t.Context(), client)
 	settle(t, m, m.Init())
 
-	_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	_, cmd := m.Update(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})
 	require.True(t, m.Quitting())
 	require.Equal(t, "ws-1", m.Selection().WorkspaceID)
 	require.NotNil(t, cmd)
-	require.IsType(t, tea.QuitMsg{}, cmd())
+	require.IsType(t, tuiloop.QuitMsg{}, cmd())
 }
 
 func TestClosingTheMenuQuitsWithoutSelection(t *testing.T) {
 	m := New(t.Context(), &fakeMenuClient{listing: proto.BrowserListing{Path: "/srv"}})
 	settle(t, m, m.Init())
 
-	_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
+	_, cmd := m.Update(tuiloop.KeyPressMsg{Code: tuiloop.KeyEsc})
 	require.True(t, m.Quitting())
 	require.Equal(t, dialog.ServerMenuSelection{}, m.Selection())
 	require.NotNil(t, cmd)
-	require.IsType(t, tea.QuitMsg{}, cmd())
+	require.IsType(t, tuiloop.QuitMsg{}, cmd())
 }
 
 func TestViewBeforeInitDoesNotPanic(t *testing.T) {

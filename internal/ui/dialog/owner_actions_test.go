@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"testing"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
 	"github.com/example-git/crux/foundation/catalog"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/csync"
 	"github.com/example-git/crux/internal/oauth"
@@ -122,7 +122,7 @@ func TestProviderDialogRejectsStaleSameIDOwnerToggle(t *testing.T) {
 	require.Equal(t, ownerA.Owner(), dialog.items[0].owner)
 
 	workspace.cfg = ownerActionConfig(ownerB)
-	action, ok := dialog.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter}).(ActionCmd)
+	action, ok := dialog.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter}).(ActionCmd)
 	require.True(t, ok)
 	require.Empty(t, workspace.fields)
 	message, ok := action.Cmd().(util.InfoMsg)
@@ -141,7 +141,7 @@ func TestModelDialogRetainsOwnerAndRejectsSameIDReplacement(t *testing.T) {
 	require.NoError(t, err)
 
 	workspace.cfg = ownerActionConfig(ownerB)
-	action, ok := dialog.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter}).(ActionSelectModel)
+	action, ok := dialog.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter}).(ActionSelectModel)
 	require.True(t, ok)
 	require.Equal(t, ownerA.Owner(), action.ProviderOwner)
 	require.True(t, action.ProviderOwnerSet)
@@ -199,18 +199,18 @@ func TestAPIKeyDialogNeverPersistsOrContinuesDirectly(t *testing.T) {
 	require.Nil(t, cmd)
 	input.SetPresentation(APIKeyPresentation{Editable: true})
 	input.input.SetValue("synthetic-key")
-	action, ok := input.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter}).(ActionAPIKeyCheck)
+	action, ok := input.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter}).(ActionAPIKeyCheck)
 	require.True(t, ok)
 	require.Same(t, input, action.Dialog)
 	require.Equal(t, "synthetic-key", input.TakeSource())
 	require.Empty(t, input.input.Value())
-	input.HandleMsg(tea.PasteMsg{Content: "replacement-key"})
+	input.HandleMsg(tuiloop.PasteMsg{Content: "replacement-key"})
 	require.Empty(t, input.input.Value())
 	workspace.cfg = ownerActionConfig(ownerB)
 	input.SetPresentation(APIKeyPresentation{Save: true})
-	_, ok = input.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter}).(ActionAPIKeySave)
+	_, ok = input.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter}).(ActionAPIKeySave)
 	require.True(t, ok)
-	_, ok = input.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEscape}).(ActionClose)
+	_, ok = input.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEscape}).(ActionClose)
 	require.True(t, ok, "Escape must never save or continue")
 	require.Empty(t, workspace.apiKeyCredentials)
 }

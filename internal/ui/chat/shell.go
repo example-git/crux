@@ -5,8 +5,8 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"charm.land/lipgloss/v2"
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/example-git/crux/internal/ui/anim"
@@ -122,7 +122,7 @@ func (s *ShellItem) FilterValue() string { return s.command }
 func (s *ShellItem) Finished() bool      { return !s.pending }
 
 // StartAnimation starts the spinner animation for pending shell items.
-func (s *ShellItem) StartAnimation() tea.Cmd {
+func (s *ShellItem) StartAnimation() tuiloop.Cmd {
 	if !s.pending {
 		return nil
 	}
@@ -130,7 +130,7 @@ func (s *ShellItem) StartAnimation() tea.Cmd {
 }
 
 // Animate advances the spinner animation for pending shell items.
-func (s *ShellItem) Animate(msg anim.StepMsg) tea.Cmd {
+func (s *ShellItem) Animate(msg anim.StepMsg) tuiloop.Cmd {
 	if !s.pending {
 		return nil
 	}
@@ -160,7 +160,7 @@ func (s *ShellItem) HandleMouseClick(btn ansi.MouseButton, x, y int) bool {
 }
 
 // HandleKeyEvent implements KeyEventHandler for copy and horizontal scrolling.
-func (s *ShellItem) HandleKeyEvent(key tea.KeyMsg) (bool, tea.Cmd) {
+func (s *ShellItem) HandleKeyEvent(key tuiloop.KeyMsg) (bool, tuiloop.Cmd) {
 	switch k := key.String(); k {
 	case "c", "y":
 		text := "$ " + s.command + "\n" + ansi.Strip(s.output.String())
@@ -238,7 +238,7 @@ func (s *ShellItem) ToggleExpanded() bool {
 
 func (s *ShellItem) RawRender(width int) string {
 	raw := s.rawRenderUnstyled(width)
-	return s.renderHighlighted(raw, cappedMessageWidth(width), lipgloss.Height(raw))
+	return s.renderHighlighted(raw, cappedMessageWidth(width), termstyle.Height(raw))
 }
 
 func (s *ShellItem) rawRenderUnstyled(width int) string {

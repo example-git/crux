@@ -5,8 +5,8 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/ui/common"
 	"github.com/example-git/crux/internal/ui/dialog"
 	"github.com/example-git/crux/internal/ui/styles"
@@ -22,9 +22,9 @@ func TestStatusHelpUsesExtraTerminalSpace(t *testing.T) {
 		require.NoError(t, err)
 		m := p.ui
 		m.status.ClearInfoMsg()
-		for _, code := range []rune{tea.KeyLeft, tea.KeyRight} {
-			m.handleKeyPressMsg(tea.KeyPressMsg{Code: code, Mod: tea.ModCtrl})
-			screen := uv.NewScreenBuffer(width, 40)
+		for _, code := range []rune{tuiloop.KeyLeft, tuiloop.KeyRight} {
+			m.handleKeyPressMsg(tuiloop.KeyPressMsg{Code: code, Mod: tuiloop.ModCtrl})
+			screen := termbuf.NewScreenBuffer(width, 40)
 			m.Draw(screen, screen.Bounds())
 			style := m.com.Styles.Status.Help
 			available := width - style.GetHorizontalFrameSize()
@@ -36,8 +36,8 @@ func TestStatusHelpUsesExtraTerminalSpace(t *testing.T) {
 				require.Greater(t, ansi.StringWidth(view), ansi.StringWidth(old))
 				require.Contains(t, ansi.Strip(view), m.keyMap.Sessions.Help().Desc)
 			}
-			expected := uv.NewScreenBuffer(width, 1)
-			uv.NewStyledString(style.Render(view)).Draw(expected, expected.Bounds())
+			expected := termbuf.NewScreenBuffer(width, 1)
+			termbuf.NewStyledString(style.Render(view)).Draw(expected, expected.Bounds())
 			for x := 0; x < ansi.StringWidth(style.Render(view)); x++ {
 				require.Equal(t, expected.CellAt(x, 0), screen.CellAt(x, m.layout.status.Min.Y), "width=%d compact=%t x=%d", width, m.isCompact, x)
 			}
@@ -52,8 +52,8 @@ func TestNotificationDrawSpansTerminalWidth(t *testing.T) {
 		_, err = p.Render(PreviewOptions{Example: "tool-bash", Model: "dummy-coder", Scenario: "working", Cols: width, Rows: 40})
 		require.NoError(t, err)
 		m := p.ui
-		for _, code := range []rune{tea.KeyLeft, tea.KeyRight} {
-			m.handleKeyPressMsg(tea.KeyPressMsg{Code: code, Mod: tea.ModCtrl})
+		for _, code := range []rune{tuiloop.KeyLeft, tuiloop.KeyRight} {
+			m.handleKeyPressMsg(tuiloop.KeyPressMsg{Code: code, Mod: tuiloop.ModCtrl})
 			for _, msg := range []util.InfoMsg{
 				{Type: util.InfoTypeInfo, Msg: "Copied"},
 				{Type: util.InfoTypeSuccess, Msg: "Saved"},
@@ -62,12 +62,12 @@ func TestNotificationDrawSpansTerminalWidth(t *testing.T) {
 				{Type: util.InfoTypeUpdate, Msg: "Update available"},
 			} {
 				m.status.SetInfoMsg(msg)
-				screen := uv.NewScreenBuffer(width, 40)
+				screen := termbuf.NewScreenBuffer(width, 40)
 				m.Draw(screen, screen.Bounds())
 				require.Equal(t, 0, m.layout.status.Min.X)
 				require.Equal(t, width, m.layout.status.Max.X)
-				expected := uv.NewScreenBuffer(width, 1)
-				uv.NewStyledString(m.status.renderInfo(width)).Draw(expected, expected.Bounds())
+				expected := termbuf.NewScreenBuffer(width, 1)
+				termbuf.NewStyledString(m.status.renderInfo(width)).Draw(expected, expected.Bounds())
 				for x := 0; x < width; x++ {
 					require.Equal(t, expected.CellAt(x, 0), screen.CellAt(x, m.layout.status.Min.Y), "width=%d compact=%t type=%v x=%d", width, m.isCompact, msg.Type, x)
 				}
@@ -89,11 +89,11 @@ func TestStatusInfoFillsButDoesNotExceedViewport(t *testing.T) {
 }
 
 type boundedStatusScreen struct {
-	uv.ScreenBuffer
-	bounds uv.Rectangle
+	termbuf.ScreenBuffer
+	bounds termbuf.Rectangle
 }
 
-func (s boundedStatusScreen) Bounds() uv.Rectangle {
+func (s boundedStatusScreen) Bounds() termbuf.Rectangle {
 	return s.bounds
 }
 
@@ -105,20 +105,20 @@ func TestStatusDrawUsesVisibleScreenBounds(t *testing.T) {
 	status.SetHideHelp(true)
 	status.SetInfoMsg(util.NewInfoMsg("Copied"))
 	screen := boundedStatusScreen{
-		ScreenBuffer: uv.ScreenBuffer{
-			RenderBuffer: uv.NewRenderBuffer(120, 1),
+		ScreenBuffer: termbuf.ScreenBuffer{
+			RenderBuffer: termbuf.NewRenderBuffer(120, 1),
 			Method:       ansi.GraphemeWidth,
 		},
-		bounds: uv.Rect(0, 0, 20, 1),
+		bounds: termbuf.Rect(0, 0, 20, 1),
 	}
 
-	status.Draw(screen, uv.Rect(0, 0, 120, 1))
+	status.Draw(screen, termbuf.Rect(0, 0, 120, 1))
 
 	require.False(t, screen.CellAt(19, 0).IsZero())
 	for x := 20; x < 120; x++ {
 		cell := screen.CellAt(x, 0)
 		untouched := cell == nil || cell.IsZero() ||
-			cell.Content == " " && cell.Width == 1 && cell.Style == (uv.Style{})
+			cell.Content == " " && cell.Width == 1 && cell.Style == (termbuf.Style{})
 		require.True(t, untouched, "cell %d", x)
 	}
 }

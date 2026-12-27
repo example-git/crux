@@ -3,7 +3,7 @@ package chat
 import (
 	"strings"
 
-	"charm.land/glamour/v2"
+	"github.com/example-git/crux/foundation/mdrender"
 )
 
 // openFenceTail is how much of an open code block a flush re-renders before
@@ -24,7 +24,7 @@ type openFence struct {
 // renderOpenFence renders trail, the text after stablePrefix, when it ends
 // inside a long open code block. It reports false when trail does not, and the
 // caller must then render trail whole.
-func (s *streamingMarkdown) renderOpenFence(trail string, renderer *glamour.TermRenderer) (string, bool) {
+func (s *streamingMarkdown) renderOpenFence(trail string, renderer *mdrender.TermRenderer) (string, bool) {
 	rest, extends := strings.CutPrefix(trail, s.fence.text)
 	bodyStart := 0
 	if s.fence.text == "" {
@@ -56,14 +56,14 @@ func (s *streamingMarkdown) renderOpenFence(trail string, renderer *glamour.Term
 	if !ok {
 		return "", false
 	}
-	combined := trimGlamourMargins(s.fence.render + tail)
+	combined := trimMarkdownMargins(s.fence.render + tail)
 	if s.stablePrefixRender == "" {
 		return combined, true
 	}
 	return glueRenders(s.stablePrefixRender, combined), true
 }
 
-func (s *streamingMarkdown) renderFenceChunk(chunk string, renderer *glamour.TermRenderer) (string, bool) {
+func (s *streamingMarkdown) renderFenceChunk(chunk string, renderer *mdrender.TermRenderer) (string, bool) {
 	if s.fence.text == "" {
 		out, err := renderMarkdownFragment(chunk, renderer)
 		return out, err == nil
@@ -72,7 +72,7 @@ func (s *streamingMarkdown) renderFenceChunk(chunk string, renderer *glamour.Ter
 	if err != nil {
 		return "", false
 	}
-	return trimGlamourMargins(out) + "\n", true
+	return trimMarkdownMargins(out) + "\n", true
 }
 
 // findOpenFence returns the line opening the code block text ends in and the

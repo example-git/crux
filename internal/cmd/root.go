@@ -21,14 +21,14 @@ import (
 	"strings"
 	"time"
 
-	fang "charm.land/fang/v2"
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/exp/charmtone"
 	"github.com/charmbracelet/x/term"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/clihelp"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/app"
 	"github.com/example-git/crux/internal/client"
 	"github.com/example-git/crux/internal/config"
@@ -121,6 +121,14 @@ crux --session {session-id}
 
 # Continue the most recent session
 crux --continue
+
+# Set up a remote server host and pair a client
+crux server setup
+crux connect box --pair SETUP_CODE
+
+# Open the remote workspace browser or force local mode
+crux connect box
+crux --local
   `,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if shouldOpenServerMenu(cmd, args) {
@@ -164,13 +172,13 @@ func runWorkspaceTUIWithPrompt(ctx context.Context, ws workspace.Workspace, sess
 	com := common.DefaultCommon(ws)
 	model := ui.New(com, sessionID, continueLast, initialPrompt)
 	inputFilter := ui.NewFilter()
-	var environment uv.Environ = os.Environ()
-	program := tea.NewProgram(
+	var environment termbuf.Environ = os.Environ()
+	program := tuiloop.NewProgram(
 		model,
-		tea.WithEnvironment(environment),
-		tea.WithContext(ctx),
-		tea.WithFilter(inputFilter.Filter),
-		tea.WithInputCoalescer(inputFilter.Coalesce),
+		tuiloop.WithEnvironment(environment),
+		tuiloop.WithContext(ctx),
+		tuiloop.WithFilter(inputFilter.Filter),
+		tuiloop.WithInputCoalescer(inputFilter.Coalesce),
 	)
 	go ws.Subscribe(program)
 	if _, err := program.Run(); err != nil {
@@ -207,7 +215,7 @@ func shouldOpenServerMenu(cmd *cobra.Command, args []string) bool {
 	return true
 }
 
-var heartbit = lipgloss.NewStyle().Foreground(charmtone.Dolly).SetString(`
+var heartbit = termstyle.NewStyle().Foreground(charmtone.Dolly).SetString(`
     ▄▄▄▄▄▄▄▄    ▄▄▄▄▄▄▄▄
   ███████████  ███████████
 ████████████████████████████
@@ -239,15 +247,15 @@ func printSessionResume(model *ui.UI) {
 	hasSession := sess != nil && sess.ID != ""
 
 	tw, _, _ := term.GetSize(os.Stdout.Fd())
-	style := lipgloss.NewStyle().Padding(1, 3)
+	style := termstyle.NewStyle().Padding(1, 3)
 	contentWidth := tw - style.GetHorizontalFrameSize()
 
-	info := cruxLogo + "\n" + lipgloss.NewStyle().Width(contentWidth).Render(randomExitMessage())
+	info := cruxLogo + "\n" + termstyle.NewStyle().Width(contentWidth).Render(randomExitMessage())
 
 	if hasSession {
 		title := strings.ReplaceAll(sess.Title, "\n", " ")
 
-		labelWidth := lipgloss.Width("Session  ")
+		labelWidth := termstyle.Width("Session  ")
 		titleWidth := contentWidth - labelWidth
 		if titleWidth > 0 {
 			title = ansi.Truncate(title, titleWidth, "…")
@@ -268,8 +276,8 @@ const defaultVersionTemplate = `{{with .DisplayName}}{{printf "%s " .}}{{end}}{{
 `
 
 func sessionResumeLines(t styles.Styles, title, hash string) (string, string) {
-	sessionLine := lipgloss.NewStyle().Foreground(t.Logo.TitleColorA).Render("Session  ") + title
-	continueLine := lipgloss.NewStyle().Foreground(t.Logo.TitleColorB).Render("Continue ") + "crux -s " + hash
+	sessionLine := termstyle.NewStyle().Foreground(t.Logo.TitleColorA).Render("Session  ") + title
+	continueLine := termstyle.NewStyle().Foreground(t.Logo.TitleColorB).Render("Continue ") + "crux -s " + hash
 	return sessionLine, continueLine
 }
 
@@ -341,9 +349,9 @@ var exitMessages = []string{
 
 var glowFedRE = regexp.MustCompile(`(?i)\b(?:glow\w*|fed\w*)\b`)
 
-var nuclearGreenStyle = lipgloss.NewStyle().
+var nuclearGreenStyle = termstyle.NewStyle().
 	Bold(true).
-	Foreground(lipgloss.Color("#39FF14"))
+	Foreground(termstyle.Color("#39FF14"))
 
 func styleExitMessage(msg string) string {
 	return glowFedRE.ReplaceAllStringFunc(msg, func(match string) string {
@@ -380,11 +388,11 @@ func Execute() {
 		_, _ = w.WriteString(heartbit.String())
 		rootCmd.SetVersionTemplate(b.String() + "\n" + defaultVersionTemplate)
 	}
-	if err := fang.Execute(
+	if err := clihelp.Execute(
 		context.Background(),
 		rootCmd,
-		fang.WithVersion(version.Version),
-		fang.WithNotifySignal(os.Interrupt),
+		clihelp.WithVersion(version.Version),
+		clihelp.WithNotifySignal(os.Interrupt),
 	); err != nil {
 		os.Exit(1)
 	}
@@ -396,7 +404,7 @@ func supportsProgressBar() bool {
 	if !term.IsTerminal(os.Stderr.Fd()) {
 		return false
 	}
-	return common.SupportsProgressBar(uv.Environ(os.Environ()), "")
+	return common.SupportsProgressBar(termbuf.Environ(os.Environ()), "")
 }
 
 // useClientServer returns true when the client/server architecture is
@@ -604,8 +612,8 @@ func runServerMenu(cmd *cobra.Command) error {
 		model.SetConnection(saved.Name, saved.Address)
 		model.SetError(menuError)
 		menuError = nil
-		var environment uv.Environ = os.Environ()
-		program := tea.NewProgram(model, tea.WithEnvironment(environment), tea.WithContext(cmd.Context()))
+		var environment termbuf.Environ = os.Environ()
+		program := tuiloop.NewProgram(model, tuiloop.WithEnvironment(environment), tuiloop.WithContext(cmd.Context()))
 		if _, err := program.Run(); err != nil {
 			return fmt.Errorf("run server workspace menu: %w", err)
 		}

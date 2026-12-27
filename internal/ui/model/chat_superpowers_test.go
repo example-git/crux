@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"github.com/charmbracelet/x/ansi"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/agent/tools"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/csync"
@@ -60,7 +60,7 @@ func TestChatTranscriptSearchMatchesAndCycles(t *testing.T) {
 	require.Equal(t, "m3", ui.chat.SelectedMessageID())
 
 	// While typing in `/` search input, ^n (ctrl+n) wraps forward to m1 without mutating input or opening a new session.
-	ui.handleKeyPressMsg(tea.KeyPressMsg{Code: 'n', Mod: tea.ModCtrl})
+	ui.handleKeyPressMsg(tuiloop.KeyPressMsg{Code: 'n', Mod: tuiloop.ModCtrl})
 	require.True(t, ui.chatSearchActive)
 	require.Equal(t, "target", ui.chatSearchInput.Value())
 	require.Equal(t, 0, ui.chatSearchIdx)
@@ -68,14 +68,14 @@ func TestChatTranscriptSearchMatchesAndCycles(t *testing.T) {
 	require.False(t, ui.dialog.HasDialogs())
 
 	// While typing in `/` search input, ^N (ctrl+shift+n) steps backward to m3 without mutating input.
-	ui.handleKeyPressMsg(tea.KeyPressMsg{Code: 'n', ShiftedCode: 'N', Mod: tea.ModCtrl | tea.ModShift})
+	ui.handleKeyPressMsg(tuiloop.KeyPressMsg{Code: 'n', ShiftedCode: 'N', Mod: tuiloop.ModCtrl | tuiloop.ModShift})
 	require.True(t, ui.chatSearchActive)
 	require.Equal(t, "target", ui.chatSearchInput.Value())
 	require.Equal(t, 2, ui.chatSearchIdx)
 	require.Equal(t, "m3", ui.chat.SelectedMessageID())
 
 	// Stepping backward with ^p (legacy fallback) steps to m2 without opening Commands dialog.
-	ui.handleKeyPressMsg(tea.KeyPressMsg{Code: 'p', Mod: tea.ModCtrl})
+	ui.handleKeyPressMsg(tuiloop.KeyPressMsg{Code: 'p', Mod: tuiloop.ModCtrl})
 	require.True(t, ui.chatSearchActive)
 	require.Equal(t, "target", ui.chatSearchInput.Value())
 	require.Equal(t, 1, ui.chatSearchIdx)
@@ -83,33 +83,33 @@ func TestChatTranscriptSearchMatchesAndCycles(t *testing.T) {
 	require.False(t, ui.dialog.HasDialogs())
 
 	// Search bar hint advertises ^n/^N navigation while active.
-	searchBarScr := uv.NewScreenBuffer(80, 1)
+	searchBarScr := termbuf.NewScreenBuffer(80, 1)
 	ui.drawChatSearchBar(searchBarScr, searchBarScr.Bounds())
 	require.Contains(t, ansi.Strip(searchBarScr.Render()), "^n/^N")
 
 	// Pressing Enter locks the query; ^n/^N and n/N continue navigating matches.
-	ui.handleKeyPressMsg(tea.KeyPressMsg{Code: tea.KeyEnter})
+	ui.handleKeyPressMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})
 	require.False(t, ui.chatSearchActive)
 	require.Equal(t, "target", ui.chatSearchQuery)
 
-	ui.handleKeyPressMsg(tea.KeyPressMsg{Code: 'n', Mod: tea.ModCtrl})
+	ui.handleKeyPressMsg(tuiloop.KeyPressMsg{Code: 'n', Mod: tuiloop.ModCtrl})
 	require.Equal(t, 2, ui.chatSearchIdx)
 	require.Equal(t, "m3", ui.chat.SelectedMessageID())
 
-	ui.handleKeyPressMsg(tea.KeyPressMsg{Code: 'n', ShiftedCode: 'N', Mod: tea.ModCtrl | tea.ModShift})
+	ui.handleKeyPressMsg(tuiloop.KeyPressMsg{Code: 'n', ShiftedCode: 'N', Mod: tuiloop.ModCtrl | tuiloop.ModShift})
 	require.Equal(t, 1, ui.chatSearchIdx)
 	require.Equal(t, "m2", ui.chat.SelectedMessageID())
 
-	ui.handleKeyPressMsg(tea.KeyPressMsg{Code: 'n', Text: "n"})
+	ui.handleKeyPressMsg(tuiloop.KeyPressMsg{Code: 'n', Text: "n"})
 	require.Equal(t, 2, ui.chatSearchIdx)
 	require.Equal(t, "m3", ui.chat.SelectedMessageID())
 
-	ui.handleKeyPressMsg(tea.KeyPressMsg{Code: 'n', ShiftedCode: 'N', Text: "N", Mod: tea.ModShift})
+	ui.handleKeyPressMsg(tuiloop.KeyPressMsg{Code: 'n', ShiftedCode: 'N', Text: "N", Mod: tuiloop.ModShift})
 	require.Equal(t, 1, ui.chatSearchIdx)
 	require.Equal(t, "m2", ui.chat.SelectedMessageID())
 
 	// Pressing Esc clears the search state.
-	ui.handleKeyPressMsg(tea.KeyPressMsg{Code: tea.KeyEscape})
+	ui.handleKeyPressMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEscape})
 	require.False(t, ui.chatSearchActive)
 	require.Empty(t, ui.chatSearchQuery)
 	require.Empty(t, ui.chatSearchMatches)
@@ -183,7 +183,7 @@ func TestSubagentBreadcrumbRendering(t *testing.T) {
 	ui.session = &session.Session{ID: "child-1", Title: "Parser Audit"}
 	ui.parentSessionStack = []sessionBreadcrumb{{sessionID: "parent-1", title: "Main Refactor"}}
 
-	scr := uv.NewScreenBuffer(80, 1)
+	scr := termbuf.NewScreenBuffer(80, 1)
 	ui.drawSubagentBreadcrumbBar(scr, scr.Bounds())
 	rendered := ansi.Strip(scr.Render())
 	require.Contains(t, rendered, "MAIN REFACTOR")
@@ -200,7 +200,7 @@ func sameColor(a, b color.Color) bool {
 	return ar == br && ag == bg && ab == bb && aa == ba
 }
 
-func collectCellsWithBg(scr uv.ScreenBuffer, bg color.Color) []string {
+func collectCellsWithBg(scr termbuf.ScreenBuffer, bg color.Color) []string {
 	var runs []string
 	for y := range scr.Height() {
 		var cur strings.Builder
@@ -262,8 +262,8 @@ func TestChatTranscriptSearchRendersVisibleHighlightCellsAfterMouseClick(t *test
 		chat.NewAssistantInfoItem(ui.com.Styles, msg3, cfg, time.Unix(now, 0)),
 	)
 
-	draw := func() uv.ScreenBuffer {
-		scr := uv.NewScreenBuffer(80, 20)
+	draw := func() termbuf.ScreenBuffer {
+		scr := termbuf.NewScreenBuffer(80, 20)
 		scr.Method = ansi.GraphemeWidth
 		ui.chat.Draw(scr, scr.Bounds())
 		return scr
@@ -296,20 +296,20 @@ func TestChatTranscriptSearchRendersVisibleHighlightCellsAfterMouseClick(t *test
 
 	// Step with ^n and ^N: active highlight must move cleanly and remain exactly "target".
 	firstActiveIdx := ui.chatSearchIdx
-	ui.handleKeyPressMsg(tea.KeyPressMsg{Code: 'n', Mod: tea.ModCtrl})
+	ui.handleKeyPressMsg(tuiloop.KeyPressMsg{Code: 'n', Mod: tuiloop.ModCtrl})
 	require.NotEqual(t, firstActiveIdx, ui.chatSearchIdx)
 	scr = draw()
 	require.Equal(t, []string{"target"}, collectCellsWithBg(scr, activeBg))
 	require.Equal(t, []string{"target", "target", "target"}, collectCellsWithBg(scr, passiveBg))
 
-	ui.handleKeyPressMsg(tea.KeyPressMsg{Code: 'n', ShiftedCode: 'N', Mod: tea.ModCtrl | tea.ModShift})
+	ui.handleKeyPressMsg(tuiloop.KeyPressMsg{Code: 'n', ShiftedCode: 'N', Mod: tuiloop.ModCtrl | tuiloop.ModShift})
 	require.Equal(t, firstActiveIdx, ui.chatSearchIdx)
 	scr = draw()
 	require.Equal(t, []string{"target"}, collectCellsWithBg(scr, activeBg))
 	require.Equal(t, []string{"target", "target", "target"}, collectCellsWithBg(scr, passiveBg))
 
 	// Pressing Esc clears all search highlight cells.
-	ui.handleKeyPressMsg(tea.KeyPressMsg{Code: tea.KeyEscape})
+	ui.handleKeyPressMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEscape})
 	scr = draw()
 	require.Empty(t, collectCellsWithBg(scr, activeBg))
 	require.Empty(t, collectCellsWithBg(scr, passiveBg))

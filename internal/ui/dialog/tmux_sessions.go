@@ -4,11 +4,11 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/example-git/crux/foundation/bubbles/help"
-	"github.com/example-git/crux/foundation/bubbles/key"
-	"github.com/example-git/crux/foundation/bubbles/textinput"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/tuiloop"
+	"github.com/example-git/crux/foundation/tuiwidgets/help"
+	"github.com/example-git/crux/foundation/tuiwidgets/key"
+	"github.com/example-git/crux/foundation/tuiwidgets/textinput"
 	"github.com/example-git/crux/internal/tmuxsession"
 	"github.com/example-git/crux/internal/ui/common"
 	"github.com/example-git/crux/internal/ui/list"
@@ -80,20 +80,20 @@ func (t *TmuxSessions) ID() string {
 	return TmuxSessionsID
 }
 
-func (t *TmuxSessions) InitialCmd() tea.Cmd {
-	return func() tea.Msg {
+func (t *TmuxSessions) InitialCmd() tuiloop.Cmd {
+	return func() tuiloop.Msg {
 		sessions, err := tmuxsession.Discover(context.Background())
 		return tmuxSessionsLoadedMsg{sessions: sessions, err: err}
 	}
 }
 
-func (t *TmuxSessions) HandleMsg(msg tea.Msg) Action {
+func (t *TmuxSessions) HandleMsg(msg tuiloop.Msg) Action {
 	switch msg := msg.(type) {
 	case tmuxSessionsLoadedMsg:
 		t.loaded = true
 		t.loadErr = msg.err
 		t.setItems(msg.sessions)
-	case tea.KeyPressMsg:
+	case tuiloop.KeyPressMsg:
 		switch {
 		case key.Matches(msg, t.keyMap.Close):
 			return ActionClose{}
@@ -117,7 +117,7 @@ func (t *TmuxSessions) HandleMsg(msg tea.Msg) Action {
 				return ActionAttachTmuxSession{Session: item.session}
 			}
 		default:
-			var command tea.Cmd
+			var command tuiloop.Cmd
 			t.input, command = t.input.Update(msg)
 			t.list.SetFilter(t.input.Value())
 			t.list.ScrollToTop()
@@ -128,11 +128,11 @@ func (t *TmuxSessions) HandleMsg(msg tea.Msg) Action {
 	return nil
 }
 
-func (t *TmuxSessions) Cursor() *tea.Cursor {
+func (t *TmuxSessions) Cursor() *tuiloop.Cursor {
 	return InputCursor(t.com.Styles, t.input.Cursor())
 }
 
-func (t *TmuxSessions) Draw(screen uv.Screen, area uv.Rectangle) *tea.Cursor {
+func (t *TmuxSessions) Draw(screen termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
 	styles := t.com.Styles
 	width := max(0, min(tmuxSessionsDialogMaxWidth, area.Dx()-styles.Dialog.View.GetHorizontalBorderSize()))
 	height := max(0, min(tmuxSessionsDialogMaxHeight, area.Dy()-styles.Dialog.View.GetVerticalBorderSize()))

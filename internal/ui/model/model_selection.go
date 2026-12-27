@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/session"
 	"github.com/example-git/crux/internal/ui/dialog"
@@ -39,7 +39,7 @@ type modelSelectionCompletedMsg struct {
 	err                           error
 }
 
-func (m *UI) enqueueModelSelection(selection dialog.ActionSelectModel, control, notice string) tea.Cmd {
+func (m *UI) enqueueModelSelection(selection dialog.ActionSelectModel, control, notice string) tuiloop.Cmd {
 	selection.Model = selection.Model.Clone()
 	operation := &modelSelectionOperation{workspace: m.com.Workspace, generation: m.modelSelectionGen, selection: selection, onboarding: m.state == uiOnboarding, control: control, notice: notice}
 	if m.session != nil {
@@ -61,10 +61,10 @@ func (m *UI) enqueueModelSelection(selection dialog.ActionSelectModel, control, 
 	return runModelSelection(operation)
 }
 
-func runModelSelection(operation *modelSelectionOperation) tea.Cmd {
+func runModelSelection(operation *modelSelectionOperation) tuiloop.Cmd {
 	// Everything below reads the captured operation and workspace. It never reads
 	// or mutates the UI, even when the user replaces the current workspace.
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		result := modelSelectionCompletedMsg{operation: operation, notice: operation.notice}
 		selection, ws := operation.selection, operation.workspace
 		cfg := ws.Config()
@@ -160,18 +160,18 @@ func runModelSelection(operation *modelSelectionOperation) tea.Cmd {
 	}
 }
 
-func (m *UI) completeModelSelection(result modelSelectionCompletedMsg) tea.Cmd {
+func (m *UI) completeModelSelection(result modelSelectionCompletedMsg) tuiloop.Cmd {
 	operation := result.operation
 	if operation == nil {
 		return nil
 	}
-	var cmds []tea.Cmd
+	var cmds []tuiloop.Cmd
 	if result.err != nil {
 		cmds = append(cmds, util.ReportError(result.err))
 	}
 	lane := m.modelSelectionLanes[operation.workspace]
 	if lane == nil || lane.active != operation {
-		return tea.Batch(cmds...)
+		return tuiloop.Batch(cmds...)
 	}
 	lane.active = nil
 	// Always release the originating workspace lane, including stale and failed
@@ -184,10 +184,10 @@ func (m *UI) completeModelSelection(result modelSelectionCompletedMsg) tea.Cmd {
 		delete(m.modelSelectionLanes, operation.workspace)
 	}
 	if operation.workspace != m.com.Workspace || operation.generation != m.modelSelectionGen {
-		return tea.Batch(cmds...)
+		return tuiloop.Batch(cmds...)
 	}
 	if result.err != nil {
-		return tea.Batch(cmds...)
+		return tuiloop.Batch(cmds...)
 	}
 	if result.session != nil && m.session != nil && m.session.ID == result.session.ID {
 		m.session = result.session
@@ -217,10 +217,10 @@ func (m *UI) completeModelSelection(result modelSelectionCompletedMsg) tea.Cmd {
 	if result.modelType == config.SelectedModelTypeLarge {
 		cmds = append(cmds, m.fetchProviderUsageFor(result.providerID))
 	}
-	return tea.Batch(cmds...)
+	return tuiloop.Batch(cmds...)
 }
 
-func (m *UI) queueModelControl(control, effort string) tea.Cmd {
+func (m *UI) queueModelControl(control, effort string) tuiloop.Cmd {
 	cfg := m.com.Config()
 	if cfg == nil {
 		return util.ReportError(errors.New("configuration not found"))

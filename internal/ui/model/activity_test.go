@@ -6,10 +6,10 @@ import (
 	"strings"
 	"testing"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/proto"
 	"github.com/example-git/crux/internal/workspace"
 	"github.com/stretchr/testify/require"
@@ -107,7 +107,7 @@ func TestEditorAccentUsesProviderGradientWithThemeFallback(t *testing.T) {
 	fallback := ui.com.Styles.Logo.TitleColorB
 	require.Equal(t, fallback, ui.editorAccent())
 
-	providerAccent := lipgloss.Color("#123456")
+	providerAccent := termstyle.Color("#123456")
 	ui.brand = &providerBrand{GradB: providerAccent}
 	require.Equal(t, providerAccent, ui.editorAccent())
 }
@@ -115,7 +115,7 @@ func TestEditorAccentUsesProviderGradientWithThemeFallback(t *testing.T) {
 func TestEditorFrameKeepsStatusAtTopRight(t *testing.T) {
 	t.Parallel()
 
-	line := renderEditorFrameLine(30, "attachment", "memory updating", "─", lipgloss.Color("#123456"), lipgloss.Color("#151515"))
+	line := renderEditorFrameLine(30, "attachment", "memory updating", "─", termstyle.Color("#123456"), termstyle.Color("#151515"))
 	require.Equal(t, 30, ansi.StringWidth(line))
 	require.Equal(t, "attachment──── memory updating", ansi.Strip(line))
 	require.True(t, strings.HasSuffix(ansi.Strip(line), "memory updating"))
@@ -150,7 +150,7 @@ func TestEditorOutlineSurvivesGrowthAndShrink(t *testing.T) {
 				u.textarea.SetValue(value)
 				u.textarea.MoveToEnd()
 				u.handleTextareaHeightChange(previous)
-				screen := uv.NewScreenBuffer(width, height)
+				screen := termbuf.NewScreenBuffer(width, height)
 				u.Draw(screen, screen.Bounds())
 				area := u.layout.editor
 				require.Equal(t, u.textarea.Height()+2, area.Dy(), "width=%d height=%d input=%d", width, height, len(value))
@@ -177,11 +177,11 @@ func TestEditorOutlineSurvivesNativeInputAndResize(t *testing.T) {
 	u.textarea.Focus()
 	_, _ = u.Update(openEditorMsg{Text: ""})
 	value := strings.Repeat("wrapped input text ", 30)
-	_, _ = u.Update(tea.PasteMsg{Content: value})
+	_, _ = u.Update(tuiloop.PasteMsg{Content: value})
 	require.Equal(t, value, u.textarea.Value())
 	for _, size := range [][2]int{{65, 15}, {120, 45}, {45, 20}, {160, 25}, {65, 15}} {
-		_, _ = u.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
-		screen := uv.NewScreenBuffer(size[0], size[1])
+		_, _ = u.Update(tuiloop.WindowSizeMsg{Width: size[0], Height: size[1]})
+		screen := termbuf.NewScreenBuffer(size[0], size[1])
 		u.Draw(screen, screen.Bounds())
 		area := u.layout.editor
 		require.Equal(t, u.textarea.Height()+2, area.Dy())
@@ -192,7 +192,7 @@ func TestEditorOutlineSurvivesNativeInputAndResize(t *testing.T) {
 		require.Equal(t, value, u.textarea.Value())
 	}
 	_, _ = u.Update(openEditorMsg{Text: ""})
-	screen := uv.NewScreenBuffer(u.width, u.height)
+	screen := termbuf.NewScreenBuffer(u.width, u.height)
 	u.Draw(screen, screen.Bounds())
 	require.Equal(t, TextareaMinHeight+2, u.layout.editor.Dy())
 	require.Empty(t, u.textarea.Value())
@@ -215,8 +215,8 @@ func TestEditorRoundedFramePreservesBodyAndCursor(t *testing.T) {
 			view := u.renderEditorView(u.layout.editor.Dx())
 			lines := strings.Split(view, "\n")
 			w := u.layout.editor.Dx()
-			screen := uv.NewScreenBuffer(w, len(lines))
-			uv.NewStyledString(view).Draw(screen, screen.Bounds())
+			screen := termbuf.NewScreenBuffer(w, len(lines))
+			termbuf.NewStyledString(view).Draw(screen, screen.Bounds())
 			inside := color.RGBAModel.Convert(u.com.Styles.Background)
 			for y, line := range lines {
 				require.Equal(t, w, ansi.StringWidth(line))
@@ -245,7 +245,7 @@ func TestEditorRoundedFramePreservesBodyAndCursor(t *testing.T) {
 			require.Contains(t, ansi.Strip(view), "second line")
 			require.Equal(t, "first line\nsecond line", u.textarea.Value())
 			local := u.textarea.Cursor()
-			canvas := uv.NewScreenBuffer(u.width, u.height)
+			canvas := termbuf.NewScreenBuffer(u.width, u.height)
 			cursor := u.Draw(canvas, canvas.Bounds())
 			require.NotNil(t, cursor)
 			require.Equal(t, local.X+u.layout.editor.Min.X+1, cursor.X)

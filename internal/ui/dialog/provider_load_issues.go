@@ -6,10 +6,10 @@ import (
 	"strings"
 	"unicode"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/ui/common"
 )
@@ -24,7 +24,7 @@ type ProviderLoadIssues struct {
 	com               *common.Common
 	issues            []config.ProviderLoadIssue
 	scroll, maxScroll int
-	buttonCompositor  *lipgloss.Compositor
+	buttonCompositor  *termstyle.Compositor
 }
 
 func NewProviderLoadIssues(com *common.Common, issues []config.ProviderLoadIssue) *ProviderLoadIssues {
@@ -33,9 +33,9 @@ func NewProviderLoadIssues(com *common.Common, issues []config.ProviderLoadIssue
 
 func (*ProviderLoadIssues) ID() string { return ProviderLoadIssuesID }
 
-func (d *ProviderLoadIssues) HandleMsg(msg tea.Msg) Action {
+func (d *ProviderLoadIssues) HandleMsg(msg tuiloop.Msg) Action {
 	switch msg := msg.(type) {
-	case tea.KeyPressMsg:
+	case tuiloop.KeyPressMsg:
 		switch msg.String() {
 		case "enter", "esc", "ctrl+c", " ":
 			return ActionContinueProviderStartup{}
@@ -54,8 +54,8 @@ func (d *ProviderLoadIssues) HandleMsg(msg tea.Msg) Action {
 		}
 	case common.CoalescedWheelMsg:
 		d.scroll -= int(msg.DeltaY)
-	case tea.MouseClickMsg:
-		if msg.Button == uv.MouseLeft && common.HitButtonIndex(d.buttonCompositor, msg.X, msg.Y) == 0 {
+	case tuiloop.MouseClickMsg:
+		if msg.Button == termbuf.MouseLeft && common.HitButtonIndex(d.buttonCompositor, msg.X, msg.Y) == 0 {
 			return ActionContinueProviderStartup{}
 		}
 	}
@@ -63,7 +63,7 @@ func (d *ProviderLoadIssues) HandleMsg(msg tea.Msg) Action {
 	return nil
 }
 
-func (d *ProviderLoadIssues) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
+func (d *ProviderLoadIssues) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
 	t := d.com.Styles
 	frame := t.Dialog.View.Width(min(78, area.Dx()))
 	inner := max(1, min(78, area.Dx())-frame.GetHorizontalFrameSize())
@@ -83,20 +83,20 @@ func (d *ProviderLoadIssues) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor 
 		}
 		return r
 	}, ansi.Strip(strings.Join(parts, "\n\n")))
-	body := lipgloss.NewStyle().Width(inner).Padding(0, min(2, max(0, (inner-1)/2))).Render(plain)
+	body := termstyle.NewStyle().Width(inner).Padding(0, min(2, max(0, (inner-1)/2))).Render(plain)
 	lines := strings.Split(body, "\n")
 	buttonOpts := []common.ButtonOpts{{Text: "Continue", Selected: true}}
 	buttons := common.ButtonGroup(t, buttonOpts, " ")
-	if lipgloss.Width(buttons) > inner {
+	if termstyle.Width(buttons) > inner {
 		buttons = ansi.Truncate(buttons, inner, "")
 	}
 	help := ansi.Truncate("enter/esc continue · ↑/↓ scroll", inner, "")
-	height := max(0, area.Dy()-frame.GetVerticalFrameSize()-lipgloss.Height(title)-lipgloss.Height(buttons)-lipgloss.Height(help)-2)
+	height := max(0, area.Dy()-frame.GetVerticalFrameSize()-termstyle.Height(title)-termstyle.Height(buttons)-termstyle.Height(help)-2)
 	d.maxScroll = max(0, len(lines)-height)
 	d.scroll = max(0, min(d.scroll, d.maxScroll))
 	visible := strings.Join(lines[d.scroll:min(len(lines), d.scroll+height)], "\n")
 	view := frame.Render(strings.Join([]string{title, "", visible, "", buttons, help}, "\n"))
-	center := common.CenterRect(area, min(lipgloss.Width(view), area.Dx()), min(lipgloss.Height(view), area.Dy()))
+	center := common.CenterRect(area, min(termstyle.Width(view), area.Dx()), min(termstyle.Height(view), area.Dy()))
 	d.buttonCompositor = common.ButtonHitCompositorForView(t, buttonOpts, view, center.Min.X, center.Min.Y)
 	DrawCenter(scr, area, view)
 	return nil

@@ -5,10 +5,10 @@ import (
 	"maps"
 	"strings"
 
-	"charm.land/lipgloss/v2"
-	"github.com/example-git/crux/foundation/bubbles/key"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
+	"github.com/example-git/crux/foundation/tuiwidgets/key"
 	"github.com/example-git/crux/internal/question"
 	"github.com/example-git/crux/internal/ui/styles"
 )
@@ -39,7 +39,7 @@ func NewMultiChoice(sty *styles.Styles, req question.Question) *MultiChoice {
 
 // HandleKey processes key events. Returns true when the user has
 // submitted or dismissed the question.
-func (d *MultiChoice) HandleKey(msg tea.KeyPressMsg) (bool, tea.Cmd) {
+func (d *MultiChoice) HandleKey(msg tuiloop.KeyPressMsg) (bool, tuiloop.Cmd) {
 	// Note editor takes priority when active.
 	if d.activeNoteKey != "" && d.noteEditor.Focused() {
 		cmd, handled := d.handleNoteKey(msg, d.keyClose, func() {
@@ -65,10 +65,10 @@ func (d *MultiChoice) HandleKey(msg tea.KeyPressMsg) (bool, tea.Cmd) {
 		}
 	}
 
-	if done, cmd, handled := d.handleFillInFocused(msg, d.keyDone, func() (bool, tea.Cmd) {
+	if done, cmd, handled := d.handleFillInFocused(msg, d.keyDone, func() (bool, tuiloop.Cmd) {
 		d.fillIn.Blur()
 		return false, nil
-	}, func() (bool, tea.Cmd) {
+	}, func() (bool, tuiloop.Cmd) {
 		val := strings.TrimSpace(d.fillIn.Value())
 		if val != "" {
 			d.answer(d.respond())
@@ -98,7 +98,7 @@ func (d *MultiChoice) HandleKey(msg tea.KeyPressMsg) (bool, tea.Cmd) {
 				d.fillIn.Focus()
 				return false, d.fillIn.Focus()
 			}
-			var cmd tea.Cmd
+			var cmd tuiloop.Cmd
 			d.fillIn, cmd = d.fillIn.Update(msg)
 			return false, cmd
 		}
@@ -162,7 +162,7 @@ func (d *MultiChoice) Height(width int) int { return d.height(width) }
 func (d *MultiChoice) HeightChanged() bool  { return d.heightChanged() }
 func (d *MultiChoice) SetFocused(f bool)    { d.setFocused(f) }
 func (d *MultiChoice) SetHover(x, y int)    { d.setHover(x, y) }
-func (d *MultiChoice) HandlePaste(msg tea.PasteMsg) tea.Cmd {
+func (d *MultiChoice) HandlePaste(msg tuiloop.PasteMsg) tuiloop.Cmd {
 	return d.handlePaste(msg)
 }
 
@@ -205,7 +205,7 @@ func (d *MultiChoice) HandleMouseClick(x, y int) (bool, bool) {
 
 // Draw renders the multi-choice question directly to screen.
 // Returns the cursor position relative to area, or nil.
-func (d *MultiChoice) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
+func (d *MultiChoice) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
 	fillPrefix := d.Styles.Editor.QuestionBody.Render("> ")
 	if strings.TrimSpace(d.fillIn.Value()) != "" {
 		fillPrefix = d.Styles.Editor.QuestionSelected.Render("> ")
@@ -223,7 +223,7 @@ func (d *MultiChoice) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 		if d.selected[i] {
 			check = d.Styles.Editor.QuestionCheckOn.Render() + " "
 		}
-		checkWidth := lipgloss.Width(check)
+		checkWidth := termstyle.Width(check)
 		barWidth := 2 // "┃ " or "  ", applied by buildLines
 		labelIndent := strings.Repeat(" ", checkWidth)
 		return check + style.Render(wrapIndent(ch.Label, innerWidth-barWidth-checkWidth, labelIndent))

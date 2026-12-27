@@ -1,10 +1,14 @@
 package webclient
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 
+	"github.com/example-git/crux/internal/connection"
 	"github.com/example-git/crux/internal/server"
 	"github.com/stretchr/testify/require"
 )
@@ -42,4 +46,38 @@ func TestMissingConnectionDoesNotUseLocalCatalog(t *testing.T) {
 		require.Equal(t, http.StatusNotFound, response.Code, response.Body.String())
 	}
 	require.Empty(t, native.Backend().ListWorkspaces())
+}
+
+func TestDeleteSavedConnectionRoute(t *testing.T) {
+	homeDir := t.TempDir()
+	dataDir := filepath.Join(homeDir, "data", "crux")
+	require.NoError(t, os.MkdirAll(dataDir, 0o700))
+	t.Setenv("HOME", homeDir)
+	t.Setenv("AI_CLI_DIR", homeDir)
+	t.Setenv("CRUX_GLOBAL_DATA", dataDir)
+	t.Setenv("XDG_DATA_HOME", filepath.Join(homeDir, "data"))
+
+	ctx := context.Background()
+	serverCode, err := connection.EnsureServerIdentity(ctx)
+	require.NoError(t, err)
+	_, _, err = connection.Add(ctx, "lab-box", "tcp://127.0.0.1:19400", serverCode)
+	require.NoError(t, err)
+
+	native := server.NewServer(nil, "tcp", "127.0.0.1:9090")
+	t.Cleanup(func() { _ = native.Close() })
+	handler := Handler(native, "127.0.0.1:9090", Startup{})
+
+	req := httptest.NewRequestWithContext(ctx, http.MethodDelete, "http://127.0.0.1:9090/ui/connections/lab-box", nil)
+	resp := httptest.NewRecorder()
+	handler.ServeHTTP(resp, req)
+	require.Equal(t, http.StatusOK, resp.Code, resp.Body.String())
+
+	_, exists, err := connection.Get(ctx, "lab-box")
+	require.NoError(t, err)
+	require.False(t, exists)
+
+	reqMissing := httptest.NewRequestWithContext(ctx, http.MethodDelete, "http://127.0.0.1:9090/ui/connections/lab-box", nil)
+	respMissing := httptest.NewRecorder()
+	handler.ServeHTTP(respMissing, reqMissing)
+	require.Equal(t, http.StatusNotFound, respMissing.Code, respMissing.Body.String())
 }

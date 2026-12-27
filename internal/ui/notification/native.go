@@ -3,7 +3,7 @@ package notification
 import (
 	"log/slog"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 )
 
 // NativeBackend sends desktop notifications using the native OS notification
@@ -29,8 +29,8 @@ func NewNativeBackend(icon []byte) *NativeBackend {
 
 // Send returns a command that sends a desktop notification using the native
 // OS notification system.
-func (b *NativeBackend) Send(n Notification) tea.Cmd {
-	return func() tea.Msg {
+func (b *NativeBackend) Send(n Notification) tuiloop.Cmd {
+	return func() tuiloop.Msg {
 		slog.Debug("Sending native notification", "title", n.Title, "message", n.Message)
 
 		if err := b.notifyFunc(n.Title, n.Message, b.icon); err != nil {

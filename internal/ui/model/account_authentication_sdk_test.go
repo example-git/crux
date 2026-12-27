@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/app"
 	"github.com/example-git/crux/internal/backend"
 	"github.com/example-git/crux/internal/client"
@@ -103,13 +103,13 @@ func TestAuthenticationUIThroughWorkspaceSDKSwitchAndLogout(t *testing.T) {
 		}).AuthenticationState()
 		var action dialog.ActionAuthenticationSelect
 		for i := 0; i < len(loaded.rows); i++ {
-			candidate, ok := d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter}).(dialog.ActionAuthenticationSelect)
+			candidate, ok := d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter}).(dialog.ActionAuthenticationSelect)
 			require.True(t, ok)
 			if candidate.Row.Target.Owner.ProviderID == "codex" && (logout || candidate.Row.AccountID == "second") {
 				action = candidate
 				break
 			}
-			d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyDown})
+			d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyDown})
 		}
 		require.NotNil(t, action.Dialog, "the requested host row must be selectable")
 		prepared := collectCommandMessages(ui.handleDialogAction(action))

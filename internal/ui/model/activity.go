@@ -7,10 +7,10 @@ import (
 	"strings"
 	"time"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/proto"
 )
 
@@ -27,13 +27,13 @@ type activityStatusMsg struct {
 
 type activityStatusTickMsg struct{}
 
-func (m *UI) requestActivityRefresh() tea.Cmd {
+func (m *UI) requestActivityRefresh() tuiloop.Cmd {
 	if m.activityFetchInFlight || m.com == nil || m.com.Workspace == nil {
 		return nil
 	}
 	m.activityFetchInFlight = true
 	workspace := m.com.Workspace
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), activityFetchTimeout)
 		defer cancel()
 		status, err := workspace.CodebaseIndexStatus(ctx)
@@ -41,7 +41,7 @@ func (m *UI) requestActivityRefresh() tea.Cmd {
 	}
 }
 
-func (m *UI) applyActivityStatus(msg activityStatusMsg) tea.Cmd {
+func (m *UI) applyActivityStatus(msg activityStatusMsg) tuiloop.Cmd {
 	m.activityFetchInFlight = false
 	if msg.err != nil {
 		return scheduleActivityRefresh(activityIdleRefreshDelay)
@@ -53,8 +53,8 @@ func (m *UI) applyActivityStatus(msg activityStatusMsg) tea.Cmd {
 	return scheduleActivityRefresh(activityIdleRefreshDelay)
 }
 
-func scheduleActivityRefresh(delay time.Duration) tea.Cmd {
-	return tea.Tick(delay, func(time.Time) tea.Msg {
+func scheduleActivityRefresh(delay time.Duration) tuiloop.Cmd {
+	return tuiloop.Tick(delay, func(time.Time) tuiloop.Msg {
 		return activityStatusTickMsg{}
 	})
 }
@@ -63,7 +63,7 @@ func activityStatusLabel(status proto.CodebaseIndexStatus) string {
 	var labels []string
 	switch {
 	case status.Enabled && (status.CredentialStatus == "missing" || status.CredentialStatus == "invalid"):
-		labels = append(labels, "index "+lipgloss.NewStyle().Bold(true).Render("LOGIN REQUIRED"))
+		labels = append(labels, "index "+termstyle.NewStyle().Bold(true).Render("LOGIN REQUIRED"))
 	case status.State == "indexing":
 		label := "indexing"
 		if status.Serving {
@@ -96,8 +96,8 @@ func renderEditorFrameLine(width int, left, label, edge string, accent, textColo
 	if width <= 0 {
 		return ""
 	}
-	accentStyle := lipgloss.NewStyle().Foreground(accent).Background(textColor)
-	textStyle := lipgloss.NewStyle().Foreground(textColor).Background(accent)
+	accentStyle := termstyle.NewStyle().Foreground(accent).Background(textColor)
+	textStyle := termstyle.NewStyle().Foreground(textColor).Background(accent)
 	status := ""
 	if label != "" {
 		label = ansi.Truncate(label, max(width-1, 0), "…")
@@ -112,11 +112,11 @@ func renderEditorFrameLine(width int, left, label, edge string, accent, textColo
 	return left + accentStyle.Render(strings.Repeat(edge, fill)) + status
 }
 
-func fillSurfaceBackground(scr uv.Screen, area uv.Rectangle, background color.Color) {
+func fillSurfaceBackground(scr termbuf.Screen, area termbuf.Rectangle, background color.Color) {
 	area = area.Intersect(scr.Bounds())
 	for y := area.Min.Y; y < area.Max.Y; y++ {
 		for x := area.Min.X; x < area.Max.X; {
-			cell := uv.Cell{Content: " ", Width: 1}
+			cell := termbuf.Cell{Content: " ", Width: 1}
 			if existing := scr.CellAt(x, y); existing != nil && !existing.IsZero() {
 				cell = *existing
 			}
@@ -133,7 +133,7 @@ func paintEditorBody(body string, width int, background color.Color) string {
 	if width <= 0 {
 		return ""
 	}
-	style := lipgloss.NewStyle().Background(background).Width(width)
+	style := termstyle.NewStyle().Background(background).Width(width)
 	lines := strings.Split(body, "\n")
 	for i, line := range lines {
 		lines[i] = style.Render(ansi.Truncate(line, width, ""))

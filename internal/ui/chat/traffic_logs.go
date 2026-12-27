@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/internal/agent/tools"
 	"github.com/example-git/crux/internal/message"
 	"github.com/example-git/crux/internal/ui/common"
@@ -264,7 +264,7 @@ func trafficLogField(sty *styles.Styles, label, value string, width int, wrap bo
 	value = common.StripCursorControl(value)
 	labelText := fmt.Sprintf("%-*s", labelWidth, ansi.Truncate(label+":", labelWidth, "…"))
 	prefix := sty.Tool.ParamKey.Render(labelText)
-	valueWidth := max(1, width-lipgloss.Width(labelText))
+	valueWidth := max(1, width-termstyle.Width(labelText))
 	if !wrap {
 		return prefix + sty.Tool.ParamMain.Render(ansi.Truncate(strings.Join(strings.Fields(value), " "), valueWidth, "…"))
 	}

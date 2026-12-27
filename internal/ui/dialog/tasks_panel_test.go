@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/shell"
 	managedtask "github.com/example-git/crux/internal/task"
 	"github.com/example-git/crux/internal/ui/common"
@@ -46,21 +46,21 @@ func TestTaskPanelRestartKeyClickAndStaleReplies(t *testing.T) {
 				oldRequest := d.outputRequest
 				var action Action
 				if click {
-					screen := uv.NewScreenBuffer(width, 12)
+					screen := termbuf.NewScreenBuffer(width, 12)
 					d.DrawPanel(screen, image.Rect(0, 0, width, 12), theme.Logo.TitleColorB)
 					for _, button := range d.panelButtons {
 						if button.key.Code == 'R' {
-							action = d.HandleMsg(tea.MouseClickMsg{Button: tea.MouseLeft, X: button.rect.Min.X, Y: button.rect.Min.Y})
+							action = d.HandleMsg(tuiloop.MouseClickMsg{Button: tuiloop.MouseLeft, X: button.rect.Min.X, Y: button.rect.Min.Y})
 							break
 						}
 					}
 				} else {
-					action = d.HandleMsg(tea.KeyPressMsg{Code: 'R', Text: "R"})
+					action = d.HandleMsg(tuiloop.KeyPressMsg{Code: 'R', Text: "R"})
 				}
 				command, ok := action.(ActionCmd)
 				require.True(t, ok, "restart must return asynchronous command")
 				require.True(t, d.loading)
-				require.Nil(t, d.HandleMsg(tea.KeyPressMsg{Code: 'r', Text: "r"}))
+				require.Nil(t, d.HandleMsg(tuiloop.KeyPressMsg{Code: 'r', Text: "r"}))
 				d.HandleMsg(taskOutputLoadedMsg{request: oldRequest, result: managedtask.OutputResult{Task: task, Output: "stale"}})
 				require.Equal(t, "old output", d.output.Output)
 				reply := command.Cmd()
@@ -71,7 +71,7 @@ func TestTaskPanelRestartKeyClickAndStaleReplies(t *testing.T) {
 				require.True(t, ok)
 				require.Equal(t, task.ID, selected.ID)
 				require.Equal(t, "task-output:b87654321", selected.OutputRef)
-				d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEscape})
+				d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEscape})
 				d.HandleMsg(reply)
 				require.Equal(t, taskDialogList, d.mode)
 			})
@@ -92,7 +92,7 @@ func TestTaskPanelListFrameClearSurfaceAndRowNavigation(t *testing.T) {
 			defer d.ClosePanel()
 			d.loading = false
 			d.tasks = tasks
-			screen := uv.NewScreenBuffer(width, 10)
+			screen := termbuf.NewScreenBuffer(width, 10)
 			d.DrawPanel(screen, image.Rect(0, 0, width, 10), theme.Logo.TitleColorB)
 			require.Equal(t, "╭", screen.CellAt(0, 0).Content)
 			require.Equal(t, "╮", screen.CellAt(width-1, 0).Content)
@@ -121,12 +121,12 @@ func TestTaskPanelListFrameClearSurfaceAndRowNavigation(t *testing.T) {
 			}
 			require.Contains(t, second.String(), "Check results")
 			require.Contains(t, second.String(), "completed")
-			require.IsType(t, ActionCmd{}, d.HandleMsg(tea.MouseClickMsg(tea.Mouse{X: 4, Y: 5, Button: tea.MouseLeft})))
+			require.IsType(t, ActionCmd{}, d.HandleMsg(tuiloop.MouseClickMsg(tuiloop.Mouse{X: 4, Y: 5, Button: tuiloop.MouseLeft})))
 			require.Equal(t, 1, d.selected)
 			require.Equal(t, taskDialogDetail, d.mode)
 			d.DrawPanel(screen, image.Rect(0, 0, width, 10), theme.Logo.TitleColorB)
 			require.Equal(t, color.RGBA{A: 255}, color.RGBAModel.Convert(screen.CellAt(2, 3).Style.Bg))
-			d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEscape})
+			d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEscape})
 			d.tasks = nil
 			d.DrawPanel(screen, image.Rect(0, 0, width, 10), theme.Logo.TitleColorB)
 			require.Equal(t, "│", screen.CellAt(0, 1).Content)
@@ -147,7 +147,7 @@ func TestTaskPanelRetriesOutputErrorsAndRejectsClosedReplies(t *testing.T) {
 	d := NewTasksPanel(&common.Common{Workspace: ws, Styles: &theme})
 	defer d.ClosePanel()
 	d.HandleMsg(d.InitialCmd()())
-	d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter})
+	d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})
 	action := d.HandleMsg(taskOutputLoadedMsg{request: d.outputRequest, err: fmt.Errorf("temporary read error")})
 	require.Error(t, d.actionErr)
 	require.NotNil(t, action.(ActionCmd).Cmd)
@@ -206,17 +206,17 @@ func TestTaskPanelNavigationWhileOutputBlocked(t *testing.T) {
 	defer d.ClosePanel()
 	d.HandleMsg(d.InitialCmd()())
 	require.Equal(t, taskDialogList, d.mode)
-	cmd := d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter}).(ActionCmd).Cmd
-	result := make(chan tea.Msg, 1)
+	cmd := d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter}).(ActionCmd).Cmd
+	result := make(chan tuiloop.Msg, 1)
 	go func() { result <- cmd() }()
 	select {
 	case <-ws.started:
 	case <-time.After(time.Second):
 		t.Fatal("output command did not start")
 	}
-	d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEscape})
+	d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEscape})
 	require.Equal(t, taskDialogList, d.mode)
-	require.IsType(t, ActionClose{}, d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEscape}))
+	require.IsType(t, ActionClose{}, d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEscape}))
 	close(ws.release)
 	d.HandleMsg(<-result)
 	require.Empty(t, d.panelLines)
@@ -229,16 +229,16 @@ func TestTaskPanelCachedOutputScrollingAndClick(t *testing.T) {
 		theme := styles.ThemeForProvider("")
 		d := NewPreviewTasks(&common.Common{Styles: &theme}, []managedtask.View{task}, true)
 		defer d.ClosePanel()
-		screen := uv.NewScreenBuffer(width, 15)
+		screen := termbuf.NewScreenBuffer(width, 15)
 		d.DrawPanel(screen, image.Rect(0, 4, width, 15), theme.Logo.TitleColorB)
 		require.LessOrEqual(t, d.terminalViewportHeight, 9)
-		d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyHome})
+		d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyHome})
 		require.Greater(t, d.terminalScroll, 9900)
-		d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnd})
+		d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnd})
 		require.Zero(t, d.terminalScroll)
-		d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEscape})
+		d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEscape})
 		d.DrawPanel(screen, image.Rect(0, 4, width, 15), theme.Logo.TitleColorB)
-		_, ok := d.HandleMsg(tea.MouseClickMsg(tea.Mouse{X: 2, Y: 8, Button: tea.MouseLeft})).(ActionCmd)
+		_, ok := d.HandleMsg(tuiloop.MouseClickMsg(tuiloop.Mouse{X: 2, Y: 8, Button: tuiloop.MouseLeft})).(ActionCmd)
 		require.True(t, ok)
 		require.Equal(t, taskDialogDetail, d.mode)
 	}
@@ -249,7 +249,7 @@ func TestTaskPanelDetailTerminalFrame(t *testing.T) {
 		task := managedtask.View{ID: "shell-one", Type: managedtask.TypeShell, Description: "Task metadata", Command: "printf hello", FinalOutput: "hello", State: managedtask.State{Status: managedtask.StatusRunning}}
 		theme := styles.ThemeForProvider("")
 		d := NewPreviewTasks(&common.Common{Styles: &theme}, []managedtask.View{task}, true)
-		screen := uv.NewScreenBuffer(width, 15)
+		screen := termbuf.NewScreenBuffer(width, 15)
 		d.DrawPanel(screen, image.Rect(0, 4, width, 15), theme.Logo.TitleColorB)
 		for _, y := range []int{4, 13} {
 			for x := 1; x < width-1; x++ {
@@ -324,7 +324,7 @@ func TestTaskPanelIgnoresLateActionsAndCoalescesListLoads(t *testing.T) {
 	require.NotNil(t, d.InitialCmd())
 	require.Nil(t, d.loadCmd())
 	d.mode = taskDialogDetail
-	d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEscape})
+	d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEscape})
 	d.HandleMsg(taskContinuedMsg{request: 0, task: managedtask.View{ID: "late"}})
 	d.HandleMsg(taskStoppedMsg{request: 0, task: managedtask.View{ID: "late"}})
 	require.Equal(t, taskDialogList, d.mode)
@@ -336,8 +336,8 @@ func TestTaskPanelLayeredInfo(t *testing.T) {
 		task := managedtask.View{ID: "shell-one", Type: managedtask.TypeShell, Description: "Review layout stage 1", Command: "go test ./fixture", State: managedtask.State{Status: managedtask.StatusCompleted}}
 		theme := styles.ThemeForProvider("")
 		d := NewPreviewTasks(&common.Common{Styles: &theme}, []managedtask.View{task}, true)
-		screen := uv.NewScreenBuffer(width, 4)
-		uv.NewStyledString(d.RenderPanelInfo(width, theme.Logo.TitleColorB)).Draw(screen, image.Rect(0, 0, width, 4))
+		screen := termbuf.NewScreenBuffer(width, 4)
+		termbuf.NewStyledString(d.RenderPanelInfo(width, theme.Logo.TitleColorB)).Draw(screen, image.Rect(0, 0, width, 4))
 		var title strings.Builder
 		for x := 0; x < width; x++ {
 			title.WriteString(screen.CellAt(x, 1).Content)
@@ -362,11 +362,11 @@ func TestTaskPanelOutputFollowingAndLatest(t *testing.T) {
 		task := managedtask.View{ID: "shell-one", Type: managedtask.TypeShell, FinalOutput: strings.Repeat("line\n", 30), State: managedtask.State{Status: managedtask.StatusRunning}}
 		theme := styles.ThemeForProvider("")
 		d := NewPreviewTasks(&common.Common{Styles: &theme}, []managedtask.View{task}, true)
-		screen := uv.NewScreenBuffer(width, 12)
+		screen := termbuf.NewScreenBuffer(width, 12)
 		draw := func() { d.DrawPanel(screen, image.Rect(0, 0, width, 12), theme.Logo.TitleColorB) }
 		draw()
 		require.Equal(t, "Following output ↓", d.panelOutputPosition(width-4))
-		d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyUp})
+		d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyUp})
 		require.Equal(t, 1, d.terminalScroll)
 		oldEnd := len(d.panelLines) - d.terminalScroll
 		result := managedtask.OutputResult{Task: task, Output: task.FinalOutput + "new one\nnew two\n"}
@@ -381,8 +381,8 @@ func TestTaskPanelOutputFollowingAndLatest(t *testing.T) {
 		require.Equal(t, 2, d.terminalUnseenLines)
 		clicked := false
 		for _, button := range d.panelButtons {
-			if button.key.Code == tea.KeyEnd {
-				d.HandleMsg(tea.MouseClickMsg(tea.Mouse{X: button.rect.Min.X, Y: button.rect.Min.Y, Button: tea.MouseLeft}))
+			if button.key.Code == tuiloop.KeyEnd {
+				d.HandleMsg(tuiloop.MouseClickMsg(tuiloop.Mouse{X: button.rect.Min.X, Y: button.rect.Min.Y, Button: tuiloop.MouseLeft}))
 				clicked = true
 				break
 			}
@@ -399,9 +399,9 @@ func TestTaskPanelOutputFollowingAndLatest(t *testing.T) {
 		d.HandleMsg(taskOutputLoadedMsg{request: d.outputRequest, result: result, lines: lines, maxWidth: maxWidth})
 		draw()
 		require.Contains(t, d.panelOutputPosition(width-4), "of 33")
-		d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyHome})
+		d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyHome})
 		require.Greater(t, d.terminalScroll, 0)
-		d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnd})
+		d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnd})
 		require.Zero(t, d.terminalScroll)
 		d.ClosePanel()
 	}
@@ -413,7 +413,7 @@ func TestTaskPanelEmptyOutputAndCompactActions(t *testing.T) {
 			task := managedtask.View{ID: "one", Type: taskType, ChildSessionID: "child", State: managedtask.State{Status: status}}
 			theme := styles.ThemeForProvider("")
 			d := NewPreviewTasks(&common.Common{Styles: &theme}, []managedtask.View{task}, true)
-			screen := uv.NewScreenBuffer(40, 10)
+			screen := termbuf.NewScreenBuffer(40, 10)
 			d.DrawPanel(screen, image.Rect(0, 0, 40, 10), theme.Logo.TitleColorB)
 			require.Empty(t, d.panelLines)
 			var footer strings.Builder
@@ -473,7 +473,7 @@ func TestTaskPanelRestartRealCommand(t *testing.T) {
 	d.tasks = []managedtask.View{{ID: original.ID, Type: managedtask.TypeShell, State: original.State(), OutputRef: original.OutputRef()}}
 	d.mode = taskDialogDetail
 	d.loading = false
-	action := d.HandleMsg(tea.KeyPressMsg{Code: 'R', Text: "R"}).(ActionCmd)
+	action := d.HandleMsg(tuiloop.KeyPressMsg{Code: 'R', Text: "R"}).(ActionCmd)
 	reply := action.Cmd().(taskRestartedMsg)
 	require.NoError(t, reply.err)
 	require.Equal(t, original.ID, reply.task.ID)
@@ -483,7 +483,7 @@ func TestTaskPanelRestartRealCommand(t *testing.T) {
 	require.Eventually(t, func() bool { output, _, _, _ := current.GetOutput(); return output == "second-run" }, 3*time.Second, 10*time.Millisecond)
 	outputAction := d.HandleMsg(reply).(ActionCmd)
 	d.HandleMsg(outputAction.Cmd())
-	screen := uv.NewScreenBuffer(80, 12)
+	screen := termbuf.NewScreenBuffer(80, 12)
 	d.DrawPanel(screen, image.Rect(0, 0, 80, 12), theme.Logo.TitleColorB)
 	var painted strings.Builder
 	for y := 0; y < 12; y++ {
@@ -535,12 +535,12 @@ func TestTaskPanelRealShellOutputWhileNotificationsBlocked(t *testing.T) {
 	d := NewTasksPanel(&common.Common{Workspace: ws, Styles: &theme})
 	defer d.ClosePanel()
 	d.HandleMsg(d.InitialCmd()())
-	results := make(chan tea.Msg, 8)
+	results := make(chan tuiloop.Msg, 8)
 	launch := func(action Action) {
 		cmd := action.(ActionCmd).Cmd
 		go func() {
 			msg := cmd()
-			if batch, ok := msg.(tea.BatchMsg); ok {
+			if batch, ok := msg.(tuiloop.BatchMsg); ok {
 				for _, child := range batch {
 					go func() { results <- child() }()
 				}
@@ -549,7 +549,7 @@ func TestTaskPanelRealShellOutputWhileNotificationsBlocked(t *testing.T) {
 			}
 		}()
 	}
-	launch(d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter}))
+	launch(d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter}))
 	var next Action
 	select {
 	case msg := <-results:
@@ -582,7 +582,7 @@ func TestTaskPanelRealShellOutputWhileNotificationsBlocked(t *testing.T) {
 			t.Fatal("live output refresh did not arrive")
 		}
 	}
-	screen := uv.NewScreenBuffer(80, 12)
+	screen := termbuf.NewScreenBuffer(80, 12)
 	d.DrawPanel(screen, image.Rect(0, 0, 80, 12), theme.Logo.TitleColorB)
 	var painted strings.Builder
 	for y := 1; y < 10; y++ {

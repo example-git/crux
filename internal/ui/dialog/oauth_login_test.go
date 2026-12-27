@@ -7,9 +7,9 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
-	"github.com/example-git/crux/foundation/bubbles/textinput"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/tuiloop"
+	"github.com/example-git/crux/foundation/tuiwidgets/textinput"
 	"github.com/example-git/crux/internal/providerauth"
 	"github.com/example-git/crux/internal/ui/common"
 	"github.com/example-git/crux/internal/ui/styles"
@@ -21,8 +21,8 @@ func newOAuthLoginTestDialog(onboarding bool) *OAuthLogin {
 	return NewOAuthLogin(&common.Common{Styles: &theme}, onboarding, "Selected provider")
 }
 
-func renderOAuthLoginTestDialog(d *OAuthLogin, width, height int) (string, *tea.Cursor) {
-	screen := uv.NewScreenBuffer(width, height)
+func renderOAuthLoginTestDialog(d *OAuthLogin, width, height int) (string, *tuiloop.Cursor) {
+	screen := termbuf.NewScreenBuffer(width, height)
 	cursor := d.Draw(screen, image.Rect(0, 0, width, height))
 	return ansi.Strip(screen.Render()), cursor
 }
@@ -32,16 +32,16 @@ func TestOAuthLoginActionsFollowPresentation(t *testing.T) {
 	require.Equal(t, LoginID, d.ID())
 	for _, tt := range []struct {
 		name string
-		key  tea.KeyPressMsg
+		key  tuiloop.KeyPressMsg
 		p    OAuthLoginPresentation
 		want Action
 	}{
-		{"submit", tea.KeyPressMsg{Code: tea.KeyEnter}, OAuthLoginPresentation{Editable: true}, ActionOAuthLoginSubmit{d}},
-		{"open", tea.KeyPressMsg{Code: 'o', Mod: tea.ModCtrl}, OAuthLoginPresentation{Open: true}, ActionOAuthLoginOpen{d}},
-		{"retry", tea.KeyPressMsg{Code: 't', Mod: tea.ModCtrl}, OAuthLoginPresentation{Retry: true}, ActionOAuthLoginRetry{d}},
-		{"reload", tea.KeyPressMsg{Code: 'n', Mod: tea.ModCtrl}, OAuthLoginPresentation{Reload: true}, ActionOAuthLoginReload{d}},
-		{"recover", tea.KeyPressMsg{Code: 'r', Mod: tea.ModAlt}, OAuthLoginPresentation{Recover: true}, ActionOAuthLoginRecover{Dialog: d}},
-		{"retry-recovery", tea.KeyPressMsg{Code: 't', Mod: tea.ModAlt}, OAuthLoginPresentation{RetryRecovery: true}, ActionOAuthLoginRecover{Dialog: d, Retry: true}},
+		{"submit", tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter}, OAuthLoginPresentation{Editable: true}, ActionOAuthLoginSubmit{d}},
+		{"open", tuiloop.KeyPressMsg{Code: 'o', Mod: tuiloop.ModCtrl}, OAuthLoginPresentation{Open: true}, ActionOAuthLoginOpen{d}},
+		{"retry", tuiloop.KeyPressMsg{Code: 't', Mod: tuiloop.ModCtrl}, OAuthLoginPresentation{Retry: true}, ActionOAuthLoginRetry{d}},
+		{"reload", tuiloop.KeyPressMsg{Code: 'n', Mod: tuiloop.ModCtrl}, OAuthLoginPresentation{Reload: true}, ActionOAuthLoginReload{d}},
+		{"recover", tuiloop.KeyPressMsg{Code: 'r', Mod: tuiloop.ModAlt}, OAuthLoginPresentation{Recover: true}, ActionOAuthLoginRecover{Dialog: d}},
+		{"retry-recovery", tuiloop.KeyPressMsg{Code: 't', Mod: tuiloop.ModAlt}, OAuthLoginPresentation{RetryRecovery: true}, ActionOAuthLoginRecover{Dialog: d, Retry: true}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			d.SetPresentation(OAuthLoginPresentation{})
@@ -54,7 +54,7 @@ func TestOAuthLoginActionsFollowPresentation(t *testing.T) {
 	}
 	for _, dispatched := range []bool{false, true} {
 		d.SetPresentation(OAuthLoginPresentation{CompleteDispatched: dispatched})
-		for _, press := range []tea.KeyPressMsg{{Code: tea.KeyEscape}, {Code: 'c', Mod: tea.ModCtrl}} {
+		for _, press := range []tuiloop.KeyPressMsg{{Code: tuiloop.KeyEscape}, {Code: 'c', Mod: tuiloop.ModCtrl}} {
 			require.Equal(t, ActionClose{}, d.HandleMsg(press))
 		}
 		if dispatched {
@@ -81,21 +81,21 @@ func TestOAuthLoginSelectsExactDetachedProviderOwner(t *testing.T) {
 	want := providers[1].Owner
 	d.SetProviders(providers)
 	providers[1] = OAuthLoginProvider{Owner: providerauth.Owner{ProviderID: "mutated"}, Name: "Mutated"}
-	d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyUp})
+	d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyUp})
 	require.Zero(t, d.selected)
-	d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyDown})
-	d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyDown})
+	d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyDown})
+	d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyDown})
 	require.Equal(t, 1, d.selected)
-	require.Equal(t, ActionOAuthLoginSelect{Dialog: d, Owner: want}, d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter}))
+	require.Equal(t, ActionOAuthLoginSelect{Dialog: d, Owner: want}, d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter}))
 	view, _ := renderOAuthLoginTestDialog(d, 40, 12)
 	require.Contains(t, view, "Selected provider")
 	require.NotContains(t, view, "Mutated")
-	d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyUp})
-	require.Equal(t, "first", d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter}).(ActionOAuthLoginSelect).Owner.ProviderID)
+	d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyUp})
+	require.Equal(t, "first", d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter}).(ActionOAuthLoginSelect).Owner.ProviderID)
 	d.SetProviders(nil)
-	require.Nil(t, d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter}))
+	require.Nil(t, d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter}))
 	d.SetPresentation(OAuthLoginPresentation{Editable: true})
-	require.Equal(t, ActionOAuthLoginSubmit{d}, d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter}))
+	require.Equal(t, ActionOAuthLoginSubmit{d}, d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter}))
 }
 
 func TestOAuthLoginTransferPreservesOriginalUnboundedInput(t *testing.T) {
@@ -109,7 +109,7 @@ func TestOAuthLoginTransferPreservesOriginalUnboundedInput(t *testing.T) {
 		d.SetPresentation(OAuthLoginPresentation{Editable: true})
 		require.Zero(t, d.input.CharLimit)
 		require.Equal(t, textinput.EchoPassword, d.input.EchoMode)
-		d.HandleMsg(tea.PasteMsg{Content: source})
+		d.HandleMsg(tuiloop.PasteMsg{Content: source})
 		view, _ := renderOAuthLoginTestDialog(d, 40, 12)
 		require.NotContains(t, view, source)
 		require.NotContains(t, fmt.Sprintf("%+v %#v %s", d, *d, d), source)
@@ -117,9 +117,9 @@ func TestOAuthLoginTransferPreservesOriginalUnboundedInput(t *testing.T) {
 		require.Empty(t, d.input.Value())
 		require.Empty(t, d.source)
 		require.Empty(t, d.TakeSource())
-		require.Nil(t, d.HandleMsg(tea.PasteMsg{Content: "late paste"}))
-		require.Nil(t, d.HandleMsg(tea.KeyPressMsg{Code: 'x', Text: "x"}))
-		require.Nil(t, d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter}))
+		require.Nil(t, d.HandleMsg(tuiloop.PasteMsg{Content: "late paste"}))
+		require.Nil(t, d.HandleMsg(tuiloop.KeyPressMsg{Code: 'x', Text: "x"}))
+		require.Nil(t, d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter}))
 		require.Empty(t, d.TakeSource())
 	}
 }
@@ -127,29 +127,29 @@ func TestOAuthLoginTransferPreservesOriginalUnboundedInput(t *testing.T) {
 func TestOAuthLoginOriginalInputRemainsEditableAtCursor(t *testing.T) {
 	d := newOAuthLoginTestDialog(false)
 	d.SetPresentation(OAuthLoginPresentation{Editable: true})
-	d.HandleMsg(tea.PasteMsg{Content: "a\x00é🙂z"})
-	d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyLeft})
-	d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyBackspace})
-	d.HandleMsg(tea.KeyPressMsg{Code: '界', Text: "界"})
-	d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyHome})
-	d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyDelete})
-	d.HandleMsg(tea.PasteMsg{Content: "\xff\t"})
+	d.HandleMsg(tuiloop.PasteMsg{Content: "a\x00é🙂z"})
+	d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyLeft})
+	d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyBackspace})
+	d.HandleMsg(tuiloop.KeyPressMsg{Code: '界', Text: "界"})
+	d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyHome})
+	d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyDelete})
+	d.HandleMsg(tuiloop.PasteMsg{Content: "\xff\t"})
 	require.Equal(t, "\xff\t\x00é界z", d.TakeSource())
 	for _, tt := range []struct {
 		name string
-		key  tea.KeyPressMsg
+		key  tuiloop.KeyPressMsg
 		want string
 	}{
-		{"delete-before", tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl}, "🙂z"},
-		{"delete-after", tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl}, "a\x00é"},
-		{"delete-word-before", tea.KeyPressMsg{Code: 'w', Mod: tea.ModCtrl}, "🙂z"},
-		{"delete-word-after", tea.KeyPressMsg{Code: 'd', Mod: tea.ModAlt}, "a\x00é"},
+		{"delete-before", tuiloop.KeyPressMsg{Code: 'u', Mod: tuiloop.ModCtrl}, "🙂z"},
+		{"delete-after", tuiloop.KeyPressMsg{Code: 'k', Mod: tuiloop.ModCtrl}, "a\x00é"},
+		{"delete-word-before", tuiloop.KeyPressMsg{Code: 'w', Mod: tuiloop.ModCtrl}, "🙂z"},
+		{"delete-word-after", tuiloop.KeyPressMsg{Code: 'd', Mod: tuiloop.ModAlt}, "a\x00é"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			d.SetPresentation(OAuthLoginPresentation{Editable: true})
-			d.HandleMsg(tea.PasteMsg{Content: "a\x00é🙂z"})
-			d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyLeft})
-			d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyLeft})
+			d.HandleMsg(tuiloop.PasteMsg{Content: "a\x00é🙂z"})
+			d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyLeft})
+			d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyLeft})
 			d.HandleMsg(tt.key)
 			require.Equal(t, tt.want, d.TakeSource())
 		})
@@ -158,25 +158,25 @@ func TestOAuthLoginOriginalInputRemainsEditableAtCursor(t *testing.T) {
 
 func TestOAuthLoginClipboardInputRetainsOriginalBytes(t *testing.T) {
 	d := newOAuthLoginTestDialog(false)
-	press := tea.KeyPressMsg{Code: 'v', Mod: tea.ModCtrl}
+	press := tuiloop.KeyPressMsg{Code: 'v', Mod: tuiloop.ModCtrl}
 	require.Nil(t, d.HandleMsg(press))
 	d.SetPresentation(OAuthLoginPresentation{Editable: true})
 	require.IsType(t, ActionCmd{}, d.HandleMsg(press))
 	const source = "  original\x00\r\n\t\xffresponse  "
-	d.HandleMsg(tea.ClipboardMsg{Content: source, Selection: 'c'})
+	d.HandleMsg(tuiloop.ClipboardMsg{Content: source, Selection: 'c'})
 	require.Equal(t, source, d.TakeSource())
-	d.HandleMsg(tea.ClipboardMsg{Content: "late clipboard", Selection: 'c'})
+	d.HandleMsg(tuiloop.ClipboardMsg{Content: "late clipboard", Selection: 'c'})
 	require.Empty(t, d.TakeSource())
 }
 
 func TestOAuthLoginCursorTracksUTF8FragmentsJoinedByPaste(t *testing.T) {
 	d := newOAuthLoginTestDialog(false)
 	d.SetPresentation(OAuthLoginPresentation{Editable: true})
-	d.HandleMsg(tea.PasteMsg{Content: "\xc3a"})
-	d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyHome})
-	d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyRight})
-	d.HandleMsg(tea.PasteMsg{Content: "\xa9"})
-	d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyDelete})
+	d.HandleMsg(tuiloop.PasteMsg{Content: "\xc3a"})
+	d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyHome})
+	d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyRight})
+	d.HandleMsg(tuiloop.PasteMsg{Content: "\xa9"})
+	d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyDelete})
 	require.Equal(t, "é", d.TakeSource())
 }
 
@@ -189,7 +189,7 @@ func TestOAuthLoginShortTerminalRetainsAllActionsAndScrollableStatus(t *testing.
 			UserCode:         "FINAL-CODE-1234", Editable: true, Open: true, Retry: true, Reload: true,
 			Recover: true, RetryRecovery: true, CompleteDispatched: true,
 		})
-		d.HandleMsg(tea.PasteMsg{Content: "PRIVATE-RESPONSE"})
+		d.HandleMsg(tuiloop.PasteMsg{Content: "PRIVATE-RESPONSE"})
 		seenURL, seenCode := false, false
 		for i := 0; i < 250; i++ {
 			view, cursor := renderOAuthLoginTestDialog(d, 40, 12)
@@ -207,7 +207,7 @@ func TestOAuthLoginShortTerminalRetainsAllActionsAndScrollableStatus(t *testing.
 			if seenURL && seenCode {
 				break
 			}
-			d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyPgDown})
+			d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyPgDown})
 		}
 		require.True(t, seenURL, "authorization URL must remain reachable by scrolling")
 		require.True(t, seenCode, "device code must remain reachable by scrolling")
@@ -223,15 +223,15 @@ func TestOAuthLoginProviderNavigationScrollsSelectedRowIntoView(t *testing.T) {
 	}
 	d.SetProviders(providers)
 	for range 29 {
-		d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyDown})
+		d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyDown})
 		renderOAuthLoginTestDialog(d, 40, 12)
 	}
 	view, _ := renderOAuthLoginTestDialog(d, 40, 12)
 	require.Contains(t, view, "Provider 29")
 	require.Contains(t, view, "↑/↓")
-	require.Equal(t, "29", d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter}).(ActionOAuthLoginSelect).Owner.ProviderID)
+	require.Equal(t, "29", d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter}).(ActionOAuthLoginSelect).Owner.ProviderID)
 	for range 29 {
-		d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyUp})
+		d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyUp})
 	}
 	view, _ = renderOAuthLoginTestDialog(d, 40, 12)
 	require.Contains(t, view, "Provider 00")

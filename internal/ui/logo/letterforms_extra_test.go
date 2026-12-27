@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/termstyle"
 )
 
 // Provider wordmarks must render with the letterform art: every letter has a
@@ -23,7 +23,7 @@ func TestRenderProviderWordmarks(t *testing.T) {
 		if len(lines) != 3 {
 			t.Errorf("%s: %d rows, want 3:\n%s", word, len(lines), out)
 		}
-		if lipgloss.Width(out) < len(word)*4 {
+		if termstyle.Width(out) < len(word)*4 {
 			t.Errorf("%s: implausibly narrow render:\n%s", word, out)
 		}
 	}
@@ -45,7 +45,7 @@ func TestShortProviderWordmarks(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Logf("\n%s", out)
-			if got := lipgloss.Height(out); got != 2 {
+			if got := termstyle.Height(out); got != 2 {
 				t.Errorf("%s height = %d, want 2:\n%s", word, got, out)
 			}
 			if out != want {
@@ -90,7 +90,7 @@ func TestASCIIArtMapStyles(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := lipgloss.Height(out); got != height {
+			if got := termstyle.Height(out); got != height {
 				t.Errorf("height = %d, want %d:\n%s", got, height, out)
 			}
 		})
@@ -105,7 +105,7 @@ func TestRenderSidebarProviderWordmark(t *testing.T) {
 		t.Fatal(err)
 	}
 	const width = 40
-	out := Render(lipgloss.NewStyle(), "v1.0.0", true, Opts{
+	out := Render(termstyle.NewStyle(), "v1.0.0", true, Opts{
 		Sidebar: true,
 		Title:   "Claude",
 		Width:   width,
@@ -116,7 +116,7 @@ func TestRenderSidebarProviderWordmark(t *testing.T) {
 		t.Errorf("sidebar logo does not contain two-row wordmark:\n%s", out)
 	}
 	for _, line := range lines[2:5] {
-		if got := lipgloss.Width(line); got != width {
+		if got := termstyle.Width(line); got != width {
 			t.Errorf("centered line width = %d, want %d:\n%s", got, width, out)
 		}
 	}
@@ -124,14 +124,14 @@ func TestRenderSidebarProviderWordmark(t *testing.T) {
 		t.Errorf("version column = %d, want %d:\n%s", got, want, out)
 	}
 	firstRow, _, _ := strings.Cut(wordmark, "\n")
-	if got, want := strings.Index(lines[3], firstRow), (width-lipgloss.Width(firstRow))/2; got != want {
+	if got, want := strings.Index(lines[3], firstRow), (width-termstyle.Width(firstRow))/2; got != want {
 		t.Errorf("wordmark column = %d, want %d:\n%s", got, want, out)
 	}
 }
 
 func TestCustomShortLabelGlyphs(t *testing.T) {
 	for _, title := range []string{"A", "CODEX", "QVWZ5"} {
-		out := ansi.Strip(Render(lipgloss.NewStyle(), "v1", true, Opts{Title: title, Sidebar: true, Width: 64}))
+		out := ansi.Strip(Render(termstyle.NewStyle(), "v1", true, Opts{Title: title, Sidebar: true, Width: 64}))
 		if strings.Contains(out, title) || !strings.ContainsAny(out, "█▀▄") {
 			t.Fatalf("short label %q did not render as glyphs: %s", title, out)
 		}
@@ -148,7 +148,7 @@ func TestCustomShortLabelGlyphs(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, sidebar := range []bool{false, true} {
-			out := ansi.Strip(Render(lipgloss.NewStyle(), "v1", sidebar, Opts{Title: title, Sidebar: sidebar, Width: 64}))
+			out := ansi.Strip(Render(termstyle.NewStyle(), "v1", sidebar, Opts{Title: title, Sidebar: sidebar, Width: 64}))
 			for _, row := range strings.Split(want, "\n") {
 				if !strings.Contains(out, row) {
 					t.Fatalf("%q missing compact block row %q: %s", title, row, out)
@@ -159,7 +159,7 @@ func TestCustomShortLabelGlyphs(t *testing.T) {
 	if IsShortTitle("ABCDEFGH") {
 		t.Fatal("eight-character label must not use compact lettering")
 	}
-	out := ansi.Strip(Render(lipgloss.NewStyle(), "v1", true, Opts{Title: "ABCDEFGH", Sidebar: true, Width: 64}))
+	out := ansi.Strip(Render(termstyle.NewStyle(), "v1", true, Opts{Title: "ABCDEFGH", Sidebar: true, Width: 64}))
 	if !strings.Contains(out, "ABCDEFGH") {
 		t.Fatalf("eight-character label must remain visible as text: %s", out)
 	}
@@ -177,7 +177,7 @@ func TestRenderDefaultCruxWordmarkCentered(t *testing.T) {
 
 	const width = 64
 	wordmark := renderWord(1, -1, LetterC, LetterR, LetterU, LetterX)
-	out := ansi.Strip(Render(lipgloss.NewStyle(), "v1.0.0", false, Opts{Width: width}))
+	out := ansi.Strip(Render(termstyle.NewStyle(), "v1.0.0", false, Opts{Width: width}))
 	lines := strings.Split(out, "\n")
 	wordmarkRows := strings.Split(wordmark, "\n")
 	if len(lines) < len(wordmarkRows)+1 {
@@ -189,7 +189,7 @@ func TestRenderDefaultCruxWordmarkCentered(t *testing.T) {
 		if index < 0 {
 			t.Fatalf("logo row %d does not contain CRUX row %q:\n%s", i, row, out)
 		}
-		if got, want := lipgloss.Width(line[:index]), (width-lipgloss.Width(row))/2; got != want {
+		if got, want := termstyle.Width(line[:index]), (width-termstyle.Width(row))/2; got != want {
 			t.Errorf("CRUX row %d starts at column %d, want %d:\n%s", i, got, want, out)
 		}
 	}

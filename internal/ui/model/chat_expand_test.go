@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
 	"github.com/example-git/crux/internal/message"
 	"github.com/example-git/crux/internal/ui/chat"
 	"github.com/stretchr/testify/require"
@@ -115,7 +115,7 @@ func TestFocusedThinkingRowsKeepOuterAlignment(t *testing.T) {
 	u.chat.Focus()
 
 	assertAligned := func() {
-		screen := uv.NewScreenBuffer(80, 20)
+		screen := termbuf.NewScreenBuffer(80, 20)
 		u.chat.Draw(screen, screen.Bounds())
 		positions := make([]int, 0, 4)
 		for _, line := range strings.Split(ansi.Strip(screen.Render()), "\n") {

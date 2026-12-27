@@ -10,9 +10,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-var trimGlamourMarginsSink string
+var trimMarkdownMarginsSink string
 
-func TestTrimGlamourMarginsMatchesReference(t *testing.T) {
+func TestTrimMarkdownMarginsMatchesReference(t *testing.T) {
 	t.Parallel()
 
 	for _, input := range []string{
@@ -27,24 +27,24 @@ func TestTrimGlamourMarginsMatchesReference(t *testing.T) {
 		"first\n\nsecond",
 		"\nfirst\n\nsecond\n\n",
 	} {
-		require.Equal(t, trimGlamourMarginsReference(input), trimGlamourMargins(input))
+		require.Equal(t, trimMarkdownMarginsReference(input), trimMarkdownMargins(input))
 	}
 }
 
-func TestTrimGlamourMarginsUsesBoundedAllocations(t *testing.T) {
+func TestTrimMarkdownMarginsUsesBoundedAllocations(t *testing.T) {
 	body := strings.Repeat("rendered body line\n", 10_000)
 	document := "\n\n" + body + "\n\n"
 
 	tinyAllocations := testing.AllocsPerRun(100, func() {
-		trimGlamourMarginsSink = trimGlamourMargins("\n\nrendered body line\n\n")
+		trimMarkdownMarginsSink = trimMarkdownMargins("\n\nrendered body line\n\n")
 	})
 	largeAllocations := testing.AllocsPerRun(100, func() {
-		trimGlamourMarginsSink = trimGlamourMargins(document)
+		trimMarkdownMarginsSink = trimMarkdownMargins(document)
 	})
 
 	require.Equal(t, tinyAllocations, largeAllocations)
 	require.LessOrEqual(t, largeAllocations, 4.0)
-	require.Equal(t, strings.TrimSuffix(body, "\n"), trimGlamourMarginsSink)
+	require.Equal(t, strings.TrimSuffix(body, "\n"), trimMarkdownMarginsSink)
 }
 
 func TestLiveThinkingSinglePassWrapMatchesPreviousOutput(t *testing.T) {
@@ -118,7 +118,7 @@ func TestThinkingRemainsPlainTextWhileActiveAndFinished(t *testing.T) {
 	require.Contains(t, finishedRender, "• prefix **internal** suffix")
 }
 
-func trimGlamourMarginsReference(s string) string {
+func trimMarkdownMarginsReference(s string) string {
 	lines := strings.Split(s, "\n")
 	start := 0
 	for start < len(lines) && strings.TrimSpace(ansi.Strip(lines[start])) == "" {

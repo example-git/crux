@@ -1,11 +1,11 @@
 package dialog
 
 import (
-	"github.com/example-git/crux/foundation/bubbles/help"
-	"github.com/example-git/crux/foundation/bubbles/key"
-	"github.com/example-git/crux/foundation/bubbles/textinput"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/tuiloop"
+	"github.com/example-git/crux/foundation/tuiwidgets/help"
+	"github.com/example-git/crux/foundation/tuiwidgets/key"
+	"github.com/example-git/crux/foundation/tuiwidgets/textinput"
 	"github.com/example-git/crux/internal/ui/common"
 	"github.com/example-git/crux/internal/ui/list"
 	"github.com/example-git/crux/internal/ui/notification"
@@ -119,9 +119,9 @@ func (n *Notifications) ID() string {
 }
 
 // HandleMsg implements [Dialog].
-func (n *Notifications) HandleMsg(msg tea.Msg) Action {
+func (n *Notifications) HandleMsg(msg tuiloop.Msg) Action {
 	switch msg := msg.(type) {
-	case tea.KeyPressMsg:
+	case tuiloop.KeyPressMsg:
 		switch {
 		case key.Matches(msg, n.keyMap.Close):
 			return ActionClose{}
@@ -154,7 +154,7 @@ func (n *Notifications) HandleMsg(msg tea.Msg) Action {
 			}
 			return ActionSelectNotificationStyle{Style: notifItem.style.ID}
 		default:
-			var cmd tea.Cmd
+			var cmd tuiloop.Cmd
 			n.input, cmd = n.input.Update(msg)
 			value := n.input.Value()
 			n.list.SetFilter(value)
@@ -167,12 +167,12 @@ func (n *Notifications) HandleMsg(msg tea.Msg) Action {
 }
 
 // Cursor returns the cursor position relative to the dialog.
-func (n *Notifications) Cursor() *tea.Cursor {
+func (n *Notifications) Cursor() *tuiloop.Cursor {
 	return InputCursor(n.com.Styles, n.input.Cursor())
 }
 
 // Draw implements [Dialog].
-func (n *Notifications) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
+func (n *Notifications) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
 	t := n.com.Styles
 	width := max(0, min(notificationsDialogMaxWidth, area.Dx()-t.Dialog.View.GetHorizontalBorderSize()))
 	height := max(0, min(notificationsDialogMaxHeight, area.Dy()-t.Dialog.View.GetVerticalBorderSize()))

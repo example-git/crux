@@ -12,13 +12,13 @@ import (
 	"strings"
 	"testing"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	fantasy "github.com/example-git/crux/foundation"
-	"github.com/example-git/crux/foundation/bubbles/viewport"
-	tea "github.com/example-git/crux/foundation/bubbletea"
 	"github.com/example-git/crux/foundation/catalog"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
+	"github.com/example-git/crux/foundation/tuiwidgets/viewport"
 	"github.com/example-git/crux/internal/agent"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/csync"
@@ -527,7 +527,7 @@ func TestInstructionsMenuUsesBoundedScrollableViewport(t *testing.T) {
 	dialog, _ := newInstructionsTestDialog(t, codex.ID, config.ToolingInstructionsCrux)
 	const width = 50
 	const height = 12
-	screen := uv.NewScreenBuffer(width, height)
+	screen := termbuf.NewScreenBuffer(width, height)
 	dialog.Draw(screen, image.Rect(0, 0, width, height))
 	if dialog.viewport.Height() <= 0 || dialog.viewport.TotalLineCount() <= dialog.viewport.Height() {
 		t.Fatalf("viewport height=%d total=%d", dialog.viewport.Height(), dialog.viewport.TotalLineCount())
@@ -568,7 +568,7 @@ func TestInstructionsPreviewUsesBoundedScrollableViewport(t *testing.T) {
 	preview.HandleMsg(msg)
 	const width = 50
 	const height = 12
-	screen := uv.NewScreenBuffer(width, height)
+	screen := termbuf.NewScreenBuffer(width, height)
 	preview.Draw(screen, image.Rect(0, 0, width, height))
 	if preview.viewport.Height() <= 0 || preview.viewport.Height() >= height {
 		t.Fatalf("viewport height = %d for terminal height %d", preview.viewport.Height(), height)
@@ -591,7 +591,7 @@ func TestInstructionsPreviewFrameFitsAreaAndToggleChangesFormat(t *testing.T) {
 	preview.HandleMsg(preview.StartLoading()())
 	area := image.Rect(0, 0, 72, 18)
 	markdownView := preview.renderView(area)
-	width, height := lipgloss.Size(markdownView)
+	width, height := termstyle.Size(markdownView)
 	if got, want := width, preview.dialogWidth(area.Dx()); got != want {
 		t.Fatalf("markdown preview width = %d, want %d", got, want)
 	}
@@ -599,13 +599,13 @@ func TestInstructionsPreviewFrameFitsAreaAndToggleChangesFormat(t *testing.T) {
 		t.Fatalf("markdown preview height = %d, want %d", got, want)
 	}
 
-	action, ok := preview.HandleMsg(tea.KeyPressMsg{Code: tea.KeyTab}).(ActionCmd)
+	action, ok := preview.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyTab}).(ActionCmd)
 	if !ok || action.Cmd == nil {
 		t.Fatalf("toggle action = %#v", action)
 	}
 	preview.HandleMsg(action.Cmd())
 	textView := preview.renderView(area)
-	width, height = lipgloss.Size(textView)
+	width, height = termstyle.Size(textView)
 	if got, want := width, preview.dialogWidth(area.Dx()); got != want {
 		t.Fatalf("text preview width = %d, want %d", got, want)
 	}
@@ -628,7 +628,7 @@ func TestInstructionsPreviewSectionPaneFitsAssignedWidth(t *testing.T) {
 		100,
 	)
 	pane := preview.sectionsView(&previewStyles, instructionsPreviewSectionPaneWidth, 8)
-	if got := lipgloss.Width(pane); got > instructionsPreviewSectionPaneWidth {
+	if got := termstyle.Width(pane); got > instructionsPreviewSectionPaneWidth {
 		t.Fatalf("section pane width = %d, want <= %d", got, instructionsPreviewSectionPaneWidth)
 	}
 }
@@ -644,13 +644,13 @@ func TestInstructionsPreviewCompactSectionNavigation(t *testing.T) {
 	if text := ansi.Strip(preview.renderView(area)); !strings.Contains(text, "sections/content") {
 		t.Fatal("compact section navigation is not advertised")
 	}
-	preview.HandleMsg(tea.KeyPressMsg{Code: tea.KeyLeft})
+	preview.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyLeft})
 	text := ansi.Strip(preview.renderView(area))
 	if !strings.Contains(text, "Sections") || !strings.Contains(text, "Tooling instructions") || !strings.Contains(text, "Provider context") {
 		t.Fatalf("compact sections absent: %s", text)
 	}
-	preview.HandleMsg(tea.KeyPressMsg{Code: tea.KeyDown})
-	preview.HandleMsg(tea.KeyPressMsg{Code: tea.KeyRight})
+	preview.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyDown})
+	preview.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyRight})
 	if text := ansi.Strip(preview.renderView(area)); !strings.Contains(text, "SECOND CONTENT") {
 		t.Fatalf("selected section content absent: %s", text)
 	}
@@ -668,7 +668,7 @@ func TestInstructionsPreviewFitsNarrowShortArea(t *testing.T) {
 	)
 	preview.HandleMsg(preview.StartLoading()())
 	area := image.Rect(0, 0, 36, 6)
-	width, height := lipgloss.Size(preview.renderView(area))
+	width, height := termstyle.Size(preview.renderView(area))
 	if width > area.Dx() || height > area.Dy() {
 		t.Fatalf("preview size = %dx%d, area = %dx%d", width, height, area.Dx(), area.Dy())
 	}
@@ -685,7 +685,7 @@ func TestInstructionsPreviewRerendersAtResizedWidth(t *testing.T) {
 		100,
 	)
 	preview.HandleMsg(preview.StartLoading()())
-	action, ok := preview.HandleMsg(tea.WindowSizeMsg{Width: 50, Height: 12}).(ActionCmd)
+	action, ok := preview.HandleMsg(tuiloop.WindowSizeMsg{Width: 50, Height: 12}).(ActionCmd)
 	if !ok || action.Cmd == nil {
 		t.Fatalf("resize action = %#v", action)
 	}
@@ -730,7 +730,7 @@ func TestPreviewToggleUpdatesSectionAndRequestsRender(t *testing.T) {
 		}},
 		80,
 	)
-	action, ok := preview.HandleMsg(tea.KeyPressMsg{Code: tea.KeySpace, Text: " "}).(ActionPreviewInstructionSectionToggled)
+	action, ok := preview.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeySpace, Text: " "}).(ActionPreviewInstructionSectionToggled)
 	if !ok {
 		t.Fatalf("action = %#v", action)
 	}

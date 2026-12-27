@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/proto"
 	"github.com/example-git/crux/internal/pubsub"
@@ -54,7 +54,7 @@ func (ws *Workspace) startProviderUsage() {
 	}
 }
 
-func (ws *Workspace) publishProviderUsage(events <-chan pubsub.Event[tea.Msg]) {
+func (ws *Workspace) publishProviderUsage(events <-chan pubsub.Event[tuiloop.Msg]) {
 	defer ws.providerUsageWG.Done()
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()

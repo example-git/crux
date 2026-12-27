@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"github.com/charmbracelet/x/ansi"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/clipboard"
 	"github.com/example-git/crux/internal/session"
 	"github.com/stretchr/testify/require"
@@ -27,7 +27,7 @@ func TestSidebarSessionIDNativeClipboard(t *testing.T) {
 	var output bytes.Buffer
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	_, err := tea.NewProgram(m, tea.WithContext(ctx), tea.WithInput(nil), tea.WithOutput(&output), tea.WithoutSignalHandler(), tea.WithoutRenderer()).Run()
+	_, err := tuiloop.NewProgram(m, tuiloop.WithContext(ctx), tuiloop.WithInput(nil), tuiloop.WithOutput(&output), tuiloop.WithoutSignalHandler(), tuiloop.WithoutRenderer()).Run()
 	require.NoError(t, err)
 	id := session.ShortID(u.session.ID)
 	actual, err := clipboard.Read(clipboard.FormatText)
@@ -39,25 +39,25 @@ func TestSidebarSessionIDNativeClipboard(t *testing.T) {
 
 type sidebarClipboardProgram struct{ ui *UI }
 
-func (m sidebarClipboardProgram) Init() tea.Cmd {
+func (m sidebarClipboardProgram) Init() tuiloop.Cmd {
 	r := m.ui.sidebarSession.idRect
-	return tea.Sequence(
-		func() tea.Msg { return tea.MouseClickMsg{X: r.Min.X, Y: r.Min.Y, Button: uv.MouseLeft} },
-		func() tea.Msg { return tea.MouseMotionMsg{X: r.Max.X, Y: r.Min.Y, Button: uv.MouseLeft} },
-		func() tea.Msg { return tea.MouseReleaseMsg{X: r.Max.X, Y: r.Min.Y, Button: uv.MouseLeft} },
+	return tuiloop.Sequence(
+		func() tuiloop.Msg { return tuiloop.MouseClickMsg{X: r.Min.X, Y: r.Min.Y, Button: termbuf.MouseLeft} },
+		func() tuiloop.Msg { return tuiloop.MouseMotionMsg{X: r.Max.X, Y: r.Min.Y, Button: termbuf.MouseLeft} },
+		func() tuiloop.Msg { return tuiloop.MouseReleaseMsg{X: r.Max.X, Y: r.Min.Y, Button: termbuf.MouseLeft} },
 	)
 }
 
-func (m sidebarClipboardProgram) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+func (m sidebarClipboardProgram) Update(msg tuiloop.Msg) (tuiloop.Model, tuiloop.Cmd) {
 	switch msg.(type) {
-	case tea.MouseClickMsg, tea.MouseMotionMsg, tea.MouseReleaseMsg, copySidebarSessionIDMsg:
+	case tuiloop.MouseClickMsg, tuiloop.MouseMotionMsg, tuiloop.MouseReleaseMsg, copySidebarSessionIDMsg:
 		_, cmd := m.ui.Update(msg)
 		return m, cmd
 	case sidebarSessionIDCopiedMsg:
 		m.ui.Update(msg)
-		return m, tea.Quit
+		return m, tuiloop.Quit
 	}
 	return m, nil
 }
 
-func (m sidebarClipboardProgram) View() tea.View { return m.ui.View() }
+func (m sidebarClipboardProgram) View() tuiloop.View { return m.ui.View() }

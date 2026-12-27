@@ -5,10 +5,10 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
-	"github.com/example-git/crux/foundation/bubbles/help"
-	"github.com/example-git/crux/foundation/bubbles/key"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/tuiloop"
+	"github.com/example-git/crux/foundation/tuiwidgets/help"
+	"github.com/example-git/crux/foundation/tuiwidgets/key"
 	"github.com/example-git/crux/internal/providerauth"
 	"github.com/example-git/crux/internal/ui/common"
 	"github.com/example-git/crux/internal/workspace"
@@ -56,8 +56,8 @@ func (d *SavedAuthentication) SetState(message string, pending, retry bool) {
 	d.message, d.pending, d.retryReload = message, pending, retry
 }
 
-func (d *SavedAuthentication) HandleMsg(msg tea.Msg) Action {
-	kp, ok := msg.(tea.KeyPressMsg)
+func (d *SavedAuthentication) HandleMsg(msg tuiloop.Msg) Action {
+	kp, ok := msg.(tuiloop.KeyPressMsg)
 	if !ok {
 		return nil
 	}
@@ -113,7 +113,7 @@ func (d *SavedAuthentication) ShortHelp() []key.Binding {
 	return result
 }
 func (d *SavedAuthentication) FullHelp() [][]key.Binding { return [][]key.Binding{d.ShortHelp()} }
-func (d *SavedAuthentication) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
+func (d *SavedAuthentication) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
 	t := d.com.Styles
 	width := max(0, min(76, area.Dx()-t.Dialog.View.GetHorizontalBorderSize()))
 	inner := max(0, width-t.Dialog.View.GetHorizontalFrameSize())

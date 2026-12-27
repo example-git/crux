@@ -6,10 +6,10 @@ import (
 	"slices"
 	"strings"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/mcpname"
 )
@@ -56,7 +56,7 @@ type toolToggleRow struct {
 
 type toolRowSpan struct {
 	rowIdx int
-	rect   uv.Rectangle
+	rect   termbuf.Rectangle
 }
 
 func (s *Settings) initToolsState(cfg *config.Config) {
@@ -627,7 +627,7 @@ func (s *Settings) toggleToolRow(idx int) {
 	s.saveActiveToolList(next)
 }
 
-func (s *Settings) handleToolsKey(press tea.KeyPressMsg) Action {
+func (s *Settings) handleToolsKey(press tuiloop.KeyPressMsg) Action {
 	if s.toolsFiltering {
 		switch press.String() {
 		case "esc":
@@ -643,7 +643,7 @@ func (s *Settings) handleToolsKey(press tea.KeyPressMsg) Action {
 			s.rebuildToolRows()
 			return nil
 		}
-		var cmd tea.Cmd
+		var cmd tuiloop.Cmd
 		s.input, cmd = s.input.Update(press)
 		s.toolsFilter = s.input.Value()
 		s.rebuildToolRows()
@@ -809,7 +809,7 @@ func (s *Settings) drawToolsTab(innerWidth, bodyHeight, originX, bodyY int) stri
 	}
 
 	pillX := originX
-	renderPill := func(label string, active bool) (string, uv.Rectangle) {
+	renderPill := func(label string, active bool) (string, termbuf.Rectangle) {
 		var r string
 		if active {
 			r = t.Dialog.SelectedItem.Padding(0, 1).Render(label)
@@ -825,12 +825,12 @@ func (s *Settings) drawToolsTab(innerWidth, bodyHeight, originX, bodyY int) stri
 	blPill, blRect := renderPill(blacklistLabel, s.toolsMode == toolPolicyBlacklist)
 	wlPill, wlRect := renderPill(whitelistLabel, s.toolsMode == toolPolicyWhitelist)
 	stPill, stRect := renderPill(startupLabel, s.toolsMode == toolPolicyStartup)
-	s.toolsModeSpans = []uv.Rectangle{blRect, wlRect, stRect}
+	s.toolsModeSpans = []termbuf.Rectangle{blRect, wlRect, stRect}
 
 	pillX += 2 // accounts for "│ " after the trailing space from renderPill
 	wsPill, wsRect := renderPill("Workspace", s.toolsScope == config.ScopeWorkspace)
 	glPill, glRect := renderPill("Global", s.toolsScope == config.ScopeGlobal)
-	s.toolsScopeSpans = []uv.Rectangle{wsRect, glRect}
+	s.toolsScopeSpans = []termbuf.Rectangle{wsRect, glRect}
 
 	controlsLine := ansi.Truncate(blPill+" "+wlPill+" "+stPill+" "+t.Dialog.SecondaryText.Padding(0, 0).Render("│")+" "+wsPill+" "+glPill, innerWidth, "…")
 
@@ -838,13 +838,13 @@ func (s *Settings) drawToolsTab(innerWidth, bodyHeight, originX, bodyY int) stri
 	headerParts = append(headerParts, controlsLine)
 	if s.toolsFiltering {
 		s.input.SetWidth(max(12, innerWidth-4))
-		headerParts = append(headerParts, lipgloss.NewStyle().Padding(0, 1).Render(s.input.View()))
+		headerParts = append(headerParts, termstyle.NewStyle().Padding(0, 1).Render(s.input.View()))
 	} else if s.toolsFilter != "" {
 		headerParts = append(headerParts, t.Dialog.SecondaryText.Render("Filter: "+s.toolsFilter+" (/ to edit)"))
 	}
 	headerParts = append(headerParts, fullScreenDivider(t, innerWidth))
-	headerBlock := lipgloss.JoinVertical(lipgloss.Left, headerParts...)
-	headerH := lipgloss.Height(headerBlock)
+	headerBlock := termstyle.JoinVertical(termstyle.Left, headerParts...)
+	headerH := termstyle.Height(headerBlock)
 	listH := max(3, bodyHeight-headerH)
 
 	// Keep cursor scrolled inside viewport.
@@ -956,5 +956,5 @@ func (s *Settings) drawToolsTab(innerWidth, bodyHeight, originX, bodyY int) stri
 	)
 
 	twoPane := s.drawTwoPane(innerWidth, listH, strings.Join(leftLines, "\n"), strings.Join(rightLines, "\n"))
-	return lipgloss.JoinVertical(lipgloss.Left, headerBlock, twoPane)
+	return termstyle.JoinVertical(termstyle.Left, headerBlock, twoPane)
 }

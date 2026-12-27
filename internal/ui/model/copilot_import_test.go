@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/csync"
 	"github.com/example-git/crux/internal/providerauth"
@@ -36,7 +36,7 @@ func (w *importingTestWorkspace) ProviderAuthentication(ctx context.Context) (pr
 	return providerauth.Snapshot{WorkspaceID: "copilot-ui", Generation: providerauth.Generation{Epoch: strings.Repeat("a", 32), Sequence: 1}, Providers: []providerauth.Status{{Owner: providerauth.PublicOwner(owner), Configured: configured, AccountState: "none", Credentials: []providerauth.CredentialStatus{{Kind: "api-key", State: "absent"}, {Kind: "oauth", State: "absent"}}}}}, ctx.Err()
 }
 
-func deliverImportAuthenticationStatus(t *testing.T, ui *UI, cmd tea.Cmd) {
+func deliverImportAuthenticationStatus(t *testing.T, ui *UI, cmd tuiloop.Cmd) {
 	t.Helper()
 	found := false
 	for _, msg := range collectCommandMessages(cmd) {
@@ -163,7 +163,7 @@ func TestNewModelSelectionCancelsAndDiscardsOlderImport(t *testing.T) {
 		return false, ctx.Err()
 	}
 	command := ui.handleSelectModel(action)
-	done := make(chan tea.Msg, 1)
+	done := make(chan tuiloop.Msg, 1)
 	go func() { done <- command() }()
 	var ctx context.Context
 	select {

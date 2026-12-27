@@ -5,7 +5,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"charm.land/lipgloss/v2"
+	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/internal/message"
 	"github.com/example-git/crux/internal/ui/styles"
 	"github.com/stretchr/testify/require"
@@ -110,10 +110,10 @@ func TestRender_ShowRemoveFalseKeepsGapBetweenChips(t *testing.T) {
 		{FileName: "alpha.txt"},
 		{FileName: "beta.txt"},
 	}
-	bare := lipgloss.Width(r.textStyle.String()+r.normalStyle.Render("alpha.txt")) +
-		lipgloss.Width(r.textStyle.String()+r.normalStyle.Render("beta.txt"))
+	bare := termstyle.Width(r.textStyle.String()+r.normalStyle.Render("alpha.txt")) +
+		termstyle.Width(r.textStyle.String()+r.normalStyle.Render("beta.txt"))
 
-	got := lipgloss.Width(r.Render(atts, false, false, 200))
+	got := termstyle.Width(r.Render(atts, false, false, 200))
 	require.Equal(t, bare+2, got,
 		"each posted chip must carry a 1-col trailing margin so adjacent chip backgrounds don't touch")
 }
@@ -133,7 +133,7 @@ func TestRender_DeletingModeKeepsChipLayout(t *testing.T) {
 	idle := r.Render(atts, false, true, 200)
 	deleting := r.Render(atts, true, true, 200)
 
-	require.Equal(t, lipgloss.Width(idle), lipgloss.Width(deleting),
+	require.Equal(t, termstyle.Width(idle), termstyle.Width(deleting),
 		"entering delete-mode must not shift the chips")
 	require.Contains(t, deleting, styles.TextIcon,
 		"delete-mode must keep the chip's icon")

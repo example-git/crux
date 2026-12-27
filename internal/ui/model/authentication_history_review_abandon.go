@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"time"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/providerauth"
 	"github.com/example-git/crux/internal/ui/util"
 	"github.com/example-git/crux/internal/workspace"
@@ -30,7 +30,7 @@ type authenticationHistoryReviewAbandonedMsg struct {
 	err     error
 }
 
-func (m *UI) prepareHistoricalReviewAbandon(s *authenticationHistoryUI, e *authenticationHistoryEntry) tea.Cmd {
+func (m *UI) prepareHistoricalReviewAbandon(s *authenticationHistoryUI, e *authenticationHistoryEntry) tuiloop.Cmd {
 	if !m.authenticationHistoryCurrent(s) || e.review == nil || s.retired(e) || !e.review.ApplyAttempted || e.review.ApplyRequest == nil || e.review.JournalRevision == 0 || e.review.ApplyOutcome != nil && e.review.ApplyOutcome.Adopted {
 		return nil
 	}
@@ -44,7 +44,7 @@ func (m *UI) prepareHistoricalReviewAbandon(s *authenticationHistoryUI, e *authe
 	e.message = "Preparing an explicit decision to stop recovery of this attempted review. An earlier PUT may still have been accepted."
 	m.showAuthenticationHistory(s)
 	generation := s.dialog.Generation()
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		var id [16]byte
 		_, err := rand.Read(id[:])
 		request.AbandonID = hex.EncodeToString(id[:])
@@ -52,7 +52,7 @@ func (m *UI) prepareHistoricalReviewAbandon(s *authenticationHistoryUI, e *authe
 	}
 }
 
-func (m *UI) completeHistoricalReviewAbandonPreparation(msg authenticationHistoryReviewAbandonPreparedMsg) tea.Cmd {
+func (m *UI) completeHistoricalReviewAbandonPreparation(msg authenticationHistoryReviewAbandonPreparedMsg) tuiloop.Cmd {
 	s, e := msg.state, msg.entry
 	if s == nil || e == nil || m.authenticationHistories[s.workspace] != s || s.entries[e.key] != e || !e.preparing || e.attempt != msg.attempt {
 		return nil
@@ -74,7 +74,7 @@ func (m *UI) completeHistoricalReviewAbandonPreparation(msg authenticationHistor
 	return m.dispatchHistoricalReviewAbandon(s, e, msg.request)
 }
 
-func (m *UI) dispatchHistoricalReviewAbandon(s *authenticationHistoryUI, e *authenticationHistoryEntry, request workspace.ProviderAuthenticationReviewAbandonRequest) tea.Cmd {
+func (m *UI) dispatchHistoricalReviewAbandon(s *authenticationHistoryUI, e *authenticationHistoryEntry, request workspace.ProviderAuthenticationReviewAbandonRequest) tuiloop.Cmd {
 	if !m.authenticationHistoryCurrent(s) || e.review == nil || e.review.ApplyRequest == nil || request.WorkspaceID != s.sourceID || request.Review != e.review.Request || request.PreviewID != e.review.ApplyRequest.PreviewID {
 		return util.ReportError(providerauth.ErrStale)
 	}
@@ -93,14 +93,14 @@ func (m *UI) dispatchHistoricalReviewAbandon(s *authenticationHistoryUI, e *auth
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	e.cancel = cancel
 	m.showAuthenticationHistory(s)
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		defer cancel()
 		outcome, err := capability.AbandonProviderAuthenticationReview(ctx, request)
 		return authenticationHistoryReviewAbandonedMsg{s, e, attempt, request, outcome, err}
 	}
 }
 
-func (m *UI) completeHistoricalReviewAbandon(msg authenticationHistoryReviewAbandonedMsg) tea.Cmd {
+func (m *UI) completeHistoricalReviewAbandon(msg authenticationHistoryReviewAbandonedMsg) tuiloop.Cmd {
 	s, e := msg.state, msg.entry
 	if s == nil || e == nil || m.authenticationHistories[s.workspace] != s || s.entries[e.key] != e || !e.pending || e.attempt != msg.attempt || e.reviewAbandon == nil || *e.reviewAbandon != msg.request {
 		return nil

@@ -19,8 +19,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/term"
 	fantasy "github.com/example-git/crux/foundation"
-	tea "github.com/example-git/crux/foundation/bubbletea"
 	"github.com/example-git/crux/foundation/catalog"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/agent"
 	"github.com/example-git/crux/internal/agent/notify"
 	"github.com/example-git/crux/internal/agent/tools/mcp"
@@ -76,7 +76,7 @@ type App struct {
 
 	serviceEventsWG *sync.WaitGroup
 	eventsCtx       context.Context
-	events          *pubsub.Broker[tea.Msg]
+	events          *pubsub.Broker[tuiloop.Msg]
 	tuiWG           *sync.WaitGroup
 
 	// global context and cleanup functions
@@ -242,7 +242,7 @@ func New(ctx context.Context, conn *sql.DB, store *config.ConfigStore, skillsMgr
 
 		config: store,
 
-		events:                     pubsub.NewBroker[tea.Msg](),
+		events:                     pubsub.NewBroker[tuiloop.Msg](),
 		serviceEventsWG:            &sync.WaitGroup{},
 		tuiWG:                      &sync.WaitGroup{},
 		agentNotifications:         pubsub.NewBroker[notify.Notification](),
@@ -253,7 +253,7 @@ func New(ctx context.Context, conn *sql.DB, store *config.ConfigStore, skillsMgr
 	app.setupEvents()
 	if store.RemoteAuthority() != nil {
 		store.SetClientRefreshPublisher(func(ctx context.Context, request config.ClientRefreshRequest) {
-			app.events.PublishMustDeliver(ctx, pubsub.CreatedEvent, tea.Msg(pubsub.Event[config.ClientRefreshRequest]{Type: pubsub.CreatedEvent, Payload: request}))
+			app.events.PublishMustDeliver(ctx, pubsub.CreatedEvent, tuiloop.Msg(pubsub.Event[config.ClientRefreshRequest]{Type: pubsub.CreatedEvent, Payload: request}))
 		})
 	}
 
@@ -352,12 +352,12 @@ func (app *App) ResetAgentSession(sessionID string) {
 
 // Events returns a per-caller subscription channel for application events.
 // Each caller receives its own channel; all callers receive every event.
-func (app *App) Events(ctx context.Context) <-chan pubsub.Event[tea.Msg] {
+func (app *App) Events(ctx context.Context) <-chan pubsub.Event[tuiloop.Msg] {
 	return app.events.Subscribe(ctx)
 }
 
 // SendEvent publishes a message to all event subscribers.
-func (app *App) SendEvent(msg tea.Msg) {
+func (app *App) SendEvent(msg tuiloop.Msg) {
 	app.events.Publish(pubsub.UpdatedEvent, msg)
 }
 
@@ -908,7 +908,7 @@ func setupSubscriber[T any](
 	wg *sync.WaitGroup,
 	name string,
 	subscriber func(context.Context) <-chan pubsub.Event[T],
-	broker *pubsub.Broker[tea.Msg],
+	broker *pubsub.Broker[tuiloop.Msg],
 ) {
 	wg.Go(func() {
 		subCh := subscriber(ctx)
@@ -919,7 +919,7 @@ func setupSubscriber[T any](
 					slog.Debug("Subscription channel closed", "name", name)
 					return
 				}
-				broker.Publish(pubsub.UpdatedEvent, tea.Msg(event))
+				broker.Publish(pubsub.UpdatedEvent, tuiloop.Msg(event))
 			case <-ctx.Done():
 				slog.Debug("Subscription cancelled", "name", name)
 				return
@@ -940,7 +940,7 @@ func setupSubscriberMustDeliver[T any](
 	wg *sync.WaitGroup,
 	name string,
 	subscriber func(context.Context) <-chan pubsub.Event[T],
-	broker *pubsub.Broker[tea.Msg],
+	broker *pubsub.Broker[tuiloop.Msg],
 ) {
 	wg.Go(func() {
 		subCh := subscriber(ctx)
@@ -951,7 +951,7 @@ func setupSubscriberMustDeliver[T any](
 					slog.Debug("Subscription channel closed", "name", name)
 					return
 				}
-				broker.PublishMustDeliver(ctx, pubsub.UpdatedEvent, tea.Msg(event))
+				broker.PublishMustDeliver(ctx, pubsub.UpdatedEvent, tuiloop.Msg(event))
 			case <-ctx.Done():
 				slog.Debug("Subscription cancelled", "name", name)
 				return
@@ -1056,7 +1056,7 @@ func (app *App) closeAgentCoordinators(ctx context.Context) {
 }
 
 // Subscribe sends events to the TUI as tea.Msgs.
-func (app *App) Subscribe(program *tea.Program) {
+func (app *App) Subscribe(program *tuiloop.Program) {
 	defer log.RecoverPanic("app.Subscribe", func() {
 		slog.Info("TUI subscription panic: attempting graceful shutdown")
 		program.Quit()

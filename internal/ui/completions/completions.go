@@ -8,11 +8,11 @@ import (
 	"sync"
 	"unicode"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/exp/ordered"
-	"github.com/example-git/crux/foundation/bubbles/key"
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
+	"github.com/example-git/crux/foundation/tuiwidgets/key"
 	"github.com/example-git/crux/internal/fsext"
 	"github.com/example-git/crux/internal/proto"
 	"github.com/example-git/crux/internal/ui/list"
@@ -64,9 +64,9 @@ type Completions struct {
 	list *list.FilterableList
 
 	// Styling
-	normalStyle  lipgloss.Style
-	focusedStyle lipgloss.Style
-	matchStyle   lipgloss.Style
+	normalStyle  termstyle.Style
+	focusedStyle termstyle.Style
+	matchStyle   termstyle.Style
 
 	allItems []list.FilterableItem
 	filtered []list.FilterableItem
@@ -99,7 +99,7 @@ var namePriorityRules = []namePriorityRule{
 }
 
 // New creates a new completions component.
-func New(normalStyle, focusedStyle, matchStyle lipgloss.Style) *Completions {
+func New(normalStyle, focusedStyle, matchStyle termstyle.Style) *Completions {
 	l := list.NewFilterableList()
 	l.SetGap(0)
 	l.SetReverse(true)
@@ -116,7 +116,7 @@ func New(normalStyle, focusedStyle, matchStyle lipgloss.Style) *Completions {
 // SetStyles updates the styles used when rendering completion items.
 // Existing items are not restyled; subsequent SetItems calls pick up the
 // new styles.
-func (c *Completions) SetStyles(normalStyle, focusedStyle, matchStyle lipgloss.Style) {
+func (c *Completions) SetStyles(normalStyle, focusedStyle, matchStyle termstyle.Style) {
 	c.normalStyle = normalStyle
 	c.focusedStyle = focusedStyle
 	c.matchStyle = matchStyle
@@ -144,8 +144,8 @@ func (c *Completions) KeyMap() KeyMap {
 }
 
 // Open opens the completions with file items from the filesystem.
-func (c *Completions) Open(depth, limit int, scope any, resources func() ([]proto.MCPResource, error)) tea.Cmd {
-	return func() tea.Msg {
+func (c *Completions) Open(depth, limit int, scope any, resources func() ([]proto.MCPResource, error)) tuiloop.Cmd {
+	return func() tuiloop.Msg {
 		msg := CompletionItemsLoadedMsg{Scope: scope}
 		var wg sync.WaitGroup
 		wg.Go(func() {
@@ -337,13 +337,13 @@ func (c *Completions) HasItems() bool {
 }
 
 // Update handles key events for the completions.
-func (c *Completions) Update(msg tea.KeyPressMsg) (tea.Msg, bool) {
+func (c *Completions) Update(msg tuiloop.KeyPressMsg) (tuiloop.Msg, bool) {
 	if !c.open {
 		return nil, false
 	}
 
 	switch {
-	case key.Matches(msg, c.keyMap.Up) || (msg.Mod.Contains(tea.ModCtrl|tea.ModShift) && (unicode.ToLower(msg.Code) == 'n' || unicode.ToLower(msg.BaseCode) == 'n')):
+	case key.Matches(msg, c.keyMap.Up) || (msg.Mod.Contains(tuiloop.ModCtrl|tuiloop.ModShift) && (unicode.ToLower(msg.Code) == 'n' || unicode.ToLower(msg.BaseCode) == 'n')):
 		c.selectPrev()
 		return nil, true
 
@@ -395,7 +395,7 @@ func (c *Completions) selectNext() {
 }
 
 // selectCurrent returns a command with the currently selected item.
-func (c *Completions) selectCurrent(keepOpen bool) tea.Msg {
+func (c *Completions) selectCurrent(keepOpen bool) tuiloop.Msg {
 	items := c.filtered
 	if len(items) == 0 {
 		return nil

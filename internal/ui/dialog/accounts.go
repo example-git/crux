@@ -12,13 +12,13 @@ import (
 	"strings"
 	"time"
 
-	"charm.land/lipgloss/v2"
-	"github.com/example-git/crux/foundation/bubbles/help"
-	"github.com/example-git/crux/foundation/bubbles/key"
-	"github.com/example-git/crux/foundation/bubbles/spinner"
-	"github.com/example-git/crux/foundation/bubbles/textinput"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
+	"github.com/example-git/crux/foundation/tuiwidgets/help"
+	"github.com/example-git/crux/foundation/tuiwidgets/key"
+	"github.com/example-git/crux/foundation/tuiwidgets/spinner"
+	"github.com/example-git/crux/foundation/tuiwidgets/textinput"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/oauth"
 	"github.com/example-git/crux/internal/oauth/accounts"
@@ -161,7 +161,7 @@ func newAccountsPicker(com *common.Common) accountsPicker {
 }
 
 // handleNav processes navigation/filter keys; returns (action, handled).
-func (p *accountsPicker) handleNav(msg tea.KeyPressMsg) (Action, bool) {
+func (p *accountsPicker) handleNav(msg tuiloop.KeyPressMsg) (Action, bool) {
 	switch {
 	case key.Matches(msg, p.keyMap.Close):
 		return ActionClose{}, true
@@ -189,8 +189,8 @@ func (p *accountsPicker) handleNav(msg tea.KeyPressMsg) (Action, bool) {
 	return nil, false
 }
 
-func (p *accountsPicker) handleFilter(msg tea.KeyPressMsg) Action {
-	var cmd tea.Cmd
+func (p *accountsPicker) handleFilter(msg tuiloop.KeyPressMsg) Action {
+	var cmd tuiloop.Cmd
 	p.input, cmd = p.input.Update(msg)
 	p.list.SetFilter(p.input.Value())
 	p.list.ScrollToTop()
@@ -207,7 +207,7 @@ func (p *accountsPicker) selected() *accountPickItem {
 	return pick
 }
 
-func (p *accountsPicker) draw(scr uv.Screen, area uv.Rectangle, title string, keyMap help.KeyMap) *tea.Cursor {
+func (p *accountsPicker) draw(scr termbuf.Screen, area termbuf.Rectangle, title string, keyMap help.KeyMap) *tuiloop.Cursor {
 	t := p.com.Styles
 	width := max(0, min(accountsDialogMaxWidth, area.Dx()-t.Dialog.View.GetHorizontalBorderSize()))
 	height := max(0, min(accountsDialogMaxHeight, area.Dy()-t.Dialog.View.GetVerticalBorderSize()))
@@ -220,7 +220,7 @@ func (p *accountsPicker) draw(scr uv.Screen, area uv.Rectangle, title string, ke
 	notice := ""
 	if noticeHeight := min(5, height-heightOffset); p.notice != "" && noticeHeight > 0 {
 		notice = t.Dialog.InputPrompt.Width(max(0, innerWidth)).MaxHeight(noticeHeight).Render(p.notice)
-		heightOffset += lipgloss.Height(notice)
+		heightOffset += termstyle.Height(notice)
 	}
 	p.input.SetWidth(dialogInputTextWidth(t, p.input, innerWidth))
 	p.list.SetSize(innerWidth, max(0, height-heightOffset))
@@ -311,7 +311,7 @@ type Login struct {
 var _ Dialog = (*Login)(nil)
 
 // NewLogin creates the login dialog.
-func NewLogin(com *common.Common) (*Login, tea.Cmd) {
+func NewLogin(com *common.Common) (*Login, tuiloop.Cmd) {
 	l := &Login{accountsPicker: newAccountsPicker(com), state: loginStatePick}
 	l.spinner = spinner.New(
 		spinner.WithSpinner(spinner.Dot),
@@ -334,7 +334,7 @@ func NewLogin(com *common.Common) (*Login, tea.Cmd) {
 
 // NewLoginForProvider starts the registered OAuth flow for one provider without
 // presenting the provider picker. It is used by request-time reauthentication.
-func NewLoginForProvider(com *common.Common, providerID string) (*Login, tea.Cmd, error) {
+func NewLoginForProvider(com *common.Common, providerID string) (*Login, tuiloop.Cmd, error) {
 	registration, ok := com.Config().ProviderRegistration(providerID)
 	if !ok || registration.OAuth == nil {
 		return nil, nil, fmt.Errorf("provider %s has no registered OAuth capability", providerID)
@@ -345,7 +345,7 @@ func NewLoginForProvider(com *common.Common, providerID string) (*Login, tea.Cmd
 
 // NewLoginForModel starts registered OAuth and resumes the selected model after
 // the credential and account record have been persisted.
-func NewLoginForModel(com *common.Common, selection ActionSelectModel) (*Login, tea.Cmd, error) {
+func NewLoginForModel(com *common.Common, selection ActionSelectModel) (*Login, tuiloop.Cmd, error) {
 	if err := selection.ValidateProviderOwner(com.Config()); err != nil {
 		return nil, nil, err
 	}
@@ -372,7 +372,7 @@ type loginDeviceCodeMsg struct {
 	providerID      string
 	userCode        string
 	verificationURL string
-	poll            tea.Cmd
+	poll            tuiloop.Cmd
 }
 
 // LoginDoneMsg reports a completed login to the UI for persistence.
@@ -391,7 +391,7 @@ func validateAccountOwner(com *common.Common, owner providerregistry.Registratio
 }
 
 // start kicks off the provider-specific flow.
-func (l *Login) start(providerID, label string) tea.Cmd {
+func (l *Login) start(providerID, label string) tuiloop.Cmd {
 	l.providerID = providerID
 	l.label = label
 	ctx, cancel := context.WithCancel(context.Background())
@@ -420,7 +420,7 @@ func (l *Login) start(providerID, label string) tea.Cmd {
 			return nil
 		}
 		l.state = loginStateBrowser
-		return tea.Batch(l.spinner.Tick, func() tea.Msg {
+		return tuiloop.Batch(l.spinner.Tick, func() tuiloop.Msg {
 			if err := validateAccountOwner(l.com, owner); err != nil {
 				return loginTokenMsg{registration: registration, err: err}
 			}
@@ -444,7 +444,7 @@ func (l *Login) start(providerID, label string) tea.Cmd {
 		l.input.Blur()
 		l.codeCh = make(chan string, 1)
 		codeCh := l.codeCh
-		return tea.Batch(l.spinner.Tick, func() tea.Msg {
+		return tuiloop.Batch(l.spinner.Tick, func() tuiloop.Msg {
 			if err := validateAccountOwner(l.com, owner); err != nil {
 				return loginTokenMsg{registration: registration, err: err}
 			}
@@ -470,7 +470,7 @@ func (l *Login) start(providerID, label string) tea.Cmd {
 			return nil
 		}
 		l.state = loginStateBrowser
-		return tea.Batch(l.spinner.Tick, func() tea.Msg {
+		return tuiloop.Batch(l.spinner.Tick, func() tuiloop.Msg {
 			if err := validateAccountOwner(l.com, owner); err != nil {
 				return loginTokenMsg{registration: registration, err: err}
 			}
@@ -488,7 +488,7 @@ func (l *Login) start(providerID, label string) tea.Cmd {
 				providerID:      providerID,
 				userCode:        authorization.UserCode,
 				verificationURL: authorization.VerificationURL,
-				poll: func() tea.Msg {
+				poll: func() tuiloop.Msg {
 					if err := validateAccountOwner(l.com, owner); err != nil {
 						return loginTokenMsg{registration: registration, err: err}
 					}
@@ -508,12 +508,12 @@ func (l *Login) start(providerID, label string) tea.Cmd {
 }
 
 // HandleMsg implements Dialog.
-func (l *Login) HandleMsg(msg tea.Msg) Action {
+func (l *Login) HandleMsg(msg tuiloop.Msg) Action {
 	switch msg := msg.(type) {
 	case spinner.TickMsg:
 		switch l.state {
 		case loginStateBrowser, loginStateDeviceCode, loginStatePaste, loginStateSaving:
-			var cmd tea.Cmd
+			var cmd tuiloop.Cmd
 			l.spinner, cmd = l.spinner.Update(msg)
 			if cmd != nil {
 				return ActionCmd{cmd}
@@ -523,7 +523,7 @@ func (l *Login) HandleMsg(msg tea.Msg) Action {
 		l.state = loginStateDeviceCode
 		l.userCode = msg.userCode
 		l.verificationURL = msg.verificationURL
-		return ActionCmd{tea.Batch(l.spinner.Tick, msg.poll)}
+		return ActionCmd{tuiloop.Batch(l.spinner.Tick, msg.poll)}
 	case loginTokenMsg:
 		if msg.err != nil {
 			l.state = loginStateError
@@ -532,7 +532,7 @@ func (l *Login) HandleMsg(msg tea.Msg) Action {
 		}
 		l.state = loginStateSaving
 		return LoginDoneMsg{Registration: msg.registration, Token: msg.token, Continuation: l.continuation}
-	case tea.KeyPressMsg:
+	case tuiloop.KeyPressMsg:
 		switch l.state {
 		case loginStatePick:
 			if action, handled := l.handleNav(msg); handled {
@@ -564,7 +564,7 @@ func (l *Login) HandleMsg(msg tea.Msg) Action {
 				l.state = loginStateBrowser
 				return ActionCmd{l.spinner.Tick}
 			default:
-				var cmd tea.Cmd
+				var cmd tuiloop.Cmd
 				l.pasteInput, cmd = l.pasteInput.Update(msg)
 				return ActionCmd{cmd}
 			}
@@ -591,7 +591,7 @@ func (l *Login) stop() {
 }
 
 // Cursor implements Dialog.
-func (l *Login) Cursor() *tea.Cursor {
+func (l *Login) Cursor() *tuiloop.Cursor {
 	switch l.state {
 	case loginStatePick:
 		return InputCursor(l.com.Styles, l.input.Cursor())
@@ -602,7 +602,7 @@ func (l *Login) Cursor() *tea.Cursor {
 }
 
 // Draw implements Dialog.
-func (l *Login) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
+func (l *Login) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
 	if l.state == loginStatePick {
 		return l.draw(scr, area, "Log In", l)
 	}
@@ -684,8 +684,8 @@ func (l *Login) FullHelp() [][]key.Binding {
 
 // SaveLoginCmd persists a completed login: provider config credential plus
 // the multi-account store entry (with account identity when resolvable).
-func SaveLoginCmd(com *common.Common, msg LoginDoneMsg) tea.Cmd {
-	return func() tea.Msg {
+func SaveLoginCmd(com *common.Common, msg LoginDoneMsg) tuiloop.Cmd {
+	return func() tuiloop.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 

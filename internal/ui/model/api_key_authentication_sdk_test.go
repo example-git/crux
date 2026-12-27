@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/app"
 	"github.com/example-git/crux/internal/backend"
 	"github.com/example-git/crux/internal/client"
@@ -105,8 +105,8 @@ func TestCheckedKeyUIThroughWorkspaceSDK(t *testing.T) {
 	d := ui.dialog.Dialog(dialog.APIKeyInputID).(*dialog.APIKeyInput)
 	counter := filepath.Join(root, "evaluations")
 	source := fmt.Sprintf("$(printf x >> '%s'; printf '%%s' 'synthetic-$LITERAL-key')", counter)
-	d.HandleMsg(tea.PasteMsg{Content: source})
-	ids := collectCommandMessages(ui.handleDialogAction(d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter})))
+	d.HandleMsg(tuiloop.PasteMsg{Content: source})
+	ids := collectCommandMessages(ui.handleDialogAction(d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})))
 	require.Len(t, ids, 1)
 	_, cmd = ui.Update(ids[0])
 	messages = collectCommandMessages(cmd)
@@ -116,8 +116,8 @@ func TestCheckedKeyUIThroughWorkspaceSDK(t *testing.T) {
 	_, cmd = ui.Update(checked)
 	collectCommandMessages(cmd)
 	require.Equal(t, "current", store.Config().Models[config.SelectedModelTypeLarge].Model, "check must not select a model")
-	d.HandleMsg(tea.PasteMsg{Content: "must-not-replace-source"})
-	messages = collectCommandMessages(ui.handleDialogAction(d.HandleMsg(tea.KeyPressMsg{Code: tea.KeyEnter})))
+	d.HandleMsg(tuiloop.PasteMsg{Content: "must-not-replace-source"})
+	messages = collectCommandMessages(ui.handleDialogAction(d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})))
 	require.Len(t, messages, 1)
 	saved := messages[0].(apiKeySaveMsg)
 	require.NoError(t, saved.err)

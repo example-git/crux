@@ -3,8 +3,8 @@ package model
 import (
 	"testing"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/message"
 	"github.com/example-git/crux/internal/question"
 	"github.com/example-git/crux/internal/ui/attachments"
@@ -59,10 +59,10 @@ func TestAttachmentClickIgnoredWhileInlineEditorIsActive(t *testing.T) {
 		}},
 	})
 
-	_, _ = u.Update(tea.MouseClickMsg(tea.Mouse{
+	_, _ = u.Update(tuiloop.MouseClickMsg(tuiloop.Mouse{
 		X:      u.layout.editor.Min.X + removeX,
 		Y:      u.layout.editor.Min.Y,
-		Button: uv.MouseLeft,
+		Button: termbuf.MouseLeft,
 	}))
 
 	require.Len(t, u.attachments.List(), 1)
@@ -73,12 +73,12 @@ func TestAttachmentClickRequiresLeftMouseButton(t *testing.T) {
 
 	tests := []struct {
 		name      string
-		button    tea.MouseButton
+		button    tuiloop.MouseButton
 		remaining int
 	}{
-		{name: "left", button: uv.MouseLeft, remaining: 0},
-		{name: "middle", button: uv.MouseMiddle, remaining: 1},
-		{name: "right", button: uv.MouseRight, remaining: 1},
+		{name: "left", button: termbuf.MouseLeft, remaining: 0},
+		{name: "middle", button: termbuf.MouseMiddle, remaining: 1},
+		{name: "right", button: termbuf.MouseRight, remaining: 1},
 	}
 
 	for _, tt := range tests {
@@ -86,7 +86,7 @@ func TestAttachmentClickRequiresLeftMouseButton(t *testing.T) {
 			t.Parallel()
 
 			u, removeX := newAttachmentClickTestUI(t)
-			_, _ = u.Update(tea.MouseClickMsg(tea.Mouse{
+			_, _ = u.Update(tuiloop.MouseClickMsg(tuiloop.Mouse{
 				X:      u.layout.editor.Min.X + removeX,
 				Y:      u.layout.editor.Min.Y,
 				Button: tt.button,

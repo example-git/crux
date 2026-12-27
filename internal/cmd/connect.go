@@ -25,7 +25,25 @@ var (
 var connectCmd = &cobra.Command{
 	Use:   "connect [name]",
 	Short: "Connect to a remote Crux server, pair a new one, or attach to the local daemon",
-	Args:  cobra.MaximumNArgs(1),
+	Long: `Client-side entry point for connecting to Crux execution backends.
+
+  crux connect                         Open the full-screen Server & Connections hub
+  crux connect <name> --pair <code>    Pair with a remote server using a one-time setup code and browse its workspaces
+  crux connect <name>                  Browse workspaces and directories on a saved remote server
+  crux connect --local-daemon          Attach to the persistent local Unix socket / named-pipe daemon
+  crux connect --in-process            Run locally in a single process`,
+	Example: `  # Open the interactive Server & Connections hub
+  crux connect
+
+  # Pair with a remote server using the code printed by 'crux server setup' or 'crux server pair'
+  crux connect prod --pair SETUP_CODE
+
+  # Open the full-screen workspace browser on a saved server
+  crux connect prod
+
+  # Attach directly to a remote directory without opening the browser
+  crux connect prod --cwd /srv/projects/api`,
+	Args: cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if connectLocalDaemon && connectInProcess {
 			return errors.New("--local-daemon and --in-process are mutually exclusive")

@@ -4,12 +4,12 @@ import (
 	"os"
 	"strings"
 
-	"github.com/example-git/crux/foundation/bubbles/help"
-	"github.com/example-git/crux/foundation/bubbles/key"
-	"github.com/example-git/crux/foundation/bubbles/spinner"
-	"github.com/example-git/crux/foundation/bubbles/textinput"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/tuiloop"
+	"github.com/example-git/crux/foundation/tuiwidgets/help"
+	"github.com/example-git/crux/foundation/tuiwidgets/key"
+	"github.com/example-git/crux/foundation/tuiwidgets/spinner"
+	"github.com/example-git/crux/foundation/tuiwidgets/textinput"
 	"github.com/example-git/crux/internal/commands"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/ui/common"
@@ -154,7 +154,7 @@ func (c *Commands) ID() string {
 }
 
 // HandleMsg implements [Dialog].
-func (c *Commands) HandleMsg(msg tea.Msg) Action {
+func (c *Commands) HandleMsg(msg tuiloop.Msg) Action {
 	switch msg := msg.(type) {
 	case dockerMCPAvailabilityCheckedMsg:
 		c.dockerMCPAvailable = &msg.available
@@ -179,11 +179,11 @@ func (c *Commands) HandleMsg(msg tea.Msg) Action {
 		return nil
 	case spinner.TickMsg:
 		if c.loading {
-			var cmd tea.Cmd
+			var cmd tuiloop.Cmd
 			c.spinner, cmd = c.spinner.Update(msg)
 			return ActionCmd{Cmd: cmd}
 		}
-	case tea.KeyPressMsg:
+	case tuiloop.KeyPressMsg:
 		switch {
 		case key.Matches(msg, c.keyMap.Close):
 			return ActionClose{}
@@ -220,7 +220,7 @@ func (c *Commands) HandleMsg(msg tea.Msg) Action {
 				c.setCommandItems(c.selected)
 			}
 		default:
-			var cmd tea.Cmd
+			var cmd tuiloop.Cmd
 			for _, item := range c.list.FilteredItems() {
 				if item, ok := item.(*CommandItem); ok && item != nil {
 					if msg.String() == item.Shortcut() {
@@ -239,13 +239,13 @@ func (c *Commands) HandleMsg(msg tea.Msg) Action {
 	return nil
 }
 
-func checkDockerMCPAvailabilityCmd() tea.Cmd {
-	return func() tea.Msg {
+func checkDockerMCPAvailabilityCmd() tuiloop.Cmd {
+	return func() tuiloop.Msg {
 		return dockerMCPAvailabilityCheckedMsg{available: config.RefreshDockerMCPAvailability()}
 	}
 }
 
-func (c *Commands) InitialCmd() tea.Cmd {
+func (c *Commands) InitialCmd() tuiloop.Cmd {
 	if c.dockerMCPAvailable != nil || c.dockerMCPCheckInFlight {
 		return nil
 	}
@@ -254,7 +254,7 @@ func (c *Commands) InitialCmd() tea.Cmd {
 }
 
 // Cursor returns the cursor position relative to the dialog.
-func (c *Commands) Cursor() *tea.Cursor {
+func (c *Commands) Cursor() *tuiloop.Cursor {
 	return InputCursor(c.com.Styles, c.input.Cursor())
 }
 
@@ -286,7 +286,7 @@ func commandsRadioView(sty *styles.Styles, selected CommandType, hasUserCmds boo
 }
 
 // Draw implements [Dialog].
-func (c *Commands) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
+func (c *Commands) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
 	t := c.com.Styles
 	width := max(0, min(defaultDialogMaxWidth, area.Dx()-t.Dialog.View.GetHorizontalBorderSize()))
 	height := max(0, min(defaultDialogHeight, area.Dy()-t.Dialog.View.GetVerticalBorderSize()))
@@ -542,7 +542,7 @@ func (c *Commands) defaultCommands() []*CommandItem {
 
 	// Add external editor command if $EDITOR is available.
 	//
-	// TODO: Use [tea.EnvMsg] to get environment variable instead of os.Getenv;
+	// TODO: Use [tuiloop.EnvMsg] to get environment variable instead of os.Getenv;
 	// because os.Getenv does IO is breaks the TEA paradigm and is generally an
 	// antipattern.
 	if os.Getenv("EDITOR") != "" {
@@ -577,9 +577,10 @@ func (c *Commands) defaultCommands() []*CommandItem {
 	commands = append(commands,
 		NewCommandItem(c.com.Styles, "settings", "Settings & Statistics", "alt+,", ActionOpenSettings{Tab: SettingsTabGeneral}).WithAliases("prefs", "preferences", "config"),
 		NewCommandItem(c.com.Styles, "tool_policy", "Tool Whitelist & Blacklist", "", ActionOpenSettings{Tab: SettingsTabTools}).WithAliases("tools", "whitelist", "blacklist"),
-		NewCommandItem(c.com.Styles, "connections", "Server & Connections", "alt+c", ActionOpenServerConnections{Tab: ServerTabConnections}).WithAliases("remote", "servers", "connect"),
-		NewCommandItem(c.com.Styles, "switch_workspace", "Connect / Switch Workspace", "", ActionOpenServerConnections{Tab: ServerTabWorkspaces}).WithAliases("switch", "workspace"),
-		NewCommandItem(c.com.Styles, "pair", "Pair Client or Server", "", ActionOpenServerConnections{Tab: ServerTabHostPairing}).WithAliases("enroll"),
+		NewCommandItem(c.com.Styles, "connections", "Server & Connections", "alt+c", ActionOpenServerConnections{Tab: ServerTabConnections}).WithAliases("remote", "connect", "connections"),
+		NewCommandItem(c.com.Styles, "switch_workspace", "Switch Workspace (Local / Remote)", "", ActionOpenServerConnections{Tab: ServerTabWorkspaces}).WithAliases("switch", "workspace"),
+		NewCommandItem(c.com.Styles, "server_service", "Server Service & Daemon", "", ActionOpenServerConnections{Tab: ServerTabLocalDaemon}).WithAliases("daemon", "service"),
+		NewCommandItem(c.com.Styles, "pair_incoming", "Authorize Incoming Client (Host Pairing)", "", ActionOpenServerConnections{Tab: ServerTabHostPairing}).WithAliases("pair", "enroll"),
 		NewCommandItem(c.com.Styles, "stats", "Usage Statistics", "", ActionOpenSettings{Tab: SettingsTabStats}).WithAliases("usage", "analytics", "tokens"),
 		NewCommandItem(c.com.Styles, "storage", "Storage & Auto-Cleanup", "", ActionOpenSettings{Tab: SettingsTabStorage}).WithAliases("cleanup", "disk", "prune"),
 		NewCommandItem(c.com.Styles, "providers", "Provider Studio (Add / Manage Providers)", "alt+p", ActionOpenProviderStudio{}).WithAliases("provider", "add provider", "setup"),
@@ -598,7 +599,7 @@ func (c *Commands) defaultCommands() []*CommandItem {
 	commands = append(commands, NewCommandItem(c.com.Styles, "tmux_sessions", "Crux tmux Sessions", "", ActionOpenDialog{DialogID: TmuxSessionsID}).WithAliases("tmux", "captures"))
 	commands = append(commands, NewCommandItem(c.com.Styles, "codebase_index", "Codebase Index", "ctrl+i", ActionOpenDialog{DialogID: CodebaseIndexID}).WithAliases("index", "semantic_index"))
 	commands = append(commands, NewCommandItem(c.com.Styles, "path_translation", "Path Translation", "", ActionOpenDialog{DialogID: PathTranslationID}).WithAliases("path_privacy"))
-	commands = append(commands, NewCommandItem(c.com.Styles, "mcp_servers", "MCP Servers", "", ActionOpenDialog{DialogID: MCPServersID}).WithAliases("mcp", "mcp_config", "servers"))
+	commands = append(commands, NewCommandItem(c.com.Styles, "mcp_servers", "MCP Servers", "", ActionOpenDialog{DialogID: MCPServersID}).WithAliases("mcp", "mcp_config", "mcp_servers"))
 	commands = append(commands, NewCommandItem(c.com.Styles, "create_agent", "Create Agent Definition", "", ActionOpenDialog{DialogID: AgentDefinitionsID}).WithAliases("agent_definition", "new_agent"))
 	commands = append(commands, NewCommandItem(c.com.Styles, "errors", "Recent Errors", "", ActionOpenDialog{DialogID: ErrorsID}).WithAliases("error", "last_error", "recent_errors"))
 
@@ -642,7 +643,7 @@ func (c *Commands) SetMCPPrompts(mcpPrompts []commands.MCPPrompt) {
 }
 
 // StartLoading implements [LoadingDialog].
-func (c *Commands) StartLoading() tea.Cmd {
+func (c *Commands) StartLoading() tuiloop.Cmd {
 	if c.loading {
 		return nil
 	}

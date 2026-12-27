@@ -9,9 +9,10 @@ import (
 )
 
 var connectionsPendingCmd = &cobra.Command{
-	Use:   "pending",
-	Short: "List retained pairing identities awaiting recovery",
-	Args:  cobra.NoArgs,
+	Use:     "pending",
+	GroupID: "manual",
+	Short:   "List retained pairing identities awaiting recovery",
+	Args:    cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		items, err := connection.ListPendingPairings(cmd.Context())
 		if err != nil {
@@ -32,9 +33,10 @@ var connectionsPendingCmd = &cobra.Command{
 }
 
 var connectionsRecoverCmd = &cobra.Command{
-	Use:   "recover <operation-id> [alternate-local-name]",
-	Short: "Recover the exact retained pairing identity after pinned server authorization",
-	Args:  cobra.RangeArgs(1, 2),
+	Use:     "recover <operation-id> [alternate-local-name]",
+	GroupID: "manual",
+	Short:   "Recover the exact retained pairing identity after pinned server authorization",
+	Args:    cobra.RangeArgs(1, 2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		alias := ""
 		if len(args) == 2 {
@@ -50,9 +52,10 @@ var connectionsRecoverCmd = &cobra.Command{
 }
 
 var connectionsForgetPendingCmd = &cobra.Command{
-	Use:   "forget-pending <operation-id>",
-	Short: "Delete a pending local key without revoking any server authorization",
-	Args:  cobra.ExactArgs(1),
+	Use:     "forget-pending <operation-id>",
+	GroupID: "manual",
+	Short:   "Delete a pending local key without revoking any server authorization",
+	Args:    cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		confirmed, err := cmd.Flags().GetBool("confirm-key-loss")
 		if err != nil {

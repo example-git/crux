@@ -3,7 +3,7 @@ package model
 import (
 	"testing"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/stretchr/testify/require"
 )
 
@@ -20,7 +20,7 @@ func TestSessionPresenceDelayedCommandCannotReplaceNewSelection(t *testing.T) {
 	// New Session is a real selection: its clear must supersede commands
 	// already returned by an accepted load, even if those commands run last.
 	older = ui.reportCurrentSession("A")
-	commands := ui.newSession()().(tea.BatchMsg)
+	commands := ui.newSession()().(tuiloop.BatchMsg)
 	require.Nil(t, ui.session)
 	ws.io = true
 	commands[2]() // reportCurrentSession("") from newSession's batch.

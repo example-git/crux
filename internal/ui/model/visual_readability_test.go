@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/message"
 	"github.com/example-git/crux/internal/question"
 	"github.com/example-git/crux/internal/ui/chat"
@@ -30,12 +30,12 @@ func TestBackgroundNotificationExpandsWithSpaceAndLeftClick(t *testing.T) {
 	ui.chat.SetSelected(0)
 	ui.chat.Focus()
 	require.NotContains(t, ansi.Strip(item.Render(80)), "FINALRESULT")
-	ui.handleKeyPressMsg(tea.KeyPressMsg{Code: tea.KeySpace})
+	ui.handleKeyPressMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeySpace})
 	view := ansi.Strip(item.Render(80))
 	for _, want := range []string{"FINALRESULT", "provider failure", "worker unavailable", "Exit code: 7"} {
 		require.Contains(t, view, want)
 	}
-	ui.handleKeyPressMsg(tea.KeyPressMsg{Code: tea.KeySpace})
+	ui.handleKeyPressMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeySpace})
 	require.NotContains(t, ansi.Strip(item.Render(80)), "FINALRESULT")
 	ui.chat.ScrollToTop()
 	handled, cmd := ui.chat.HandleMouseDown(3, 0)

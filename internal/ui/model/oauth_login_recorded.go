@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/providerauth"
 	"github.com/example-git/crux/internal/ui/dialog"
 	"github.com/example-git/crux/internal/ui/util"
@@ -20,7 +20,7 @@ type oauthLoginRecordedMsg struct {
 	err      error
 }
 
-func (m *UI) beginOAuthLogin(d *dialog.OAuthLogin, owner providerauth.Owner) tea.Cmd {
+func (m *UI) beginOAuthLogin(d *dialog.OAuthLogin, owner providerauth.Owner) tuiloop.Cmd {
 	r := m.oauthLoginReads[d]
 	if r == nil || r.workspace != m.com.Workspace || !m.oauthDialogOpen(d) {
 		return nil
@@ -61,14 +61,14 @@ func (m *UI) beginOAuthLogin(d *dialog.OAuthLogin, owner providerauth.Owner) tea
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	r.cancel = cancel
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		defer cancel()
 		list, err := capability.ListProviderOAuthLoginResults(ctx, target)
 		return oauthLoginRecordedMsg{read: r, sequence: sequence, target: target, list: list, err: err}
 	}
 }
 
-func (m *UI) completeOAuthLoginRecorded(msg oauthLoginRecordedMsg) tea.Cmd {
+func (m *UI) completeOAuthLoginRecorded(msg oauthLoginRecordedMsg) tuiloop.Cmd {
 	r := msg.read
 	if r == nil || m.oauthLoginReads[r.dialog] != r || r.workspace != m.com.Workspace || !m.oauthDialogOpen(r.dialog) || r.recordedSequence != msg.sequence || r.recordedOwner != msg.target.Owner {
 		return nil
@@ -120,7 +120,7 @@ func (m *UI) completeOAuthLoginRecorded(msg oauthLoginRecordedMsg) tea.Cmd {
 	return nil
 }
 
-func (m *UI) chooseOAuthLoginRecorded(action dialog.ActionOAuthLoginResult) tea.Cmd {
+func (m *UI) chooseOAuthLoginRecorded(action dialog.ActionOAuthLoginResult) tuiloop.Cmd {
 	r := m.oauthLoginReads[action.Dialog]
 	if r == nil || r.workspace != m.com.Workspace || !m.oauthDialogOpen(action.Dialog) || !r.recordedLoaded {
 		return nil

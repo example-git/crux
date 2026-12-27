@@ -5,7 +5,7 @@ import (
 	"log/slog"
 	"strings"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 
 	"github.com/example-git/crux/internal/message"
 	"github.com/example-git/crux/internal/ui/chat"
@@ -21,7 +21,7 @@ type promptHistoryLoadedMsg struct {
 }
 
 // loadPromptHistory loads user messages for history navigation.
-func (m *UI) loadPromptHistory() tea.Cmd {
+func (m *UI) loadPromptHistory() tuiloop.Cmd {
 	ws := m.com.Workspace
 	id := ws.AuthenticationWorkspaceID()
 	sessionID := ""
@@ -30,7 +30,7 @@ func (m *UI) loadPromptHistory() tea.Cmd {
 	}
 	m.promptHistoryGeneration++
 	generation := m.promptHistoryGeneration
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		result := promptHistoryLoadedMsg{source: ws, workspaceID: id, sessionID: sessionID, generation: generation}
 		ctx := workspace.ContextWithSessionWorkspace(context.Background(), id)
 		var messages []message.Message
@@ -64,7 +64,7 @@ func (m *UI) loadPromptHistory() tea.Cmd {
 }
 
 // handleHistoryUp handles up arrow for history navigation.
-func (m *UI) handleHistoryUp(msg tea.Msg) tea.Cmd {
+func (m *UI) handleHistoryUp(msg tuiloop.Msg) tuiloop.Cmd {
 	prevHeight := m.textarea.Height()
 	// Navigate to older history entry from cursor position (0,0).
 	if m.textarea.Length() == 0 || m.isAtEditorStart() {
@@ -86,7 +86,7 @@ func (m *UI) handleHistoryUp(msg tea.Msg) tea.Cmd {
 }
 
 // handleHistoryDown handles down arrow for history navigation.
-func (m *UI) handleHistoryDown(msg tea.Msg) tea.Cmd {
+func (m *UI) handleHistoryDown(msg tuiloop.Msg) tuiloop.Cmd {
 	prevHeight := m.textarea.Height()
 	// Navigate to newer history entry from end of text.
 	if m.isAtEditorEnd() {
@@ -108,7 +108,7 @@ func (m *UI) handleHistoryDown(msg tea.Msg) tea.Cmd {
 }
 
 // handleHistoryEscape handles escape for exiting history navigation.
-func (m *UI) handleHistoryEscape(msg tea.Msg) tea.Cmd {
+func (m *UI) handleHistoryEscape(msg tuiloop.Msg) tuiloop.Cmd {
 	prevHeight := m.textarea.Height()
 	// Return to current draft when browsing history.
 	if m.promptHistory.index >= 0 {

@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"time"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/providerauth"
 	"github.com/example-git/crux/internal/ui/util"
 	"github.com/example-git/crux/internal/workspace"
@@ -30,7 +30,7 @@ type authenticationHistoryAbandonedMsg struct {
 	err     error
 }
 
-func (m *UI) prepareHistoricalPublicationAbandon(s *authenticationHistoryUI, e *authenticationHistoryEntry) tea.Cmd {
+func (m *UI) prepareHistoricalPublicationAbandon(s *authenticationHistoryUI, e *authenticationHistoryEntry) tuiloop.Cmd {
 	if !m.authenticationHistoryCurrent(s) || e.operation == nil || e.operation.Abandoned || e.superseded() || e.operation.Adopted || e.operation.JournalRevision == 0 {
 		return nil
 	}
@@ -44,7 +44,7 @@ func (m *UI) prepareHistoricalPublicationAbandon(s *authenticationHistoryUI, e *
 	e.message = "Preparing an explicit decision to stop original publication recovery. An earlier PUT may still have been accepted."
 	m.showAuthenticationHistory(s)
 	generation := s.dialog.Generation()
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		var id [16]byte
 		_, err := rand.Read(id[:])
 		request.AbandonID = hex.EncodeToString(id[:])
@@ -52,7 +52,7 @@ func (m *UI) prepareHistoricalPublicationAbandon(s *authenticationHistoryUI, e *
 	}
 }
 
-func (m *UI) completeHistoricalPublicationAbandonPreparation(msg authenticationHistoryAbandonPreparedMsg) tea.Cmd {
+func (m *UI) completeHistoricalPublicationAbandonPreparation(msg authenticationHistoryAbandonPreparedMsg) tuiloop.Cmd {
 	s, e := msg.state, msg.entry
 	if s == nil || e == nil || m.authenticationHistories[s.workspace] != s || s.entries[e.key] != e || !e.preparing || e.attempt != msg.attempt {
 		return nil
@@ -74,7 +74,7 @@ func (m *UI) completeHistoricalPublicationAbandonPreparation(msg authenticationH
 	return m.dispatchHistoricalPublicationAbandon(s, e, msg.request)
 }
 
-func (m *UI) dispatchHistoricalPublicationAbandon(s *authenticationHistoryUI, e *authenticationHistoryEntry, request workspace.ProviderAuthenticationAbandonRequest) tea.Cmd {
+func (m *UI) dispatchHistoricalPublicationAbandon(s *authenticationHistoryUI, e *authenticationHistoryEntry, request workspace.ProviderAuthenticationAbandonRequest) tuiloop.Cmd {
 	if !m.authenticationHistoryCurrent(s) || e.operation == nil || request.WorkspaceID != s.sourceID || request.Target != e.operation.Target || request.OperationID != e.operation.OperationID {
 		return util.ReportError(providerauth.ErrStale)
 	}
@@ -93,14 +93,14 @@ func (m *UI) dispatchHistoricalPublicationAbandon(s *authenticationHistoryUI, e 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	e.cancel = cancel
 	m.showAuthenticationHistory(s)
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		defer cancel()
 		outcome, err := capability.AbandonProviderAuthentication(ctx, request)
 		return authenticationHistoryAbandonedMsg{s, e, attempt, request, outcome, err}
 	}
 }
 
-func (m *UI) completeHistoricalPublicationAbandon(msg authenticationHistoryAbandonedMsg) tea.Cmd {
+func (m *UI) completeHistoricalPublicationAbandon(msg authenticationHistoryAbandonedMsg) tuiloop.Cmd {
 	s, e := msg.state, msg.entry
 	if s == nil || e == nil || m.authenticationHistories[s.workspace] != s || s.entries[e.key] != e || !e.pending || e.attempt != msg.attempt || e.publicationAbandon == nil || *e.publicationAbandon != msg.request {
 		return nil

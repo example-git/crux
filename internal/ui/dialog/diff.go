@@ -4,12 +4,12 @@ import (
 	"fmt"
 	"strings"
 
-	"charm.land/lipgloss/v2"
-	"github.com/example-git/crux/foundation/bubbles/help"
-	"github.com/example-git/crux/foundation/bubbles/key"
-	"github.com/example-git/crux/foundation/bubbles/viewport"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
+	"github.com/example-git/crux/foundation/tuiwidgets/help"
+	"github.com/example-git/crux/foundation/tuiwidgets/key"
+	"github.com/example-git/crux/foundation/tuiwidgets/viewport"
 	"github.com/example-git/crux/internal/fsext"
 	"github.com/example-git/crux/internal/ui/common"
 )
@@ -164,9 +164,9 @@ func (d *Diff) IsSplitMode() bool {
 }
 
 // HandleMsg implements [Dialog].
-func (d *Diff) HandleMsg(msg tea.Msg) Action {
+func (d *Diff) HandleMsg(msg tuiloop.Msg) Action {
 	switch msg := msg.(type) {
-	case tea.KeyPressMsg:
+	case tuiloop.KeyPressMsg:
 		switch {
 		case key.Matches(msg, d.keyMap.Close):
 			return ActionClose{}
@@ -211,7 +211,7 @@ func (d *Diff) HandleMsg(msg tea.Msg) Action {
 			d.diffXOffset += horizontalScrollStep
 			d.viewportDirty = true
 		} else {
-			d.viewport, _ = d.viewport.Update(tea.MouseWheelMsg(msg.Mouse))
+			d.viewport, _ = d.viewport.Update(tuiloop.MouseWheelMsg(msg.Mouse))
 		}
 	}
 	return nil
@@ -237,7 +237,7 @@ func (d *Diff) FullHelp() [][]key.Binding {
 	return [][]key.Binding{d.ShortHelp()}
 }
 
-func (d *Diff) dialogSize(area uv.Rectangle) (width, maxHeight int) {
+func (d *Diff) dialogSize(area termbuf.Rectangle) (width, maxHeight int) {
 	forceFullscreen := area.Dx() <= minWindowWidth || area.Dy() <= minWindowHeight
 	if forceFullscreen || d.fullscreen {
 		return area.Dx(), area.Dy()
@@ -301,7 +301,7 @@ func (d *Diff) renderDiff(width int) string {
 }
 
 // Draw implements [Dialog].
-func (d *Diff) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
+func (d *Diff) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
 	if area.Dx() < 4 || area.Dy() < 4 {
 		return nil
 	}
@@ -321,7 +321,7 @@ func (d *Diff) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 	}
 	renderedContent := d.renderDiff(viewportWidth)
 
-	fixedHeight := lipgloss.Height(header) + lipgloss.Height(helpView) + dialogStyle.GetVerticalFrameSize() + 2
+	fixedHeight := termstyle.Height(header) + termstyle.Height(helpView) + dialogStyle.GetVerticalFrameSize() + 2
 	availableHeight := max(1, maxHeight-fixedHeight)
 
 	d.viewport.SetWidth(viewportWidth)
@@ -332,7 +332,7 @@ func (d *Diff) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 	}
 
 	content := joinScrollbar(t, d.viewport.View(), availableHeight, d.viewport.TotalLineCount(), availableHeight, d.viewport.YOffset())
-	inner := lipgloss.JoinVertical(lipgloss.Left, header, "", content, "", helpView)
+	inner := termstyle.JoinVertical(termstyle.Left, header, "", content, "", helpView)
 	view := dialogStyle.Render(inner)
 	DrawCenterCursor(scr, area, view, nil)
 	return nil

@@ -7,10 +7,10 @@ import (
 	"strings"
 	"unicode"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/clipperhouse/displaywidth"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/termstyle"
 )
 
 // CleanCopyable is implemented by chat items that can extract clean plain text
@@ -404,7 +404,7 @@ type bufRow struct {
 	isContGutter bool
 }
 
-func renderToScreenBuffer(content string, width int) (uv.ScreenBuffer, int) {
+func renderToScreenBuffer(content string, width int) (termbuf.ScreenBuffer, int) {
 	content = strings.ReplaceAll(content, "\r\n", "\n")
 	lines := strings.Split(content, "\n")
 	w := max(1, width)
@@ -412,9 +412,9 @@ func renderToScreenBuffer(content string, width int) (uv.ScreenBuffer, int) {
 		w = max(w, ansi.GraphemeWidth.StringWidth(line))
 	}
 	h := max(1, len(lines))
-	buf := uv.NewScreenBuffer(w, h)
+	buf := termbuf.NewScreenBuffer(w, h)
 	buf.Method = ansi.GraphemeWidth
-	uv.NewStyledString(content).Draw(&buf, image.Rect(0, 0, w, h))
+	termbuf.NewStyledString(content).Draw(&buf, image.Rect(0, 0, w, h))
 	return buf, len(lines)
 }
 
@@ -427,7 +427,7 @@ func colorsEqual(a, b color.Color) bool {
 	return ar == br && ag == bg && ab == bb && aa == ba
 }
 
-func rowSliceText(line uv.Line, startCol, endCol int, panelBg color.Color, stripInlineCodePad bool, isCodeBlock bool) string {
+func rowSliceText(line termbuf.Line, startCol, endCol int, panelBg color.Color, stripInlineCodePad bool, isCodeBlock bool) string {
 	if startCol < 0 {
 		startCol = 0
 	}
@@ -456,7 +456,7 @@ func rowSliceText(line uv.Line, startCol, endCol int, panelBg color.Color, strip
 	return strings.TrimRight(sb.String(), " ")
 }
 
-func detectMarkdownRowInfo(line uv.Line, panelBg color.Color) bufRow {
+func detectMarkdownRowInfo(line termbuf.Line, panelBg color.Color) bufRow {
 	full := rowSliceText(line, 0, len(line), nil, false, false)
 	trimmed := strings.TrimSpace(full)
 	if trimmed == "" {
@@ -896,7 +896,7 @@ func detectLineNumberGutter(rawLines []string, startLine, endLine int) int {
 		}
 		if m := codeLineGutterRE.FindString(rawLines[y]); m != "" {
 			// Ensure gutter is left-aligned digit + space (at least 1 space separator after digits).
-			w := lipgloss.Width(m)
+			w := termstyle.Width(m)
 			if minGutter == 0 || w < minGutter {
 				minGutter = w
 			}

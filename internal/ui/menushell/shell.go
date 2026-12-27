@@ -11,8 +11,8 @@ import (
 	"context"
 	"strings"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/ui/dialog"
 	"github.com/example-git/crux/internal/ui/styles"
 )
@@ -81,8 +81,8 @@ func (m *Model) Quitting() bool {
 	return m.quitting
 }
 
-// Init implements [tea.Model].
-func (m *Model) Init() tea.Cmd {
+// Init implements [tuiloop.Model].
+func (m *Model) Init() tuiloop.Cmd {
 	menu, cmd := dialog.NewServerMenu(m.ctx, m.client, m.connectionName, m.connectionAddr)
 	if m.initialError != nil {
 		menu.SetStatusError(m.initialError)
@@ -92,10 +92,10 @@ func (m *Model) Init() tea.Cmd {
 	return cmd
 }
 
-// Update implements [tea.Model].
-func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+// Update implements [tuiloop.Model].
+func (m *Model) Update(msg tuiloop.Msg) (tuiloop.Model, tuiloop.Cmd) {
 	switch msg := msg.(type) {
-	case tea.WindowSizeMsg:
+	case tuiloop.WindowSizeMsg:
 		m.width = msg.Width
 		m.height = msg.Height
 		return m, nil
@@ -106,19 +106,19 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m.handleAction(m.overlay.Update(msg))
 }
 
-func (m *Model) handleAction(action dialog.Action) (tea.Model, tea.Cmd) {
+func (m *Model) handleAction(action dialog.Action) (tuiloop.Model, tuiloop.Cmd) {
 	switch a := action.(type) {
 	case dialog.ActionServerMenuSelected:
 		m.selection = a.Selection
 		m.quitting = true
-		return m, tea.Quit
+		return m, tuiloop.Quit
 	case dialog.ActionClose:
 		// The menu is the only dialog in this shell and is not meant to be
 		// dismissable independently of the shell itself: closing it (esc,
 		// ctrl+c) means "give up on the menu", matching the previous
 		// standalone servermenu.Model's q/esc behavior.
 		m.quitting = true
-		return m, tea.Quit
+		return m, tuiloop.Quit
 	case dialog.ActionCmd:
 		return m, a.Cmd
 	default:
@@ -126,15 +126,15 @@ func (m *Model) handleAction(action dialog.Action) (tea.Model, tea.Cmd) {
 	}
 }
 
-// View implements [tea.Model].
-func (m *Model) View() tea.View {
-	var v tea.View
+// View implements [tuiloop.Model].
+func (m *Model) View() tuiloop.View {
+	var v tuiloop.View
 	v.AltScreen = true
 	v.BackgroundColor = m.styles.Background
 	v.WindowTitle = "crux server workspaces"
-	v.MouseMode = tea.MouseModeCellMotion
+	v.MouseMode = tuiloop.MouseModeCellMotion
 
-	canvas := uv.NewScreenBuffer(m.width, m.height)
+	canvas := termbuf.NewScreenBuffer(m.width, m.height)
 	if m.overlay != nil {
 		v.Cursor = m.overlay.Draw(canvas, canvas.Bounds())
 	}

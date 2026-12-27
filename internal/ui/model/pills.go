@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"strings"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/agent"
 	"github.com/example-git/crux/internal/session"
 	"github.com/example-git/crux/internal/ui/chat"
@@ -179,7 +179,7 @@ const pillsHeightReasonableTerminalHeight = 40
 
 // autoExpandPillsIfReasonable expands the pills panel if the terminal has
 // enough vertical space to show the expanded list comfortably.
-func (m *UI) autoExpandPillsIfReasonable() tea.Cmd {
+func (m *UI) autoExpandPillsIfReasonable() tuiloop.Cmd {
 	if !m.hasSession() {
 		return nil
 	}
@@ -214,7 +214,7 @@ func (m *UI) autoExpandPillsIfReasonable() tea.Cmd {
 }
 
 // togglePillsExpanded toggles the pills panel expansion state.
-func (m *UI) togglePillsExpanded() tea.Cmd {
+func (m *UI) togglePillsExpanded() tuiloop.Cmd {
 	if !m.hasSession() {
 		return nil
 	}
@@ -243,7 +243,7 @@ func (m *UI) togglePillsExpanded() tea.Cmd {
 }
 
 // switchPillSection changes focus between todo and queue sections.
-func (m *UI) switchPillSection(dir int) tea.Cmd {
+func (m *UI) switchPillSection(dir int) tuiloop.Cmd {
 	if !m.pillsExpanded || !m.hasSession() {
 		return nil
 	}
@@ -375,7 +375,7 @@ func (m *UI) renderPills() {
 
 	if todosFocused && hasIncomplete && width >= 4 {
 		background := t.Background
-		frame := lipgloss.NewStyle().Foreground(m.editorAccent()).Background(background)
+		frame := termstyle.NewStyle().Foreground(m.editorAccent()).Background(background)
 		completed := 0
 		for _, todo := range m.session.Todos {
 			if todo.Status == session.TodoStatusCompleted {
@@ -399,7 +399,7 @@ func (m *UI) renderPills() {
 		rows = append(rows, frame.Render("╰"+strings.Repeat("─", width-2)+"╯"), strings.Repeat(" ", width))
 		m.pillsView = strings.Join(rows, "\n")
 		if hasQueue {
-			m.pillsView = lipgloss.JoinVertical(lipgloss.Left, queuePill(m.promptQueue, t, m.promptQueueItems...), m.pillsView)
+			m.pillsView = termstyle.JoinVertical(termstyle.Left, queuePill(m.promptQueue, t, m.promptQueueItems...), m.pillsView)
 		}
 		return
 	}
@@ -430,7 +430,7 @@ func (m *UI) renderPills() {
 		return
 	}
 
-	pillsRow := lipgloss.JoinHorizontal(lipgloss.Top, pills...)
+	pillsRow := termstyle.JoinHorizontal(termstyle.Top, pills...)
 
 	helpDesc := "open"
 	if m.pillsExpanded {
@@ -438,12 +438,12 @@ func (m *UI) renderPills() {
 	}
 	helpKey := t.Pills.HelpKey.Render("ctrl+t")
 	helpText := t.Pills.HelpText.Render(helpDesc)
-	helpHint := lipgloss.JoinHorizontal(lipgloss.Center, helpKey, " ", helpText)
-	pillsRow = lipgloss.JoinHorizontal(lipgloss.Center, pillsRow, " ", helpHint)
+	helpHint := termstyle.JoinHorizontal(termstyle.Center, helpKey, " ", helpText)
+	pillsRow = termstyle.JoinHorizontal(termstyle.Center, pillsRow, " ", helpHint)
 
 	pillsArea := pillsRow
 	if expandedList != "" {
-		pillsArea = lipgloss.JoinVertical(lipgloss.Left, pillsRow, expandedList)
+		pillsArea = termstyle.JoinVertical(termstyle.Left, pillsRow, expandedList)
 	}
 
 	m.pillsView = t.Pills.Area.MaxWidth(width).PaddingLeft(paddingLeft).Render(pillsArea)

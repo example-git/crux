@@ -5,11 +5,11 @@ import (
 	"slices"
 	"strings"
 
-	"charm.land/lipgloss/v2"
-	"github.com/example-git/crux/foundation/bubbles/key"
-	tea "github.com/example-git/crux/foundation/bubbletea"
 	"github.com/example-git/crux/foundation/catalog"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
+	"github.com/example-git/crux/foundation/tuiwidgets/key"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/providerregistry"
 	"github.com/example-git/crux/internal/ui/common"
@@ -132,9 +132,9 @@ func providerEntries(cfg *config.Config, knownProviders []catalog.Provider) []pr
 func (*Providers) ID() string { return ProvidersID }
 
 // HandleMsg implements [Dialog].
-func (p *Providers) HandleMsg(msg tea.Msg) Action {
+func (p *Providers) HandleMsg(msg tuiloop.Msg) Action {
 	switch msg := msg.(type) {
-	case tea.KeyPressMsg:
+	case tuiloop.KeyPressMsg:
 		switch {
 		case key.Matches(msg, p.keyMap.Close):
 			return ActionClose{}
@@ -182,7 +182,7 @@ func (p *Providers) HandleMsg(msg tea.Msg) Action {
 }
 
 // Draw implements [Dialog].
-func (p *Providers) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
+func (p *Providers) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
 	t := p.com.Styles
 
 	title := "Providers"
@@ -197,7 +197,7 @@ func (p *Providers) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 
 		label := fmt.Sprintf(" [%s] %s", check, item.name)
 
-		var style lipgloss.Style
+		var style termstyle.Style
 		if i == p.cursor {
 			style = t.Dialog.SelectedItem
 		} else {
@@ -212,9 +212,9 @@ func (p *Providers) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 
 	hint := t.Dialog.SecondaryText.Render("  space/enter to toggle · esc to close")
 
-	body := lipgloss.JoinVertical(lipgloss.Left, rows...)
-	content := lipgloss.JoinVertical(
-		lipgloss.Left,
+	body := termstyle.JoinVertical(termstyle.Left, rows...)
+	content := termstyle.JoinVertical(
+		termstyle.Left,
 		titleStyle.Render(title),
 		"",
 		body,

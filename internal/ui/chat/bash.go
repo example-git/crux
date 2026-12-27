@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"strings"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/internal/agent/tools"
 	"github.com/example-git/crux/internal/message"
 	"github.com/example-git/crux/internal/ui/common"
@@ -247,7 +247,7 @@ func jobHeader(sty *styles.Styles, status ToolStatus, action, shellID, descripti
 		return prefix
 	}
 
-	prefixWidth := lipgloss.Width(prefix)
+	prefixWidth := termstyle.Width(prefix)
 	availableWidth := width - prefixWidth - 1
 	if availableWidth < 10 {
 		return prefix

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/config"
 	oauthusage "github.com/example-git/crux/internal/oauth/usage"
 	"github.com/example-git/crux/internal/providerauth"
@@ -104,7 +104,7 @@ func (m *UI) pruneAuthenticationReads() {
 	}
 }
 
-func (m *UI) openAuthenticationAccounts(logout bool) tea.Cmd {
+func (m *UI) openAuthenticationAccounts(logout bool) tuiloop.Cmd {
 	var d *dialog.AccountAuthentication
 	if logout {
 		picker := dialog.NewLogout(m.com)
@@ -138,7 +138,7 @@ func (m *UI) showAuthenticationOperation(d *dialog.AccountAuthentication) {
 	}
 }
 
-func (m *UI) loadAuthenticationAccounts(d *dialog.AccountAuthentication) tea.Cmd {
+func (m *UI) loadAuthenticationAccounts(d *dialog.AccountAuthentication) tuiloop.Cmd {
 	if !m.authenticationDialogOpen(d) {
 		return nil
 	}
@@ -152,7 +152,7 @@ func (m *UI) loadAuthenticationAccounts(d *dialog.AccountAuthentication) tea.Cmd
 	read := &authenticationRead{workspace: m.com.Workspace, dialog: d, generation: d.BeginRead(), cancel: cancel}
 	m.authenticationReads[d] = read
 	logout := d.ID() == dialog.LogoutID
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		defer cancel()
 		rows, err := dialog.LoadAuthenticationRows(ctx, read.workspace, logout)
 		return authenticationLoadedMsg{read: read, rows: rows, err: err}
@@ -174,7 +174,7 @@ func (m *UI) completeAuthenticationRead(msg authenticationLoadedMsg) {
 	}
 }
 
-func (m *UI) beginAuthenticationOperation(action dialog.ActionAuthenticationSelect) tea.Cmd {
+func (m *UI) beginAuthenticationOperation(action dialog.ActionAuthenticationSelect) tuiloop.Cmd {
 	if !m.authenticationDialogOpen(action.Dialog) || action.Dialog.Generation() != action.Generation {
 		return nil
 	}
@@ -211,15 +211,15 @@ func (m *UI) beginAuthenticationOperation(action dialog.ActionAuthenticationSele
 	return prepareAuthenticationOperation(operation)
 }
 
-func prepareAuthenticationOperation(operation *authenticationOperation) tea.Cmd {
-	return func() tea.Msg {
+func prepareAuthenticationOperation(operation *authenticationOperation) tuiloop.Cmd {
+	return func() tuiloop.Msg {
 		var id [16]byte
 		_, err := rand.Read(id[:])
 		return authenticationPreparedMsg{operation: operation, id: hex.EncodeToString(id[:]), err: err}
 	}
 }
 
-func (m *UI) completeAuthenticationPreparation(msg authenticationPreparedMsg) tea.Cmd {
+func (m *UI) completeAuthenticationPreparation(msg authenticationPreparedMsg) tuiloop.Cmd {
 	operation := msg.operation
 	if operation == nil || m.authenticationOperations[operation.workspace] != operation || !operation.preparing {
 		return nil
@@ -239,7 +239,7 @@ func (m *UI) completeAuthenticationPreparation(msg authenticationPreparedMsg) te
 	return m.dispatchAuthenticationOperation(operation)
 }
 
-func (m *UI) retryAuthenticationOperation(action dialog.ActionAuthenticationRetry) tea.Cmd {
+func (m *UI) retryAuthenticationOperation(action dialog.ActionAuthenticationRetry) tuiloop.Cmd {
 	if !m.authenticationDialogOpen(action.Dialog) {
 		return nil
 	}
@@ -250,7 +250,7 @@ func (m *UI) retryAuthenticationOperation(action dialog.ActionAuthenticationRetr
 	return m.dispatchAuthenticationOperation(operation)
 }
 
-func (m *UI) dispatchAuthenticationOperation(operation *authenticationOperation) tea.Cmd {
+func (m *UI) dispatchAuthenticationOperation(operation *authenticationOperation) tuiloop.Cmd {
 	operation.pending, operation.delivered = true, false
 	operation.attempt++
 	operation.message = operation.description() + ": waiting for authentication acknowledgement…"
@@ -261,7 +261,7 @@ func (m *UI) dispatchAuthenticationOperation(operation *authenticationOperation)
 	// Only immutable values are used off-thread. The operation pointer is a
 	// completion identity, not a mutable state object for the command to inspect.
 	ws, row, logout, id, attempt := operation.workspace, operation.row, operation.logout, operation.id, operation.attempt
-	return func() tea.Msg {
+	return func() tuiloop.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
 		var outcome providerauth.MutationOutcome
@@ -291,7 +291,7 @@ func (m *UI) updateAuthenticationDialogs() {
 	}
 }
 
-func (m *UI) completeAuthenticationOperation(msg authenticationCompletedMsg) tea.Cmd {
+func (m *UI) completeAuthenticationOperation(msg authenticationCompletedMsg) tuiloop.Cmd {
 	operation := msg.operation
 	if operation == nil || m.authenticationOperations[operation.workspace] != operation || operation.attempt != msg.attempt || operation.delivered {
 		return nil
@@ -352,7 +352,7 @@ func (m *UI) completeAuthenticationOperation(msg authenticationCompletedMsg) tea
 	if historical {
 		info = util.NewWarnMsg(message)
 	}
-	cmds := []tea.Cmd{util.CmdHandler(info)}
+	cmds := []tuiloop.Cmd{util.CmdHandler(info)}
 	if sameWorkspace {
 		m.updateAuthenticationDialogs()
 		if accepted {
@@ -376,7 +376,7 @@ func (m *UI) completeAuthenticationOperation(msg authenticationCompletedMsg) tea
 			}
 		}
 	}
-	return tea.Batch(cmds...)
+	return tuiloop.Batch(cmds...)
 }
 
 func (operation *authenticationOperation) description() string {
@@ -406,8 +406,8 @@ func authenticationProgressText(progress providerauth.MutationProgress) string {
 	return " Confirmed local effects: " + strings.Join(effects, ", ") + "."
 }
 
-func authenticationUsageCommand(ws workspace.Workspace, generation uint64) tea.Cmd {
-	return func() tea.Msg {
+func authenticationUsageCommand(ws workspace.Workspace, generation uint64) tuiloop.Cmd {
+	return func() tuiloop.Msg {
 		result := authenticationUsageMsg{workspace: ws, generation: generation}
 		cfg := ws.Config()
 		if cfg == nil {

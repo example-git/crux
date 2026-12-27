@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/internal/agent"
 	"github.com/example-git/crux/internal/agent/tools"
 	"github.com/example-git/crux/internal/ui/list"
@@ -103,7 +103,7 @@ func (a *activityHistoryStubItem) HandleMouseClick(btn ansi.MouseButton, _, _ in
 func (a *activityHistoryStubItem) RawRender(width int) string {
 	raw := a.rawContent(width, a.expanded)
 	innerWidth := max(1, width-MessageLeftPaddingTotal)
-	return a.renderHighlighted(raw, innerWidth, lipgloss.Height(raw))
+	return a.renderHighlighted(raw, innerWidth, termstyle.Height(raw))
 }
 
 func (a *activityHistoryStubItem) Render(width int) string {

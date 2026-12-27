@@ -1,10 +1,10 @@
 package dialog
 
 import (
-	"charm.land/lipgloss/v2"
-	"github.com/example-git/crux/foundation/bubbles/key"
-	tea "github.com/example-git/crux/foundation/bubbletea"
-	uv "github.com/example-git/crux/foundation/ultraviolet"
+	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/foundation/termstyle"
+	"github.com/example-git/crux/foundation/tuiloop"
+	"github.com/example-git/crux/foundation/tuiwidgets/key"
 	"github.com/example-git/crux/internal/ui/common"
 )
 
@@ -16,7 +16,7 @@ type Quit struct {
 	com              *common.Common
 	selectedNo       bool // true if "No" button is selected
 	hoveredButton    int
-	buttonCompositor *lipgloss.Compositor
+	buttonCompositor *termstyle.Compositor
 	keyMap           struct {
 		LeftRight,
 		EnterSpace,
@@ -65,9 +65,9 @@ func (*Quit) ID() string {
 }
 
 // HandleMsg implements [Model].
-func (q *Quit) HandleMsg(msg tea.Msg) Action {
+func (q *Quit) HandleMsg(msg tuiloop.Msg) Action {
 	switch msg := msg.(type) {
-	case tea.KeyPressMsg:
+	case tuiloop.KeyPressMsg:
 		switch {
 		case key.Matches(msg, q.keyMap.Yes):
 			return ActionQuit{}
@@ -83,8 +83,8 @@ func (q *Quit) HandleMsg(msg tea.Msg) Action {
 		case key.Matches(msg, q.keyMap.No, q.keyMap.Close):
 			return ActionClose{}
 		}
-	case tea.MouseClickMsg:
-		if msg.Button != uv.MouseLeft {
+	case tuiloop.MouseClickMsg:
+		if msg.Button != termbuf.MouseLeft {
 			return nil
 		}
 		switch common.HitButtonIndex(q.buttonCompositor, msg.X, msg.Y) {
@@ -95,7 +95,7 @@ func (q *Quit) HandleMsg(msg tea.Msg) Action {
 			q.selectedNo = true
 			return ActionClose{}
 		}
-	case tea.MouseMotionMsg:
+	case tuiloop.MouseMotionMsg:
 		q.hoveredButton = common.HitButtonIndex(q.buttonCompositor, msg.X, msg.Y) + 1
 	}
 
@@ -103,7 +103,7 @@ func (q *Quit) HandleMsg(msg tea.Msg) Action {
 }
 
 // Draw implements [Dialog].
-func (q *Quit) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
+func (q *Quit) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
 	const (
 		question    = "Are you sure you want to quit?"
 		hintLineOne = "Select Yep, press y, or press ctrl+c again"
@@ -119,8 +119,8 @@ func (q *Quit) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 	}
 	buttons := common.ButtonGroup(q.com.Styles, buttonOpts, " ")
 	content := baseStyle.Render(
-		lipgloss.JoinVertical(
-			lipgloss.Center,
+		termstyle.JoinVertical(
+			termstyle.Center,
 			question,
 			"",
 			buttons,
@@ -132,11 +132,11 @@ func (q *Quit) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 
 	frameStyle := q.com.Styles.Dialog.Quit.Frame
 	maxWidth := area.Dx() - frameStyle.GetHorizontalBorderSize()
-	if maxWidth < lipgloss.Width(content) {
+	if maxWidth < termstyle.Width(content) {
 		frameStyle = frameStyle.Padding(1, 0)
 	}
 	view := frameStyle.Render(content)
-	viewWidth, viewHeight := lipgloss.Size(view)
+	viewWidth, viewHeight := termstyle.Size(view)
 	center := common.CenterRect(area, min(viewWidth, area.Dx()), min(viewHeight, area.Dy()))
 	q.buttonCompositor = common.ButtonHitCompositorForView(q.com.Styles, buttonOpts, view, center.Min.X, center.Min.Y)
 	DrawCenter(scr, area, view)

@@ -9,7 +9,7 @@ import (
 	"time"
 
 	fantasy "github.com/example-git/crux/foundation"
-	tea "github.com/example-git/crux/foundation/bubbletea"
+	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/agent"
 	"github.com/example-git/crux/internal/client"
 	"github.com/example-git/crux/internal/config"
@@ -227,8 +227,8 @@ func TestClientWorkspace_ConfigChangedRefreshesSiblingCache(t *testing.T) {
 	evcB, err := cB.SubscribeEvents(ctx, wsProto.ID)
 	require.NoError(t, err)
 
-	go wsA.ConsumeEventsForTest(evcA, func(tea.Msg) {})
-	go wsB.ConsumeEventsForTest(evcB, func(tea.Msg) {})
+	go wsA.ConsumeEventsForTest(evcA, func(tuiloop.Msg) {})
+	go wsB.ConsumeEventsForTest(evcB, func(tuiloop.Msg) {})
 
 	// Pre-condition: neither cache has compact mode enabled yet.
 	require.NotNil(t, wsA.Config())
@@ -546,7 +546,7 @@ func TestClientWorkspace_RecoversAfterServerSideTeardown(t *testing.T) {
 	ws := workspace.NewClientWorkspace(c, *wsProto)
 	done := make(chan struct{})
 	go func() {
-		ws.RunSubscriptionForTest(func(tea.Msg) {})
+		ws.RunSubscriptionForTest(func(tuiloop.Msg) {})
 		close(done)
 	}()
 
