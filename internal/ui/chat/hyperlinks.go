@@ -21,11 +21,11 @@ func WrapOSC8FilePath(display, absPath string) string {
 	return ansi.SetHyperlink(u) + display + ansi.ResetHyperlink()
 }
 
-// WrapOSC8URLs scans rendered ANSI text and wraps bare http:// and https://
-// URLs outside existing OSC 8 hyperlinks with OSC 8 sequences so terminals
-// support native Cmd/Ctrl+Click and in-TUI hyperlink clicking.
+// WrapOSC8URLs scans rendered ANSI text and wraps bare http://, https://, and
+// file:// URLs outside existing OSC 8 hyperlinks with OSC 8 sequences so
+// terminals support native Cmd/Ctrl+Click and in-TUI hyperlink clicking.
 func WrapOSC8URLs(rendered string) string {
-	if !strings.Contains(rendered, "http://") && !strings.Contains(rendered, "https://") {
+	if !strings.Contains(rendered, "http://") && !strings.Contains(rendered, "https://") && !strings.Contains(rendered, "file://") {
 		return rendered
 	}
 
@@ -48,7 +48,7 @@ func WrapOSC8URLs(rendered string) string {
 			continue
 		}
 
-		if !inOSC8 && (strings.HasPrefix(rendered[i:], "https://") || strings.HasPrefix(rendered[i:], "http://")) {
+		if !inOSC8 && (strings.HasPrefix(rendered[i:], "https://") || strings.HasPrefix(rendered[i:], "http://") || strings.HasPrefix(rendered[i:], "file://")) {
 			// Require a plausible boundary before the scheme so strings like
 			// "foohttps://..." aren't linked mid-word. Ignore ANSI escape end
 			// bytes (e.g. 'm' in "\x1b[34m") immediately preceding a URL.
@@ -64,7 +64,18 @@ func WrapOSC8URLs(rendered string) string {
 			}
 			rawURL := rendered[i:end]
 			cleanURL := trimTrailingURLPunct(rawURL)
-			if len(cleanURL) > len("https://") || (strings.HasPrefix(cleanURL, "http://") && len(cleanURL) > len("http://")) {
+			valid := false
+			switch {
+			case strings.HasPrefix(cleanURL, "https://"):
+				valid = len(cleanURL) > len("https://")
+			case strings.HasPrefix(cleanURL, "http://"):
+				valid = len(cleanURL) > len("http://")
+			case strings.HasPrefix(cleanURL, "file:///"):
+				valid = len(cleanURL) > len("file:///")
+			case strings.HasPrefix(cleanURL, "file://"):
+				valid = len(cleanURL) > len("file://")
+			}
+			if valid {
 				out.WriteString(ansi.SetHyperlink(cleanURL))
 				out.WriteString(cleanURL)
 				out.WriteString(ansi.ResetHyperlink())

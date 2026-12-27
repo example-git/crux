@@ -28,6 +28,9 @@ func TestSectionsLoad(t *testing.T) {
 	if !contains(full, "Prefer `codebase_search` first") {
 		t.Fatal("missing codebase_search guidance")
 	}
+	if !contains(full, "file_path:line_number") || !contains(full, "file:///absolute/path") {
+		t.Fatal("missing code_references file:// vs file_path:line_number guidance")
+	}
 }
 
 func TestExcludedSectionsDoNotLoad(t *testing.T) {

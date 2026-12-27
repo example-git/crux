@@ -11,6 +11,7 @@ import (
 	"math/rand"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -541,6 +542,7 @@ type UI struct {
 	oauthLoginReads               map[*dialog.OAuthLogin]*oauthLoginRead
 	oauthLogins                   map[workspace.Workspace]*oauthLoginOperation
 	oauthOpenURL                  func(string) error
+	fileEditorExec                func(*exec.Cmd, tea.ExecCallback) tea.Cmd
 
 	// brand is the provider wordmark branding for the current large
 	// model provider; nil renders the default Crux branding.
@@ -4456,13 +4458,21 @@ func (m *UI) hyperlinkAt(x, y int) string {
 	if cell == nil || cell.Link.URL == "" {
 		return ""
 	}
-	if strings.HasPrefix(cell.Link.URL, "https://") || strings.HasPrefix(cell.Link.URL, "http://") {
-		return cell.Link.URL
+	u := cell.Link.URL
+	if hasSchemePrefix(u, "https://") || hasSchemePrefix(u, "http://") || hasSchemePrefix(u, "file://") {
+		return u
 	}
 	return ""
 }
 
+func hasSchemePrefix(raw, prefix string) bool {
+	return len(raw) >= len(prefix) && strings.EqualFold(raw[:len(prefix)], prefix)
+}
+
 func (m *UI) openLinkURL(rawURL string) tea.Cmd {
+	if hasSchemePrefix(rawURL, "file://") {
+		return m.openFileLink(rawURL)
+	}
 	opener := browser.OpenURL
 	if m.oauthOpenURL != nil {
 		opener = m.oauthOpenURL
@@ -4473,6 +4483,38 @@ func (m *UI) openLinkURL(rawURL string) tea.Cmd {
 		}
 		return nil
 	}
+}
+
+func (m *UI) openFileLink(rawURL string) tea.Cmd {
+	var workingDir string
+	if m.com != nil && m.com.Workspace != nil {
+		workingDir = m.com.Workspace.WorkingDir()
+	}
+	target, err := chat.ParseFileLinkTarget(rawURL, workingDir)
+	if err != nil {
+		return util.ReportWarn(err.Error())
+	}
+	info, err := os.Stat(target.Path)
+	if err != nil {
+		return util.ReportWarn(fmt.Sprintf("Cannot open %s: %v", target.Path, err))
+	}
+	if info.IsDir() {
+		target.Line, target.Column = 0, 0
+	}
+	cmd, err := chat.BuildFileEditorCommand(context.Background(), target)
+	if err != nil {
+		return util.ReportError(err)
+	}
+	execFn := tea.ExecProcess
+	if m.fileEditorExec != nil {
+		execFn = m.fileEditorExec
+	}
+	return execFn(cmd, func(err error) tea.Msg {
+		if err != nil {
+			return util.NewErrorMsg(err)
+		}
+		return nil
+	})
 }
 
 func (m *UI) mouseCursorAt(x, y int) tea.MouseCursorShape {

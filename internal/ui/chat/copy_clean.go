@@ -128,8 +128,8 @@ func stripInlineMarkdown(s string) string {
 			continue
 		}
 
-		// Autolinks: <https://...> or <http://...>
-		if ch == '<' && (strings.HasPrefix(s[i+1:], "https://") || strings.HasPrefix(s[i+1:], "http://")) {
+		// Autolinks: <https://...>, <http://...>, or <file://...>
+		if ch == '<' && (strings.HasPrefix(s[i+1:], "https://") || strings.HasPrefix(s[i+1:], "http://") || strings.HasPrefix(s[i+1:], "file://")) {
 			if gt := strings.IndexByte(s[i+1:], '>'); gt >= 0 && !strings.ContainsAny(s[i+1:i+1+gt], " \t") {
 				out.WriteString(s[i+1 : i+1+gt])
 				i += gt + 2

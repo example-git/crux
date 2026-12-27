@@ -2,6 +2,9 @@ package model
 
 import (
 	"image"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"testing"
 
 	tea "github.com/example-git/crux/foundation/bubbletea"
@@ -11,6 +14,7 @@ import (
 	"github.com/example-git/crux/internal/ui/common"
 	"github.com/example-git/crux/internal/ui/dialog"
 	"github.com/example-git/crux/internal/ui/styles"
+	"github.com/example-git/crux/internal/ui/util"
 	"github.com/stretchr/testify/require"
 )
 
@@ -100,6 +104,13 @@ func TestMouseCursorShapesAndHyperlinkLookup(t *testing.T) {
 	require.Equal(t, "https://example.com", u.hyperlinkAt(5, 2))
 	require.Equal(t, tea.MouseCursorPointer, u.mouseCursorAt(5, 2))
 
+	// file:// link cell -> pointer cursor and hyperlinkAt match.
+	fileCell := uv.NewCell(u.canvas.WidthMethod(), "f")
+	fileCell.Link.URL = "file:///tmp/sample.go#L27"
+	u.canvas.SetCell(6, 2, fileCell)
+	require.Equal(t, "file:///tmp/sample.go#L27", u.hyperlinkAt(6, 2))
+	require.Equal(t, tea.MouseCursorPointer, u.mouseCursorAt(6, 2))
+
 	// Editor area -> text cursor.
 	require.Equal(t, tea.MouseCursorText, u.mouseCursorAt(10, 12))
 
@@ -109,6 +120,37 @@ func TestMouseCursorShapesAndHyperlinkLookup(t *testing.T) {
 	// Blurred window -> default cursor.
 	u.terminalBlurred = true
 	require.Equal(t, tea.MouseCursorDefault, u.mouseCursorAt(5, 2))
+}
+
+func TestOpenFileLinkUsesEditorAtLineAndChecksExistence(t *testing.T) {
+	t.Setenv("EDITOR", "nvim")
+	t.Setenv("VISUAL", "")
+
+	dir := t.TempDir()
+	sample := filepath.Join(dir, "sample.go")
+	require.NoError(t, os.WriteFile(sample, []byte("package main\n"), 0o644))
+
+	var captured *exec.Cmd
+	u := &UI{
+		fileEditorExec: func(cmd *exec.Cmd, _ tea.ExecCallback) tea.Cmd {
+			captured = cmd
+			return nil
+		},
+	}
+
+	_ = u.openLinkURL("file://" + filepath.ToSlash(sample) + "#L27")
+	require.NotNil(t, captured)
+	require.Equal(t, []string{"nvim", "+27", sample}, captured.Args)
+
+	// Missing file returns warning and does not invoke editor.
+	captured = nil
+	missing := filepath.Join(dir, "missing.go")
+	cmd := u.openLinkURL("file://" + filepath.ToSlash(missing) + "#L10")
+	require.Nil(t, captured)
+	require.NotNil(t, cmd)
+	msg, ok := cmd().(util.InfoMsg)
+	require.True(t, ok)
+	require.Equal(t, util.InfoTypeWarn, msg.Type)
 }
 
 func TestAdaptiveThemeEffectiveLightMode(t *testing.T) {
