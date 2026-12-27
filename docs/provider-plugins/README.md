@@ -2,7 +2,7 @@
 
 Provider plugins are versioned, data-only manifests interpreted by bounded host primitives. Bundles never contain executable, WebAssembly, RPC, subprocess, or daemon behavior. They do not gain trust, credentials, or network access merely because they exist.
 
-This document is normative for `manifest_version: 1`. Full provider manifests use [`provider-plugin.schema.json`](../../provider-plugin.schema.json). Provider preset manifests use [`provider-preset-plugin.schema.json`](../../provider-preset-plugin.schema.json). The Go semantic validators are in `internal/providerplugin/manifest`.
+This document is normative for `manifest_version: 1`. Full provider manifests use [`provider-plugin.schema.json`](../../provider-plugin.schema.json). Provider preset manifests use [`provider-preset-plugin.schema.json`](../../provider-preset-plugin.schema.json). Image provider manifests use [`image-provider-plugin.schema.json`](../../image-provider-plugin.schema.json). The Go semantic validators are in `internal/providerplugin/manifest`.
 
 ## Demo
 
@@ -17,6 +17,8 @@ A missing `plugin_type` or `plugin_type: "provider"` selects the full declarativ
 `plugin_type: "provider-preset"` selects the separate Catwalk-compatible catalog contract. Its `preset` contains only provider identity, Foundation-owned implementation `type`, endpoint, environment-variable credential reference, headers, defaults, and models. Presets cannot declare OAuth, operations, compatibility adapters, instruction files, or executable behavior. They may include optional `branding.json` display metadata. They select an implementation already compiled into Foundation and contribute no provider registry registration.
 
 Trusted compatible presets append catalog entries only when the provider ID is not claimed by a protected core catalog or a selected full provider registration. They never replace a same-ID core or plugin owner. Presets remain catalog data under permitted runtime ownership profiles; profiles still control which executable provider implementations are compiled and selectable. See [`deepseek-preset.plugin`](examples/deepseek-preset.plugin) for an installable example with the independent `example-deepseek` provider ID. The protected `deepseek` provider ID requires the exact canonical bundle from the optional [Catwalk v0.51.23 migration preset catalog](../../plugins/provider-presets/README.md), which provides individually installable legacy provider metadata.
+
+`plugin_type: "image-provider"` selects the declarative image generation/editing bundle contract (`image-provider-plugin.schema.json`). It declares HTTPS-only origins, bounded credentials (`environment`, `provider`, or `browser`), models, option/limit schemas, and multi-step upload/workflow expressions executed by the host's image runtime (`crux plugins setup-images`).
 
 ## Installation sources and bundle shape
 

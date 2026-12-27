@@ -28,11 +28,15 @@ crux subagent types
 crux subagent list
 crux subagent start "Review the parser"
 crux subagent start --type reviewer --prompt-file task.txt
+crux subagent start --worktree "Refactor the lexer"
 crux subagent output a12345678
 crux subagent wait a12345678
 crux subagent wait a12345678 --timeout 30s
+crux subagent wait-any a12345678 a87654321 --timeout 30s
+crux subagent steer a12345678 "Focus on error paths"
 crux subagent stop a12345678
 crux subagent continue a12345678 "Check the edge cases too"
+crux subagent cleanup-worktree a12345678
 ```
 
 `start` returns immediately with a JSON task object, including `id`, `child_session_id`, `ownership`, and `state`. The generic task agent uses the invoking session's model configuration. Named presets retain their configured model and tools. Results and completion notifications use the existing managed-task pipeline.
@@ -45,7 +49,7 @@ Use `--prompt-file -` to read an exact prompt from stdin. Use `call` for a JSON 
 printf '%s\n' '{"action":"start","prompt":"Review the parser","subagent_type":"reviewer"}' | crux subagent call
 ```
 
-The request fields are `action`, `task_id`, `prompt`, `subagent_type`, and `timeout_ms`. Unknown fields and fields inapplicable to the selected action are rejected. Supported actions are `types`, `list`, `start`, `output`, `wait`, `stop`, and `continue`.
+The request fields are `action`, `task_id`, `task_ids`, `prompt`, `subagent_type`, `worktree`, and `timeout_ms`. Unknown fields and fields inapplicable to the selected action are rejected. Supported actions are `types`, `list`, `start`, `output`, `wait`, `wait_any`, `stop`, `continue`, `steer`, and `cleanup_worktree`.
 
 Python can use the same CLI without constructing credentials or choosing a session:
 
@@ -84,11 +88,14 @@ Starting all tasks before waiting allows them to run concurrently. Functions are
 | --- | --- |
 | `subagents.types()` | Available generic and named presets. |
 | `subagents.list()` | Tasks visible to the bound session. |
-| `subagents.start({prompt, subagent_type})` | Newly started task; `subagent_type` is optional. |
+| `subagents.start({prompt, subagent_type, worktree})` | Newly started task; `subagent_type` and `worktree` are optional. |
 | `subagents.output(id)` | Current task output and status. |
 | `subagents.wait(id, {timeout_ms})` | Task output after completion or the optional timeout. |
+| `subagents.wait_any(ids, {timeout_ms})` | First task in `ids` to reach a terminal state, or timeout. |
+| `subagents.steer(id, prompt)` | Steers a running task mid-turn, or continues it if terminal. |
 | `subagents.stop(id)` | Updated task state. |
 | `subagents.continue(id, prompt)` | New task continuing a terminal task's transcript. |
+| `subagents.cleanup_worktree(id)` | Removes the git worktree and branch created for a terminal task. |
 
 `env` exposes the session and parent-session IDs, not the capability token. `print(value)` retains structured output. The final JSON response contains `result`, optional `output`, and a `tasks` array recording tasks started or continued by the script. That array is retained if later script code fails, so already-started task IDs remain available.
 

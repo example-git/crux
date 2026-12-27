@@ -39,6 +39,14 @@ Thumbs.db
 .agents/session-summary.md
 ROADMAP.md
 docs/*
+!docs/README.md
+!docs/remote-workspaces.md
+!docs/config/
+docs/config/*
+!docs/config/README.md
+!docs/hooks/
+docs/hooks/*
+!docs/hooks/README.md
 !docs/assets/
 docs/assets/*
 !docs/assets/crux-demo.gif

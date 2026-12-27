@@ -108,9 +108,14 @@ See [`../hooks/README.md`](../hooks/README.md) for the complete hook contract.
 ```bash
 permissions allow view ls search edit
 permissions deny bash
+permissions block rm
+permissions unblock curl
+permissions safe git-status
+permissions blocklist on|off
+permissions allow-metadata-fetch on|off
 ```
 
-Allowed tools skip interactive permission prompts. Denied tools are removed from the model's available tool set.
+Allowed tools skip interactive permission prompts. Denied tools are removed from the model's available tool set. `block`, `unblock`, `safe`, and `blocklist` control the bash command blocklist and read-only auto-approval list; `allow-metadata-fetch` toggles cloud metadata IP blocking in `fetch`.
 
 ### Options
 

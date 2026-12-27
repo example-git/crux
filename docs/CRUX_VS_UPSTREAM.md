@@ -1,313 +1,237 @@
-# Crux and upstream Crush: implementation comparison
+# Crux and upstream Crush: technical divergence reference
 
-Crux began as a derivative of
-[Charmbracelet Crush](https://github.com/charmbracelet/crush), but its runtime,
-state, provider, remote-execution, and automation behavior has diverged.
-This document records the differences established by a code-only comparison so
-users and maintainers do not mistake a shared ancestry for a shared contract.
+Crux began as a fork of [Charmbracelet Crush](https://github.com/charmbracelet/crush),
+but both projects have evolved independently across configuration, provider
+execution, remote transport, tooling, automation, and session management. This
+document is a source-level technical divergence reference comparing modern Crux
+against modern Crush (`v1.2.1`). It covers capabilities unique to either product
+and explains where shared concepts differ in implementation, ownership, and
+limitations.
 
 ## Scope and method
 
-The upstream reference was cloned into local scratch space on 2026-09-17 at
-commit `ef7bae117905a3927b177ed6923f36e811737d53`. The comparison examined Go
-source, Go tests, JSON schemas, and module/build metadata in that checkout and
-in this Crux checkout. It intentionally did **not** use either project's
-README, release notes, or other documentation as comparison evidence.
+Every claim below is grounded in direct inspection of the local Crux Go source
+and the tagged upstream Crush `v1.2.1` Go source. Neither project's README,
+release notes, or prior documentation was used as evidence. Low-level terminal
+rendering plumbing (`internal/ui/`, `foundation/term*`) was not exhaustively
+audited; where a subsystem or edge case was not inspected, no parity is claimed.
 
-This is a source-level comparison, not a compatibility certification or a live
-interoperability test. “No counterpart found” means that an equivalent package,
-symbol, schema field, or code path was not found in the inspected upstream
-tree; it does not prove that a capability can never be implemented elsewhere or
-in a later upstream revision.
+## Application identity, CLI, and persisted state
 
-## Shared foundation
-
-Both trees retain a terminal coding-agent architecture with interactive
-sessions, repository tools, LSP integration, MCP support, permissions, hooks,
-skills, configuration, and a client/server workspace abstraction. The
-important question is not whether a similarly named concept exists, but whether
-it has the same execution and ownership model. The sections below call out the
-related upstream implementation where one exists.
-
-## Application identity and persisted state
-
-| Concern | Crux implementation | Upstream counterpart | Practical difference |
+| Concern | Crux | Crush (`v1.2.1`) | Practical difference |
 | --- | --- | --- | --- |
-| Module and executable identity | `go.mod` declares `github.com/example-git/crux`; `internal/cmd/root.go` uses `crux`. | `github.com/charmbracelet/crush`; root command uses `crush`. | The binaries, imports, generated command references, and user-facing identities are different. |
-| Workspace state | `internal/config/config.go` uses `.crux`; `internal/config/load.go` derives `crux.json`. | The equivalent upstream files use `.crush` and `crush.json`. | The default project state locations do not overlap. |
-| Project instructions | Crux recognizes `CRUX.md` and `CRUX.local.md` variants in `internal/config/config.go`. | Upstream recognizes the corresponding Crush-named variants. | Project context file names are intentionally project-specific. |
-| Runtime configuration | Crux's loader accepts isolated and remote-client loading modes and records provider ownership state in `internal/config/load.go`. | Upstream loads provider configuration directly from its catalog/configuration path. | Configuration with the same provider name is not necessarily interchangeable. |
+| Module, binary, and state | `github.com/example-git/crux`, `crux`, `.crux`, `crux.json`, `cruxrc`, `CRUX.md` / `CRUX.local.md`, centralized workspaces under `~/.ai-cli/data/crux/workspaces/` | `github.com/charmbracelet/crush`, `crush`, `.crush`, `crush.json`, `crushrc`, `CRUSH.md` / `CRUSH.local.md` | State directories, config filenames, and project context files do not overlap. |
+| Permission CLI flags | `-y` / `--yolo` (boolean) on `root`, `run`, `web`. | `-y` (yolo, blocks dangerous commands), `-yy` / `--sysadmin` (disables blocklist, prints warning), `--normal` (overrides `default_mode`). `crush run` defaults to `normal`. | Crush separates yolo from sysadmin and supports overriding a permissive `default_mode`. |
+| Clean start & prompt overrides | No `--clean` or `--prompt` CLI flags. | `--clean` (ephemeral isolated run, mutually exclusive with `--data-dir`/`--host`/`-s`/`-C`); repeatable `--prompt name=path` overriding builtin templates. | Crush supports clean-room runs and CLI prompt-template overrides. |
+| Terminal resume & exit banner | Prints session resume hint on stderr; no OSC 7577 token handling. | Captures and unsets OSC 7577 (`ProgramResumeTokenEnv`) before spawning children; builds a safe resume command (dropping `--yolo`/`--sysadmin`/`--channels`) and renders configurable `exit_banner`. | Crush supports terminal Program Resume Protocol without propagating elevated flags. |
+| Additional top-level commands | `web`, `connect`, `connections`, `alias`, `subagent`, `accounts`, `plugins`, `export`, `import`, `models`, `demo`, hidden `imagegen`. | `acp` (Agent Client Protocol server), `plugin` (GitHub Bash-script plugins), `update-providers`. | Distinct automation, web, remote-pairing, and protocol surfaces. |
+| Encrypted backup | `crux export` / `crux import` (`internal/backup/backup.go`): Argon2id + AES-256-GCM encrypted tar.gz archives of config, `cruxrc`, `connections.json`, `accounts.json`, plugin trust/provenance, and plugin bundles, with transactional rollback on import. | No counterpart found. | Crux supports portable encrypted backup/restore of provider, plugin, and account state. |
 
-## Provider, model, and account ownership
+## Providers, plugins, and authentication
 
-Crux changes provider configuration from a provider-ID record into an
-owner-bound runtime contract.
+Both products moved beyond static hardcoded provider lists, but they use
+fundamentally different extension and ownership models.
 
-### Provider provenance
+### Extension model: declarative manifests vs. executable Bash plugins + jq gateways
 
-`internal/config/config.go` defines `ProviderOwnerReference`,
-`ProviderPluginReference`, and `ProviderPresetReference`; `ProviderConfig`
-serializes `owner`, `plugin`, and `preset`. It also rejects bare API keys and
-OAuth tokens in `ProviderCredentialOwner`: a credential mutation must identify
-the provider owner that initiated it.
+- **Crux (`internal/providerplugin/`, `internal/providerregistry/`, `internal/providertransport/`, `internal/providertemplates/`):**
+  - Provider, preset, and image-provider bundles are strictly **declarative**
+    JSON manifests (`manifest.json` + optional `branding.json` + static text
+    instruction profiles), validated offline against embedded Draft 2020-12 JSON
+    schemas (`internal/providerplugin/manifest/offline_schema.go`).
+  - Bundles carry exact SHA-256 content digests, trust/revocation state
+    (`trust.json`), provenance (`provenance.json`), and non-symlink snapshot
+    validation.
+  - Wire execution is handled by Crux's compiled `internal/providertransport/`
+    engine: declarative HTTP/SSE/WebSocket/Anthropic/Gemini/OpenAI-Responses
+    operations, JSON/prompt pipelines, tool codecs, retry/error mappings,
+    client-identity probes, and multi-step image workflows.
+  - `internal/providertemplates/` materializes official APIs, local servers,
+    embedded Catwalk presets, and custom declarative bundles.
+- **Crush `v1.2.1` (`internal/plugins/`, `internal/gateway/`, `internal/oauth/spec.go`, `internal/discover/catalog.go`, `internal/agent/hyper/`):**
+  - `crush plugin` installs GitHub repositories containing root-level `.sh`
+    scripts (pinned by commit SHA and per-file SHA-256 in `.plugin.json`),
+    executed as Bash at config load via `internal/shellconfig/`.
+  - Custom providers can declare `AuthSpec` (OAuth 2.0 browser/device/auto with
+    RFC 8414/OIDC discovery), `GatewaySpec` (in-process `jq` request/response
+    and SSE event rewriters in `internal/gateway/`), `CatalogSpec` (`jq`-driven
+    model catalog enrichment), and `UsageSpec` (`gjson` quota/meter readers).
+  - Includes built-in Charm Hyper (`internal/agent/hyper/`) with Prism router
+    headers and hypercredit balance tracking, plus built-in OpenAI (`codex`) and
+    xAI (`grok`) OAuth flows (`internal/oauth/openai/`, `internal/oauth/grok/`).
 
-The inspected upstream `ProviderConfig` contains endpoint, type, credential,
-model, and option fields, but no serialized provider owner/plugin/preset
-references. It accepts raw credential values by provider ID. This is a
-behavioral difference: Crux can preserve a configuration and mark it
-unavailable when its exact owner disappears, rather than treating a same-ID
-endpoint as an interchangeable replacement.
+### Provider, model, and account ownership
 
-### Registry and catalog behavior
+- **Crux:** `ProviderConfig` binds `owner`, `plugin`, and `preset` references;
+  `internal/providerregistry/registry.go` enforces unique provider IDs, aliases,
+  and account namespaces. Credential mutations, model selection
+  (`UpdatePreferredModelForOwner`), and OAuth flows (`internal/providerauth/`,
+  `internal/oauth/accounts/`) require exact owner matching, workspace-scoped
+  generations, conditional CAS commits on `accounts.json`, and durable journals
+  for crash recovery, review/reconciliation, and explicit retirement
+  (`crux accounts history`, `abandon-publication`, `pending-oauth`,
+  `retire-oauth`). When a provider's exact owner disappears, Crux marks it
+  unavailable rather than silently adopting another provider with the same ID.
+- **Crush `v1.2.1`:** Provider selection, credential saving, and OAuth token
+  refresh are provider-ID based (`internal/config/config.go`,
+  `internal/oauth/token.go`). Crush adds proactive ahead-of-expiry refresh
+  windows (`ShouldRefreshAhead`, `JustIssued`), 6-byte SHA-256 refresh-token
+  fingerprinting, strict 12-code RFC allowlisting in `TokenExchangeError.Error()`,
+  and `Token.Redacted()` helpers, but has no multi-account namespace store,
+  owner-bound mutation ledger, or cross-process CAS account journal.
 
-Crux's `internal/providerregistry/registry.go` creates immutable registrations
-and rejects duplicate provider IDs, aliases, and nonempty account namespaces.
-`internal/providerplugin/catalog.go` exposes plugin catalog entries only for
-registered manifests, while `internal/config/provider.go` carries a provider
-scan and registry together. A catalog entry is therefore not, by itself,
-authority to execute a provider.
+## Remote execution, pairing, and transport
 
-The upstream provider path instead uses Catwalk catalog data in
-`internal/config/provider.go`, overlays saved configuration in
-`internal/config/load.go`, and can materialize a known provider during
-credential saving in `internal/config/store.go`. Crux replaces that model with
-explicit registry ownership and plugin/preset identity.
+Both products have a client/server workspace architecture (`internal/server/`,
+`internal/client/`, `internal/workspace/`), but their remote deployment models
+diverge sharply.
 
-### Model and OAuth mutation rules
+### Crux: mTLS pairing, client-owned runtime authority, and peer-channel v2
 
-Crux's `UpdatePreferredModelForOwner` verifies that both the selected model and
-active registration match the expected owner. Its provider-authentication
-service (`internal/providerauth/`) stores workspace-scoped operation state,
-target validation, generations, and retained login state; matching commits are
-staged through `internal/config/oauth_login_commit.go`.
+- **Enrollment & mTLS (`internal/connection/`):** Ed25519 self-signed identities,
+  TLS 1.3 mutual authentication, pinned server fingerprints, single-use
+  temporary enrollment servers (`crux connect <name> --pair <code>`), explicit
+  approval gates, crash-recoverable pending pairings, and live revocation with
+  per-daemon drain acknowledgement (`crux connections revoke`, `revocations`,
+  `abandon-revocation`, `audit-prune`).
+- **Client-owned runtime (`internal/config/remote_runtime.go`, `internal/proto/peer_channel.go`, `internal/server/peer_channel.go`, `internal/server/peer_llm.go`):**
+  Non-loopback remote servers run in client-runtime-only mode. Clients negotiate
+  capabilities and publish revisioned `RemoteRuntimeProposal` updates over
+  `crux-peer-channel-v2` (priority-queued WebSocket with monotonic sequencing,
+  idempotency journal, and incremental transactions).
+- **Server-to-client LLM relay (`internal/server/peer_llm.go`, `internal/client/peer_llm.go`):**
+  The remote server can relay `Generate`, `Stream`, `GenerateObject`,
+  `StreamObject`, `Compact`, `ResetConversationChain`, and `FetchProviderUsage`
+  back to the owning client so credentials and provider execution stay on the
+  client machine.
+- **Local web client (`crux web`, `internal/webclient/`):** Serves an embedded
+  web UI on loopback with strict Host/Origin/CSP guards, local workspace
+  execution, and remote workspace attachment/proxying.
 
-Upstream's comparable selection and token-refresh paths are provider-ID based.
-It has per-provider refresh coordination, but no inspected equivalent of Crux's
-owner-bound model selection, account namespace registry, or workspace-scoped
-retained authentication operation service.
+### Crush `v1.2.1`: loopback/TCP bearer auth, outbound WebSocket dial tunnel, and SSE
 
-**What this means in use:** Crux does not use provider IDs alone as authority
-for selecting models, saving credentials, or completing authentication. A
-provider/plugin replacement can remain visibly unavailable instead of silently
-adopting a different owner.
+- **Transport & auth (`internal/server/server.go`, `internal/server/auth.go`, `internal/server/dial.go`):**
+  Local Unix sockets enforce `peercred.UID == geteuid()` (`internal/peercred/`);
+  TCP endpoints enforce loopback/cross-origin checks and optional static Bearer
+  token (`CRUSH_SERVER_TOKEN`, constant-time SHA-256 compare). For remote
+  exposure without opening inbound ports, `NewDialServer` opens an outbound
+  WebSocket tunnel (`dialListener` with `/control` and `/data/<id>` frames and
+  `CRUSH_SERVER_DIAL_TOKEN`).
+- **Workspace events:** Uses HTTP SSE (`GET /v1/workspaces/{id}/events`) with
+  `Last-Event-ID` replay buffer (1000 events / 5m), 15s pings, and resync
+  notifications. Client workspaces send `os.Environ()` to the server on creation
+  and rely on server-side configuration and credentials.
+- **ACP server (`internal/acp/`, `crush acp`):** Exposes Crush as an Agent
+  Client Protocol server over stdio for external IDEs/editors. Crux has no
+  native `acp` subcommand (it exposes ACP only via the `copilot --acp`
+  compatibility adapter).
 
-## Remote execution is a different deployment model
+## Agent runtime, tools, and subagents
 
-Upstream contains a client workspace proxy with SSE reconnection
-(`internal/workspace/client_workspace.go`), but the inspected upstream client
-is a generic transport client. Crux adds an authenticated, client-authoritative
-remote runtime protocol around the basic workspace concept.
+### Subagents and orchestration
 
-### Authenticated enrollment and transport
+- **Crux:**
+  - Custom `.md` subagent definitions (`~/.ai-cli/agents/`, `<cwd>/.ai-cli/agents/`)
+    with YAML frontmatter, per-agent model/tool allowlists, and optional Python
+    `script` tools (`internal/agent/agent_definitions.go`).
+  - Unified durable task manager (`internal/task/`) backing background shells,
+    background agents (`internal/agent/background_agent.go`), and image jobs
+    (`internal/imagegen/jobs.go`), with crash recovery (`lost` state) and
+    optional isolated git worktrees (`internal/agent/worktree_subagent.go`).
+  - Programmatic subagent scripting (`internal/subagentscript/`, `crux subagent`):
+    session-bound local HTTP bridge + embedded `goja` JavaScript runtime
+    exposing `start`, `wait`, `wait_any`, `output`, `stop`, `continue`, `steer`,
+    and `cleanup_worktree`.
+- **Crush `v1.2.1`:**
+  - Detached subagent dispatch tools (`agent_dispatch`, `agent_send`,
+    `agent_stop`, `agent_status` in `internal/agent/agent_dispatch.go`) with
+    per-session labels, transcript rehydration across restarts, incremental cost
+    rollup, per-subagent model overrides, and auto-backgrounding of interactive
+    `agent` / `agentic_fetch` calls after 60s (`agent_background.go`).
+  - MCP channel auto-reply (`internal/agent/channelreply.go`): routes final
+    assistant responses back to `<channel>` origins via explicit or
+    auto-discovered MCP send tools.
+  - Compaction memory ledger (`internal/db/compaction_ledger.sql.go`,
+    `internal/agent/tools/recall.go`) and automatic plan persistence to
+    `.crush/plans/<timestamp>-<slug>.md` (`internal/plan/`,
+    `internal/agent/plan_persistence.go`).
 
-- `internal/connection/tls.go` requires TLS 1.3 mutual authentication, verifies
-  client certificates, and pins the saved server certificate on the client.
-- `internal/connection/enrollment.go` implements temporary enrollment with a
-  random token, finite lifetime, certificate pinning, staged client identity,
-  and explicit approval.
-- `internal/connection/live_authorization.go` binds request lifetime to a
-  principal and cancels authorized work during revocation.
-- `internal/cmd/connections.go`, `server_setup.go`, and `internal/daemon/`
-  provide connection, setup, revocation, and managed-service paths.
+### Shell, terminal, and credential prompting
 
-No `internal/connection` or `internal/daemon` subsystem, remote-runtime schema,
-or matching setup/connection command implementation was found in the inspected
-upstream tree.
+- **Crux (`internal/shell/`, `internal/agent/tools/bash.go`, `internal/credprompt/broker.go`):**
+  - `bash` supports foreground (with Ctrl+B detach), background, and interactive
+    TTY (`tty=true`) modes, with configurable command/argument blocklists and
+    non-chained read-only safe-command auto-approval.
+  - `internal/credprompt/broker.go` runs a single Unix-socket broker translating
+    both `__ssh-askpass` and `__pinentry-gpg` prompts into `question.Service`
+    prompts.
+- **Crush `v1.2.1` (`internal/shell/`, `internal/agent/tools/terminal.go`, `safe.go`, `custom.go`, `host.go`, `internal/pinentry/`, `internal/sshaskpass/`):**
+  - Dedicated interactive PTY `terminal` tool (`start`, `read`, `write`, `paste`,
+    `kill`, `handover`, `take`) backed by `xpty.Pty` + `cvt.SafeEmulator` with
+    OSC 4/52/104 handling and user/agent keyboard handover.
+  - AST-based read-only shell allowlist (`internal/agent/tools/safe.go`) with
+    wrapper peeling (`env`, `nohup`, `nice`, `timeout`), per-command flag/operand
+    policies, and `gitconfig.go` repo-config trust verification + git hardening
+    (`core.fsmonitor=false`, `core.hooksPath=/dev/null`, `safe.bareRepository=explicit`).
+  - Config-defined shell `custom_tools` (`internal/agent/tools/custom.go`),
+    editor `Host` file/run bridge (`internal/agent/tools/host.go`), and separate
+    GPG pinentry (loopback + terminal handover + TTL passphrase cache) and
+    OpenSSH askpass (`internal/pinentry/`, `internal/sshaskpass/`) subsystems.
 
-### Client authority is executable, not advisory
+### Tooling unique to Crux
 
-`internal/config/remote_runtime.go` defines a revisioned
-`RemoteRuntimeProposal` containing provider definitions, selected models,
-credential bindings, required bundles, controls, and remote authority data.
-`RemoteAuthority` deliberately excludes private credential values from the
-receiver acknowledgement.
+- **Path translation (`internal/pathtranslate/`):** Session-scoped deterministic
+  HMAC-SHA256 path/basename/label masking and image censoring across prompts,
+  shell commands, tool I/O, and provider metadata replay. No Crush counterpart.
+- **Durable projects & auto-memory (`internal/projects/service.go`, `internal/automemory/`):**
+  Markdown/YAML project documents with goal/criteria/task trees and paginated
+  notes (`project_*` tools), plus scoped `memory_list`/`memory_upsert`/`memory_remove`.
+  No Crush counterpart (Crush's `internal/projects/` only tracks recent project
+  directories).
+- **Semantic codebase index (`internal/codebaseindex/`, `codebase_search`):**
+  Standalone partitioned HNSW/zstd semantic index with GitHub embeddings,
+  checkpoint recovery, hybrid definition/doc supplementation, and AST-enriched
+  Go reranking. No Crush counterpart.
+- **Image generation & editing (`internal/imagegen/`, `imagegen` tool):**
+  Background job manager supporting declarative image-provider plugins, Codex,
+  OpenAI API key, and Google Flow backends with TOCTOU-safe input/output
+  binding. No Crush counterpart.
+- **Browser-authenticated fetch (`internal/cookieutil/`, `fetch_browser.go`):**
+  Interactive consent-gated Chromium/Firefox cookie import with Cloudflare
+  challenge relay for `fetch` / `agentic_fetch` `mode: user`. No Crush
+  counterpart.
+- **Traffic capture & provider diagnostics (`internal/trafficcapture/`, `traffic_logs*`):**
+  Tmux + embedded CPython/mitmproxy (and macOS WireGuard/NetworkExtension)
+  process traffic capture plus SQLite traffic inspection tools. No Crush
+  counterpart.
+- **External CLI compatibility adapters (`internal/compatibility/`, `crux alias`):**
+  Executable-basename dispatch for `codex` (including `app-server` stdio JSON-RPC
+  and schema/TS generation), `claude` (including WebSocket SDK), `agy`, and
+  `copilot` (including ACP and SDK stdio), with reversible managed alias
+  installation and PATH forwarding when disabled. No Crush counterpart.
 
-On the production path, `internal/cmd/root.go` negotiates and submits this
-runtime before creating a client-authoritative remote workspace.
-`internal/server/server.go` puts non-loopback remote servers into a
-client-runtime-only mode, and `internal/config/remote_runtime.go` validates the
-principal and expected revision before publishing a replacement.
-`internal/workspace/client_authority.go` publishes client changes and requires
-a matching acknowledgement.
+### Shared infrastructure differences
 
-The result is distinct from forwarding a request to a generic server: for a
-client-owned Crux workspace, the client selects the provider, model, and active
-credential binding. The receiver executes the accepted runtime and rejects
-stale, unauthenticated, or incompatible replacements instead of using its own
-configuration as a silent fallback.
-
-This behavior is also exercised by source tests such as
-`internal/server/remote_authority_baseline_test.go` and
-`internal/cmd/headless_authority_integration_test.go`, which cover unauthorized
-admission, rejected authority publication, and no-fallback behavior. Those
-tests were inspected, not executed for this document.
-
-## Task lifecycle and durable agent workflow
-
-### From background shells to managed work
-
-Upstream has an in-memory `BackgroundShellManager` in
-`internal/shell/background.go`. It starts, lists, waits for, and kills shell
-processes while retaining their buffers in that manager.
-
-Crux adds a general task model in `internal/task/` with pending, running,
-completed, failed, killed, and lost states; durable task views; bounded output
-retrieval; and completion notifications. `internal/agent/background_agent.go`
-uses it for background agents, and `internal/imagegen/jobs.go` uses it for image
-jobs. Workspace, server, and client channel code carry task events across the
-remote workspace boundary.
-
-**What this means in use:** Crux manages shells, agents, and image jobs through
-one lifecycle and can explicitly mark a recovered nonterminal task as lost.
-That is broader than the upstream in-memory shell facility; it is not a claim
-that the two task APIs or identifiers are compatible.
-
-### Plans, projects, and notes
-
-Both trees have a recent-project registry. Crux additionally has
-`internal/projects/service.go`, whose `Service` creates active/paused/completed
-project documents with goals, success criteria, task trees, roots, and notes.
-The agent registers project tools in `internal/agent/tools/projects.go`.
-
-No corresponding upstream project-plan service, notes store, project document,
-or project-tool surface was found. Upstream's first-time project initialization
-and recent-directory tracking are related concepts, but they are not a durable
-agent-managed plan.
-
-### Memory and semantic retrieval
-
-Crux's `internal/automemory/` service stores user/project scopes and its worker
-can enqueue transcript-derived memory mutations and consolidation.
-`internal/codebaseindex/` provides index lifecycle state, checkpoint/recovery
-work, embeddings, ranked search, and a `codebase_search` agent tool. The tool
-only serves a ready index and reports unavailable/building/failed state instead
-of returning ordinary search results.
-
-No `automemory`, `codebaseindex`, `semanticembedding`, or `codebase_search`
-counterpart was found in the inspected upstream source/schema. Upstream LSP
-semantic-token configuration is not an implementation of a repository semantic
-index.
-
-## Additional tool boundaries
-
-### Image generation and editing
-
-Crux has an `internal/imagegen/` subsystem and an `imagegen` agent tool. The
-tool validates generate/edit mode and file/output choices, requests permission,
-and queues a managed job rather than blocking the agent call. It supports
-provider-selected models and bounded multi-output work. It also rejects
-subagent calls in the inspected tool constructor.
-
-No image-generation package, tool, or image-provider schema counterpart was
-found upstream. This concerns generation/edit job execution; it should not be
-confused with ordinary image attachment support.
-
-### Browser-authenticated fetch
-
-`internal/cookieutil/` imports supported Chromium/Firefox profile cookies.
-`internal/agent/tools/fetch_browser.go` requires an interactive consent path,
-uses the selected profile's user agent and cookie jars, and rejects non-HTTP(S)
-URLs and embedded URL credentials before creating a client. The imported cookie
-state stays request/session-local rather than being written into configuration.
-
-The upstream tree opens browser URLs for OAuth in its workspace code, but no
-browser-cookie import or cookie-backed fetch implementation was found. Opening
-an OAuth URL is not equivalent to sending a user-authenticated web request.
-
-### Traffic and provider diagnostics
-
-Crux's `internal/trafficcapture/` plus `traffic_capture` tool can launch an
-isolated capture around one executable or a relaunched PID and return capture/
-viewer metadata. The selected target runs quietly behind a private terminal;
-attachment opens an independent management shell with native `cap` controls for
-logs, starting additional processes, stopping, and restarting. Target exit leaves
-the shell and viewer available, log-follow interruption does not stop the target,
-and detaching preserves the capture. Exiting the shell ends the capture and
-stops its processes. `wait` reports the initially selected target's exit without
-closing the shell. On macOS, an ad-hoc-signed launcher and packet-tunnel provider
-apply the app rule to the launcher and its helpers. An embedded Go WireGuard
-client connects those packets to mitmproxy without a separate WireGuard app or
-userspace TCP/IP stack. Capture-scoped TLS relaxation does not modify host trust
-stores. The tool rejects invalid target combinations and invalid
-capture paths before launch. `internal/providerdiagnostics/runner.go` separately
-runs account, usage, and connection checks for a configured provider and
-produces redacted diagnostic output through the plugin command path.
-
-No matching traffic-capture or provider-diagnostic package/tool was found in
-the upstream source. These are separate mechanisms: capture records process
-traffic, while provider diagnostics evaluate configured provider operations.
-
-## CLI and automation surface
-
-### Native CLI differences
-
-Crux uses `crux`, `CRUX_PROFILE`, `.crux`, and `crux.json`; upstream uses the
-corresponding Crush names. Crux additionally registers plugins, accounts,
-export/import, and connection-related command paths where upstream registers a
-provider-update path. Its schema command emits additional provider, preset,
-image, branding, and remote-runtime targets.
-
-Crux's release configuration also differs at the implementation level:
-`.goreleaser.yml` builds a narrower target matrix and includes Crux schemas,
-provider artifacts, remote-runtime schema, and compatibility material. The
-inspected upstream GoReleaser configuration has additional packaging and
-publishing blocks for its own distribution channels. Neither configuration
-proves that an artifact has actually been published; it establishes the
-configured build/release intent.
-
-### Optional external command adapters
-
-Crux alone has `internal/compatibility/` and built-in `crux alias` commands. `main.go`
-registers adapters and dispatches from the invoked executable name before
-normal Cobra execution. The declared aliases are `codex`, `claude`, `agy`, and
-`copilot` (`internal/compatibility/localaddon/runtime.go`).
-
-The adapter request model supports interactive/headless operation, stdin and
-stream input, session modes, machine-readable output, permission/sandbox
-mapping, and bounded timeout/turn/budget fields. Source tests cover concrete
-translations such as Codex JSON-lines execution, Codex app-server stdio,
-Claude print/JSON, and Agy plan/JSON requests.
-
-`crux alias` supplies local `install`, `enable`, `disable`, `status`, `repair`,
-and `uninstall` operations. Install and uninstall select one provider or `--all`;
-no separately compiled manager is required. Disabled aliases can forward to a later executable
-on `PATH`; this behavior is defined in
-`internal/compatibility/localaddon/forward.go`. The code establishes the
-adapter mechanism, not that every vendor feature, account, cloud service, or
-currently installed alias is available.
-
-## Interaction differences visible in code
-
-Crux's global key map (`internal/ui/model/keys.go`) includes provider,
-instruction, semantic-index, Queue/Steer, plan, and background-detach controls.
-A saved remote connection can enter `internal/ui/menushell/`, a dedicated
-workspace-selection UI. The upstream key map retains its own generic mode and
-editor-selection bindings. These declarations demonstrate different interaction
-surfaces, but this document does not claim every key is reachable in every TUI
-state without a live interactive test.
-
-## Migration implications
-
-1. Use Crux configuration/state names and the `crux` executable explicitly;
-   do not assume project state, environment variables, or context files are
-   shared with Crush.
-2. Re-establish provider configuration through a valid Crux provider owner,
-   plugin, preset, or custom provider path. A familiar provider ID does not
-   confer authority in Crux.
-3. Treat Crux remote workspaces as a paired, authenticated deployment with
-   client-owned runtime authority, not as a generic upstream server endpoint.
-4. Test external-tool automation against the specific Crux compatibility
-   adapter you intend to use. The presence of an alias does not imply complete
-   vendor-product emulation.
-5. Use Crux task/project/memory/indexing/image/diagnostic interfaces on their
-   own terms; related upstream facilities do not imply shared persistence or
-   lifecycle semantics.
-
-## Evidence limits
-
-The comparison intentionally avoids copying product documentation into a new
-product document. Every major claim above is grounded in the listed source,
-test, schema, or build-metadata paths. It does not report a build, test run,
-network request, installed alias, or live remote connection as having been
-verified. Re-run the code comparison against a new upstream commit when the
-reference checkout changes.
+- **Database (`internal/db/`):** Both use SQLite with `goose` migrations,
+  `sqlc`, 32 MiB disk-space guards, and `Compact`/`Reclaim`. Crux adds
+  read/write connection splitting (`split.go`) with a concurrent read-only pool
+  and `path_translation_*` / `session_goals` / `session_model_selections` tables;
+  Crush `v1.2.1` uses a single connection and adds `compaction_ledger`,
+  `skills_toggle`, and `mcp_disabled`/`mcp_enabled` repo-override tables.
+- **LSP (`internal/lsp/`):** Both wrap `powernap` with lazy auto-start and
+  diagnostics waiting. Crush `v1.2.1` adds `os.Root`-confined `PlanEdit`/`Apply`
+  with conflict detection (`ErrFileChanged`), declines server-initiated
+  `workspace/applyEdit`, and adds pull-diagnostic support; Crux applies
+  `workspace/applyEdit` via `internal/lsp/util/edit.go` and uses a debounced
+  `changeQueue`.
+- **Shell config (`internal/shellconfig/`):** Both support Bash-script config
+  (`cruxrc` / `crushrc`) via `mvdan.cc/sh/v3`. Crux registers 7 builtins
+  (`provider`, `model`, `mcp`, `lsp`, `permissions`, `hook`, `option`); Crush
+  `v1.2.1` adds an 8th builtin (`tool` for `custom_tools`), exports env vars
+  from the script, and adds `provider` flags for `auth.*`/`usage.*`/`gateway.*`/`catalog.*`.
+- **MCP OAuth (`internal/oauth/mcp/`):** Both use lazy localhost callback
+  receivers on ports `40704-40713` with flight coalescing and metadata fixups.
+  Crux adds strict origin/destination pinning (`destination.go`) and session
+  lifetime tracking (`lifetime.go`); Crush `v1.2.1` adds `Redirected()`/`OnSignIn()`
+  headless hooks and automatic removal of permanently rejected tokens
+  (`invalid_grant`/`invalid_client`/`unauthorized_client`/401).

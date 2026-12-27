@@ -118,12 +118,12 @@ Private client and server identity keys stay on the machine that creates them.
 Losing a client key requires a newly approved identity and explicit revocation
 of the old principal. Replacing the server identity invalidates existing pins
 and requires an explicit new pairing. Provider/account backups and pairing
+identity backups serve different purposes.
 
 ### Quick delete & host reset
 
 - **Client saved servers (`alt+c` → 1 Remote Servers):** press `del`/`backspace`/`x` to remove with confirmation, `X`/`ctrl+d` for instant delete, `C` to prune offline servers, or click `[✕]` on a row. From the CLI, `crux connections remove [name...]` accepts multiple names plus `--offline` and `--all`.
 - **Reset server or full config:** run `crux server reset` (stops/uninstalls the OS service and clears the server mTLS identity, authorized clients, and revocation history while preserving outbound client connections), or `crux server reset --all-config` to also clear saved connections and back up/reset global `crux.json`/`cruxrc` under `~/.ai-cli/backups/`. In the TUI, press `X` on **3 Server Service** or **4 Pair Incoming Clients**, or use **Settings (`1 General`) → Reset User Config**.
-identity backups serve different purposes.
 
 ## Connect and select authority
 
