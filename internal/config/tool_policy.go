@@ -193,17 +193,6 @@ func ToolGroupNames() []string {
 	return names
 }
 
-// ToolGroupsFor returns the @group aliases containing toolName.
-func ToolGroupsFor(toolName string) []string {
-	var groups []string
-	for _, g := range ToolGroupNames() {
-		if MatchToolPattern(g, toolName) {
-			groups = append(groups, g)
-		}
-	}
-	return groups
-}
-
 // MatchToolPattern reports whether pattern matches toolName.
 // Supports exact names, path.Match * globs, and @group aliases.
 func MatchToolPattern(pattern, toolName string) bool {

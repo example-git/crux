@@ -7,22 +7,6 @@ package proto
 // the UI asserts on.
 import "github.com/example-git/crux/internal/agent/tools"
 
-// ToolResponseType represents the type of tool response.
-type ToolResponseType string
-
-const (
-	ToolResponseTypeText  ToolResponseType = "text"
-	ToolResponseTypeImage ToolResponseType = "image"
-)
-
-// ToolResponse represents a response from a tool.
-type ToolResponse struct {
-	Type     ToolResponseType `json:"type"`
-	Content  string           `json:"content"`
-	Metadata string           `json:"metadata,omitempty"`
-	IsError  bool             `json:"is_error"`
-}
-
 const BashToolName = "bash"
 
 // BashParams represents the parameters for the bash tool.

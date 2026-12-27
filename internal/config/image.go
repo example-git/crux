@@ -139,14 +139,3 @@ func (s *ConfigStore) CompareAndSetImageConfiguration(expected, value *ImageConf
 		return map[string]any{"images": value}
 	})
 }
-
-func (s *ConfigStore) SetImageConfiguration(value *ImageConfiguration) error {
-	value = cloneImageConfiguration(value)
-	if err := value.Validate(); err != nil {
-		return err
-	}
-	return s.update(ScopeGlobal, func(cfg *Config) map[string]any {
-		cfg.Images = value
-		return map[string]any{"images": value}
-	})
-}

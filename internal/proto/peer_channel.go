@@ -231,8 +231,10 @@ func (s PeerWorkspaceSummary) Validate() error {
 	return nil
 }
 
-const PeerFeatureMessageDelta = "message_delta"
-const PeerFeatureWorkspacePresence = "workspace_presence"
+const (
+	PeerFeatureMessageDelta      = "message_delta"
+	PeerFeatureWorkspacePresence = "workspace_presence"
+)
 
 type PeerHello struct {
 	ClientID             string                 `json:"client_id"`

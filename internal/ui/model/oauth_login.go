@@ -644,7 +644,9 @@ func (m *UI) openOAuthBrowser(op *oauthLoginOperation) tuiloop.Cmd {
 	}
 	ref, rawURL := op.ref, op.state.AuthorizationURL
 	op.openedURL = rawURL
-	return func() tuiloop.Msg { return oauthLoginOpenMsg{operation: op, ref: ref, url: rawURL, err: opener(rawURL)} }
+	return func() tuiloop.Msg {
+		return oauthLoginOpenMsg{operation: op, ref: ref, url: rawURL, err: opener(rawURL)}
+	}
 }
 
 func (m *UI) completeOAuthBrowser(msg oauthLoginOpenMsg) tuiloop.Cmd {

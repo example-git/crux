@@ -12,11 +12,6 @@ import (
 
 var slugRe = regexp.MustCompile(`[^a-z0-9]+`)
 
-// aiCliDir returns ~/.ai-cli, the root of the ai-mux-tui instruction store.
-func aiCliDir() string {
-	return aiCliDirFromEnvironment(env.New())
-}
-
 func aiCliDirFromEnvironment(environment env.Env) string {
 	homeDir := homeDirFromEnvironment(environment)
 	if homeDir == "" {

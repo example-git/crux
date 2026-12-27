@@ -1099,7 +1099,8 @@ func (s *Settings) drawGeneralTab(innerWidth, bodyHeight, originX, bodyY int) st
 		line := fmt.Sprintf(" %-26s %s", r.label+":", r.value)
 		line = ansi.Truncate(line, max(6, leftW), "…")
 		s.bodyRowSpans = append(s.bodyRowSpans, toolRowSpan{rowIdx: i, rect: image.Rect(originX, rowY, originX+leftW, rowY+1)})
-		if i == s.genCursor {
+		switch i {
+		case s.genCursor:
 			leftLines = append(leftLines, t.Dialog.SelectedItem.Width(leftW).Render(line))
 			rowY++
 			if s.editing {
@@ -1108,10 +1109,10 @@ func (s *Settings) drawGeneralTab(innerWidth, bodyHeight, originX, bodyY int) st
 				leftLines = append(leftLines, rendered)
 				rowY += termstyle.Height(rendered)
 			}
-		} else if i == s.hoveredBodyRow {
+		case s.hoveredBodyRow:
 			leftLines = append(leftLines, t.Dialog.NormalItem.Underline(true).Width(leftW).Render(line))
 			rowY++
-		} else {
+		default:
 			leftLines = append(leftLines, t.Dialog.NormalItem.Width(leftW).Render(line))
 			rowY++
 		}
@@ -1172,7 +1173,8 @@ func (s *Settings) drawSummarizationTab(innerWidth, bodyHeight, originX, bodyY i
 		line := fmt.Sprintf(" %-24s %s", r.label+":", r.value)
 		line = ansi.Truncate(line, max(6, leftW), "…")
 		s.bodyRowSpans = append(s.bodyRowSpans, toolRowSpan{rowIdx: i, rect: image.Rect(originX, rowY, originX+leftW, rowY+1)})
-		if i == s.sumCursor {
+		switch i {
+		case s.sumCursor:
 			leftLines = append(leftLines, t.Dialog.SelectedItem.Width(leftW).Render(line))
 			rowY++
 			if s.editing {
@@ -1181,10 +1183,10 @@ func (s *Settings) drawSummarizationTab(innerWidth, bodyHeight, originX, bodyY i
 				leftLines = append(leftLines, rendered)
 				rowY += termstyle.Height(rendered)
 			}
-		} else if i == s.hoveredBodyRow {
+		case s.hoveredBodyRow:
 			leftLines = append(leftLines, t.Dialog.NormalItem.Underline(true).Width(leftW).Render(line))
 			rowY++
-		} else {
+		default:
 			leftLines = append(leftLines, t.Dialog.NormalItem.Width(leftW).Render(line))
 			rowY++
 		}
@@ -1251,7 +1253,8 @@ func (s *Settings) drawStorageTab(innerWidth, bodyHeight, originX, bodyY int) st
 		}
 		line = ansi.Truncate(line, max(6, leftW), "…")
 		s.bodyRowSpans = append(s.bodyRowSpans, toolRowSpan{rowIdx: i, rect: image.Rect(originX, rowY, originX+leftW, rowY+1)})
-		if i == s.storCursor {
+		switch i {
+		case s.storCursor:
 			leftLines = append(leftLines, t.Dialog.SelectedItem.Width(leftW).Render(line))
 			rowY++
 			if s.editing {
@@ -1260,10 +1263,10 @@ func (s *Settings) drawStorageTab(innerWidth, bodyHeight, originX, bodyY int) st
 				leftLines = append(leftLines, rendered)
 				rowY += termstyle.Height(rendered)
 			}
-		} else if i == s.hoveredBodyRow {
+		case s.hoveredBodyRow:
 			leftLines = append(leftLines, t.Dialog.NormalItem.Underline(true).Width(leftW).Render(line))
 			rowY++
-		} else {
+		default:
 			leftLines = append(leftLines, t.Dialog.NormalItem.Width(leftW).Render(line))
 			rowY++
 		}
@@ -1439,11 +1442,12 @@ func (s *Settings) drawPanelsTab(innerWidth, bodyHeight, originX, bodyY int) str
 		}
 		line := ansi.Truncate(" "+p.title+shortcut, max(6, leftW), "…")
 		s.bodyRowSpans = append(s.bodyRowSpans, toolRowSpan{rowIdx: i, rect: image.Rect(originX, bodyY+(i-s.panelScroll), originX+leftW, bodyY+(i-s.panelScroll)+1)})
-		if i == s.panelCursor {
+		switch i {
+		case s.panelCursor:
 			leftLines = append(leftLines, t.Dialog.SelectedItem.Width(leftW).Render(line))
-		} else if i == s.hoveredBodyRow {
+		case s.hoveredBodyRow:
 			leftLines = append(leftLines, t.Dialog.NormalItem.Underline(true).Width(leftW).Render(line))
-		} else {
+		default:
 			leftLines = append(leftLines, t.Dialog.NormalItem.Width(leftW).Render(line))
 		}
 	}

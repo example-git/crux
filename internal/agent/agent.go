@@ -2842,10 +2842,6 @@ type preparePromptOptions struct {
 	Attachments         []message.Attachment
 }
 
-func wrapAgentModel(m fantasy.LanguageModel) fantasy.LanguageModel {
-	return wrapAgentModelWithTimeout(m, 0)
-}
-
 func wrapAgentModelWithTimeout(m fantasy.LanguageModel, timeout time.Duration) fantasy.LanguageModel {
 	if m == nil {
 		return nil
@@ -3603,12 +3599,6 @@ func (a *sessionAgent) Cancel(sessionID string) {
 	// The defer in processRequest will clean up the entry.
 	if ac, ok := a.activeRequests.Get(sessionID); ok && ac != nil {
 		slog.Debug("Request cancellation initiated", "session_id", sessionID)
-		ac.cancel()
-	}
-
-	// Also check for summarize requests.
-	if ac, ok := a.activeRequests.Get(sessionID + "-summarize"); ok && ac != nil {
-		slog.Debug("Summarize cancellation initiated", "session_id", sessionID)
 		ac.cancel()
 	}
 

@@ -761,8 +761,8 @@ func TestStyleFunc(t *testing.T) {
 		{
 			"RightAlignedTextWithMargins",
 			func(row, col int) termstyle.Style {
-				switch {
-				case row == HeaderRow:
+				switch row {
+				case HeaderRow:
 					return termstyle.NewStyle().Align(termstyle.Center)
 				default:
 					return termstyle.NewStyle().Margin(0, 1).Align(termstyle.Right)
@@ -774,8 +774,8 @@ func TestStyleFunc(t *testing.T) {
 			// this test case uses background colors to differentiate margins
 			// and padding.
 			func(row, col int) termstyle.Style {
-				switch {
-				case row == HeaderRow:
+				switch row {
+				case HeaderRow:
 					return termstyle.NewStyle().Align(termstyle.Center)
 				default:
 					return termstyle.NewStyle().
@@ -853,8 +853,8 @@ func TestContentWrapping(t *testing.T) {
 			[][]string{{"command", "A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures.", "yes", "hello", "yep"}},
 			false,
 			func(row, col int) termstyle.Style {
-				switch {
-				case row == HeaderRow:
+				switch row {
+				case HeaderRow:
 					return termstyle.NewStyle().Padding(0).Align(termstyle.Center)
 				default:
 					return termstyle.NewStyle().Padding(0)
@@ -867,8 +867,8 @@ func TestContentWrapping(t *testing.T) {
 			[][]string{{"command", "A command to be executed inside the container to assess its health. Each space delimited token of the command is a separate array element. Commands exiting 0 are considered to be successful probes, whilst all other exit codes are considered failures.", "yes", "hello", "yep"}},
 			false,
 			func(row, col int) termstyle.Style {
-				switch {
-				case row == HeaderRow:
+				switch row {
+				case HeaderRow:
 					return termstyle.NewStyle().Padding(0, 2).Align(termstyle.Center)
 				default:
 					return termstyle.NewStyle().Padding(0, 2)

@@ -60,6 +60,15 @@ type remoteAttachment struct {
 	retire          func(uint64)
 }
 
+func (m *remoteWorkspaces) lookupSlot(owner remoteOwner) (*remoteSlot, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		return nil, errors.New("remote workspace host is closed")
+	}
+	return m.owners[owner], nil
+}
+
 func (m *remoteWorkspaces) slot(owner remoteOwner) (*remoteSlot, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -128,18 +137,27 @@ func (m *remoteWorkspaces) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "connection and client identity are required", http.StatusBadRequest)
 		return
 	}
-	slot, err := m.slot(owner)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusServiceUnavailable)
-		return
-	}
 	_, route, ok := strings.Cut(r.URL.Path, "/v1/")
 	if !ok {
 		http.NotFound(w, r)
 		return
 	}
 	if route == "workspaces" && r.Method == http.MethodPost {
+		slot, err := m.slot(owner)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusServiceUnavailable)
+			return
+		}
 		m.attach(w, r, owner, slot)
+		return
+	}
+	slot, err := m.lookupSlot(owner)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+		return
+	}
+	if slot == nil {
+		http.Error(w, "remote workspace attachment not found", http.StatusNotFound)
 		return
 	}
 	if route == "browser" || route == "browser/create" || route == "workspaces" || route == "config-view" {

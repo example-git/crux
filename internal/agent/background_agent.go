@@ -318,10 +318,6 @@ func (m *BackgroundAgentManager) ReserveContext(ctx context.Context, prompt, age
 	return m.reserve(ctx, prompt, agentType, description, "", managedtask.AgentUsage{}, ownership)
 }
 
-func (m *BackgroundAgentManager) ReserveContinuation(prompt, agentType, description, continuationOf string, usageBaseline managedtask.AgentUsage, ownership managedtask.Ownership) (*BackgroundAgentTask, error) {
-	return m.ReserveContinuationContext(context.Background(), prompt, agentType, description, continuationOf, usageBaseline, ownership)
-}
-
 func (m *BackgroundAgentManager) ReserveContinuationContext(ctx context.Context, prompt, agentType, description, continuationOf string, usageBaseline managedtask.AgentUsage, ownership managedtask.Ownership) (*BackgroundAgentTask, error) {
 	if taskType, err := managedtask.ParseID(continuationOf); err != nil || taskType != managedtask.TypeAgent {
 		return nil, fmt.Errorf("invalid background agent continuation task ID %q", continuationOf)

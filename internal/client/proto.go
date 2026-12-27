@@ -416,24 +416,6 @@ func (c *Client) MCPRefreshResources(ctx context.Context, id, name string) error
 	return nil
 }
 
-// GetAgentSessionQueuedPrompts retrieves the number of queued prompts for a
-// session.
-func (c *Client) GetAgentSessionQueuedPrompts(ctx context.Context, id string, sessionID string) (int, error) {
-	rsp, err := c.get(ctx, fmt.Sprintf("/workspaces/%s/agent/sessions/%s/prompts/queued", id, sessionID), nil, nil)
-	if err != nil {
-		return 0, fmt.Errorf("failed to get session agent queued prompts: %w", err)
-	}
-	defer rsp.Body.Close()
-	if rsp.StatusCode != http.StatusOK {
-		return 0, fmt.Errorf("failed to get session agent queued prompts: status code %d", rsp.StatusCode)
-	}
-	var count int
-	if err := json.NewDecoder(rsp.Body).Decode(&count); err != nil {
-		return 0, fmt.Errorf("failed to decode session agent queued prompts: %w", err)
-	}
-	return count, nil
-}
-
 // ClearAgentSessionQueuedPrompts clears the queued prompts for a session.
 func (c *Client) ClearAgentSessionQueuedPrompts(ctx context.Context, id string, sessionID string) error {
 	rsp, err := c.post(ctx, fmt.Sprintf("/workspaces/%s/agent/sessions/%s/prompts/clear", id, sessionID), nil, nil, nil)

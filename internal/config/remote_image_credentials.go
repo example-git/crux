@@ -152,10 +152,6 @@ func declaredImageBrowsers(images *ImageConfiguration, bundle func(providerplugi
 	return result, nil
 }
 
-func (s RuntimeSnapshot) selectedImageBrowsers() (map[string]declaredImageBrowser, error) {
-	return s.selectedImageBrowsersFor(s.remoteEligibleImages(false))
-}
-
 func (s RuntimeSnapshot) selectedImageBrowsersFor(images *ImageConfiguration) (map[string]declaredImageBrowser, error) {
 	if s.Config() == nil {
 		return nil, errors.New("image configuration capture is unavailable")
@@ -248,10 +244,6 @@ func (s RuntimeSnapshot) prepareImageBrowserCredentials(ctx context.Context) err
 		}
 	}
 	return nil
-}
-
-func (s RuntimeSnapshot) collectedImageBrowserCredentials() ([]RemoteImageBrowserCredential, error) {
-	return s.collectedImageBrowserCredentialsFor(s.remoteEligibleImages(true))
 }
 
 func (s RuntimeSnapshot) collectedImageBrowserCredentialsFor(images *ImageConfiguration) ([]RemoteImageBrowserCredential, error) {

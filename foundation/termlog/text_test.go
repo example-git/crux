@@ -235,7 +235,7 @@ func TestTextFatal(t *testing.T) {
 		logger.Fatalf("bye %s", "bye")
 		return
 	}
-	cmd := exec.Command(os.Args[0], "-test.run=TestTextFatal")
+	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=TestTextFatal")
 	cmd.Env = append(os.Environ(), "FATAL=1")
 	err := cmd.Run()
 	if e, ok := err.(*exec.ExitError); ok && !e.Success() {

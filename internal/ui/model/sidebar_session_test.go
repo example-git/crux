@@ -75,8 +75,8 @@ func TestSidebarSessionLayout(t *testing.T) {
 
 func TestSidebarSessionDebugAndUnassignedID(t *testing.T) {
 	m := sidebarSessionPreview(t, map[string]any{"settings": map[string]any{"debug": true}, "authority": map[string]any{"mode": "client", "revision": 2}}, 100)
-	require.Contains(t, sidebarFrameText(m), "Workspace Authority")
-	require.Greater(t, m.sidebarSectionHeaders["authority"], m.sidebarSectionHeaders["session"])
+	require.NotContains(t, sidebarFrameText(m), "Workspace Authority")
+	require.NotContains(t, m.sidebarSectionHeaders, "authority")
 	for _, id := range []string{"", "   "} {
 		m.session.ID = id
 		m.updateSidebarScrollState()

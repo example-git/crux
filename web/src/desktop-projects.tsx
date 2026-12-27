@@ -25,6 +25,7 @@ export function DesktopProjectSidebar(props: { client: CruxState; detailsOpen: b
   const [remotePath, setRemotePath] = createSignal('');
   const [remoteListing, setRemoteListing] = createSignal<{ roots: string[]; path: string; parent?: string; entries: { name: string; path: string; directory: boolean }[] }>();
   const [remoteBusy, setRemoteBusy] = createSignal(false);
+  const [removingConnection, setRemovingConnection] = createSignal(false);
   let browseGeneration = 0;
   const [catalogs, setCatalogs] = createStore<Record<string, Catalog>>({});
   const controllers = new Map<string, AbortController>();
@@ -100,19 +101,40 @@ export function DesktopProjectSidebar(props: { client: CruxState; detailsOpen: b
   }
   async function removeConnection() {
     const name = remoteName();
-    if (!name || remoteBusy()) return;
-    setRemoteBusy(true); setError('');
+    if (!name || removingConnection()) return;
+    browseGeneration++;
+    setRemoteBusy(false);
+    setRemovingConnection(true); setError('');
     try {
       await client.api.request(`/ui/connections/${encodeURIComponent(name)}`, 'DELETE');
       if (disposed) return;
+      browseGeneration++;
       setConnections(prev => prev.filter(conn => conn.name !== name));
       setRemoteName('');
       setRemotePath('');
       setRemoteListing(undefined);
+      const removed = saved().projects.filter(project => project.connection === name);
+      if (removed.length) {
+        const remaining = saved().projects.filter(project => project.connection !== name);
+        for (const project of removed) {
+          controllers.get(projectKey(project))?.abort();
+        }
+        update({ ...saved(), projects: remaining });
+        for (const project of removed) {
+          setCatalogs(projectKey(project), undefined!);
+        }
+      }
+      if ((client.state.workspace?.connection_name ?? client.api.connection) === name) {
+        const fallback = saved().projects.find(project => !project.connection);
+        const fallbackPath = fallback?.path ?? client.state.startup?.path;
+        if (fallbackPath && !opening() && !client.state.loading) {
+          await client.switchWorkspace(fallbackPath, fallback ? (fallback.dataDir ?? '') : (client.state.startup?.data_dir ?? ''), '');
+        }
+      }
     } catch (reason) {
       if (!disposed) setError(errorText(reason));
     } finally {
-      if (!disposed) setRemoteBusy(false);
+      if (!disposed) setRemovingConnection(false);
     }
   }
   async function browseRemote(path: string) {
@@ -196,7 +218,7 @@ export function DesktopProjectSidebar(props: { client: CruxState; detailsOpen: b
         <div class="project-controls"><input aria-label="Find project" placeholder="Find project…" value={query()} onInput={event => setQuery(event.currentTarget.value)} /><button class="ghost icon" aria-label="Add project" title="Add folder" onClick={() => void add()}><Icon name="plus" size={15} /></button><button class="ghost icon" aria-label="Refresh project sessions" onClick={() => void refresh(true)}><Icon name="refresh" size={14} /></button></div>
         <button class="ghost small" onClick={() => void chooseRemote()}>Add remote project</button>
         <Show when={remoteAdding()}><form class="stack" onSubmit={event => { event.preventDefault(); void addRemote(); }}>
-          <div class="project-controls"><select aria-label="Saved connection" value={remoteName()} onChange={event => { setRemoteName(event.currentTarget.value); setRemotePath(''); setRemoteListing(undefined); void browseRemote(''); }}><option value="">Choose a connection…</option><For each={connections()}>{connection => <option value={connection.name}>{connection.name} · {connection.address}</option>}</For></select><button type="button" class="ghost icon" aria-label="Remove saved connection" title="Remove saved connection" disabled={!remoteName() || remoteBusy()} onClick={() => void removeConnection()}><Icon name="trash" size={14} /></button></div>
+          <div class="project-controls"><select aria-label="Saved connection" value={remoteName()} onChange={event => { setRemoteName(event.currentTarget.value); setRemotePath(''); setRemoteListing(undefined); void browseRemote(''); }}><option value="">Choose a connection…</option><For each={connections()}>{connection => <option value={connection.name}>{connection.name} · {connection.address}</option>}</For></select><button type="button" class="ghost icon" aria-label="Remove saved connection" title="Remove saved connection" disabled={!remoteName() || removingConnection()} onClick={() => void removeConnection()}><Icon name="trash" size={14} /></button></div>
           <input aria-label="Remote project directory" placeholder="Remote directory" value={remotePath()} onInput={event => setRemotePath(event.currentTarget.value)} />
           <div class="actions"><button type="button" disabled={!remoteName() || remoteBusy()} onClick={() => void browseRemote(remotePath())}>Browse</button><button type="button" disabled={!remoteName() || remoteBusy()} onClick={() => void browseRemote('')}>Roots</button></div>
           <Show when={remoteListing()}>{listing => <div class="list"><For each={listing().roots}>{root => <button type="button" class="ghost small" disabled={remoteBusy()} onClick={() => void browseRemote(root)}>{root}</button>}</For><Show when={listing().parent}><button type="button" disabled={remoteBusy()} onClick={() => void browseRemote(listing().parent!)}>Parent directory</button></Show><For each={listing().entries.filter(entry => entry.directory)}>{entry => <button type="button" class="project-session" disabled={remoteBusy()} onClick={() => void browseRemote(entry.path)}>{entry.name}</button>}</For></div>}</Show>

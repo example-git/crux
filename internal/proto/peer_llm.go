@@ -235,25 +235,25 @@ func (p *PeerObjectStreamPart) UnmarshalJSON(data []byte) error {
 }
 
 type PeerLLMCallStart struct {
-	RequestID         string            `json:"request_id"`
-	AuthorityRevision uint64            `json:"authority_revision"`
-	AuthorityDigest   string            `json:"authority_digest"`
-	ProviderID        string            `json:"provider_id"`
-	LocalProviderID   string            `json:"local_provider_id,omitempty"`
-	ModelID           string            `json:"model_id"`
-	IsSubAgent        bool              `json:"is_sub_agent,omitempty"`
-	SessionID         string            `json:"session_id,omitempty"`
-	Operation         string            `json:"operation"`
-	Call              *fantasy.Call     `json:"call,omitempty"`
-	ObjectCall        *PeerObjectCall   `json:"object_call,omitempty"`
-	Headers           map[string]string `json:"headers,omitempty"`
-	UserAgent         string            `json:"user_agent,omitempty"`
-	ResponseVerbosity        string `json:"response_verbosity,omitempty"`
-	AnalysisEffort           string `json:"analysis_effort,omitempty"`
-	ExpectedAuthKind         string `json:"expected_auth_kind,omitempty"`
-	ExpectedAccountID        string `json:"expected_account_id,omitempty"`
-	ExpectedCredentialID     string `json:"expected_credential_id,omitempty"`
-	ExpectedDefinitionDigest string `json:"expected_definition_digest,omitempty"`
+	RequestID                string            `json:"request_id"`
+	AuthorityRevision        uint64            `json:"authority_revision"`
+	AuthorityDigest          string            `json:"authority_digest"`
+	ProviderID               string            `json:"provider_id"`
+	LocalProviderID          string            `json:"local_provider_id,omitempty"`
+	ModelID                  string            `json:"model_id"`
+	IsSubAgent               bool              `json:"is_sub_agent,omitempty"`
+	SessionID                string            `json:"session_id,omitempty"`
+	Operation                string            `json:"operation"`
+	Call                     *fantasy.Call     `json:"call,omitempty"`
+	ObjectCall               *PeerObjectCall   `json:"object_call,omitempty"`
+	Headers                  map[string]string `json:"headers,omitempty"`
+	UserAgent                string            `json:"user_agent,omitempty"`
+	ResponseVerbosity        string            `json:"response_verbosity,omitempty"`
+	AnalysisEffort           string            `json:"analysis_effort,omitempty"`
+	ExpectedAuthKind         string            `json:"expected_auth_kind,omitempty"`
+	ExpectedAccountID        string            `json:"expected_account_id,omitempty"`
+	ExpectedCredentialID     string            `json:"expected_credential_id,omitempty"`
+	ExpectedDefinitionDigest string            `json:"expected_definition_digest,omitempty"`
 }
 
 type PeerLLMCallCancel struct {

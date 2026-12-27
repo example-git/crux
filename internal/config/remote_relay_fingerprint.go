@@ -65,14 +65,6 @@ func clientRelayFingerprintKey(stateDir string) []byte {
 	return relayProcessFallbackKey
 }
 
-// RelayAPIKeyCredentialID returns a non-reversible, client-salted HMAC-SHA256
-// fingerprint of a provider's resolved API key and any secret manifest
-// configuration properties. It changes whenever a credential is rotated or
-// edited without exposing the underlying secret to remote receivers.
-func RelayAPIKeyCredentialID(owner providerregistry.RegistrationOwner, resolvedKey string, secretConfig map[string]any) string {
-	return relayAPIKeyCredentialIDForDir(GlobalWorkspaceDir(), owner, resolvedKey, secretConfig)
-}
-
 func relayAPIKeyCredentialIDForDir(stateDir string, owner providerregistry.RegistrationOwner, resolvedKey string, secretConfig map[string]any) string {
 	key := clientRelayFingerprintKey(stateDir)
 	payload, err := json.Marshal(struct {

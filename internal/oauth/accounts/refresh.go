@@ -41,16 +41,6 @@ func AccessToken(ctx context.Context, provider string) (string, error) {
 	return fresh.AccessToken, nil
 }
 
-// EnsureFresh refreshes the given account when expired, persisting the new
-// credential without changing which account is active. Returns the fresh
-// entry.
-func EnsureFresh(ctx context.Context, provider string, entry *Entry) (*Entry, error) {
-	providerMu.RLock()
-	refresher := refreshers[provider]
-	providerMu.RUnlock()
-	return ensureFresh(ctx, provider, entry, false, refresher, nil, sharedOwnerRefresh)
-}
-
 // EnsureFreshWithRefresher uses the explicitly supplied exchange when the
 // initiating entry needs refresh. A peer rotation supplies only its proven
 // successor refresh token, never a replacement exchange authority.

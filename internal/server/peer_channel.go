@@ -61,29 +61,30 @@ type serverPeerAttachment struct {
 }
 
 type serverPeerChannel struct {
-	controller              *controllerV1
-	connection              *websocket.Conn
-	clientID                string
-	principal               string
-	epoch                   string
-	ctx                     context.Context
-	cancel                  context.CancelCauseFunc
-	critical                chan peerChannelOutbound
-	state                   chan peerChannelOutbound
-	workspace               chan peerChannelOutbound
-	llm                     chan peerChannelOutbound
-	telemetry               chan peerChannelOutbound
-	attachmentsMu           sync.Mutex
-	attachments             map[string]*serverPeerAttachment
-	lastReceived            atomic.Uint64
-	lastSent                atomic.Uint64
-	lastHeartbeat           atomic.Int64
-	lastHeartbeatSequence   atomic.Uint64
+	controller                *controllerV1
+	connection                *websocket.Conn
+	clientID                  string
+	principal                 string
+	epoch                     string
+	ctx                       context.Context
+	cancel                    context.CancelCauseFunc
+	critical                  chan peerChannelOutbound
+	state                     chan peerChannelOutbound
+	workspace                 chan peerChannelOutbound
+	llm                       chan peerChannelOutbound
+	telemetry                 chan peerChannelOutbound
+	attachmentsMu             sync.Mutex
+	attachments               map[string]*serverPeerAttachment
+	lastReceived              atomic.Uint64
+	lastSent                  atomic.Uint64
+	lastHeartbeat             atomic.Int64
+	lastHeartbeatSequence     atomic.Uint64
 	authenticatedManagement   bool
 	supportsMessageDelta      atomic.Bool
 	supportsWorkspacePresence atomic.Bool
+	supportsLLMRelay          atomic.Bool
 	deltaMu                   sync.Mutex
-	deltas                  *peerMessageDeltaEncoder
+	deltas                    *peerMessageDeltaEncoder
 }
 
 func (c *controllerV1) handleGetPeerChannel(w http.ResponseWriter, r *http.Request) {
@@ -155,7 +156,10 @@ func (peer *serverPeerChannel) dispatch(reads <-chan peerChannelInbound, writerD
 				peer.epoch = message.Envelope.Epoch
 				peer.supportsMessageDelta.Store(slices.Contains(hello.Features, proto.PeerFeatureMessageDelta))
 				peer.supportsWorkspacePresence.Store(slices.Contains(hello.Features, proto.PeerFeatureWorkspacePresence))
-				peer.controller.registerPrincipalLLMPeer(peer.principal, peer)
+				peer.supportsLLMRelay.Store(slices.Contains(hello.Features, proto.PeerFeatureLLMRelay))
+				if peer.supportsLLMRelay.Load() {
+					peer.controller.registerPrincipalLLMPeer(peer.principal, peer)
+				}
 				summaries, requirements := peer.reconcileHelloWorkspaces(hello.Workspaces)
 				ready = true
 				if err := peer.enqueue(peerChannelOutbound{replyTo: message.Envelope.MessageID, messageType: proto.PeerTypeAcknowledgement, payload: proto.PeerAcknowledgement{Status: proto.WorkspaceChannelStatusOK}}); err != nil {
@@ -259,7 +263,7 @@ func (peer *serverPeerChannel) reconcileHelloWorkspaces(requested []proto.PeerWo
 			continue
 		}
 		authority := workspace.Cfg.RemoteAuthority()
-		if authority == nil || authority.Mode != "client" || authority.Principal != peer.principal {
+		if authority == nil || authority.Mode != "client" || (authority.Principal != peer.principal && !workspace.Cfg.HasAdmittedSecondaryOwner(peer.principal)) {
 			requirements = append(requirements, proto.PeerStateRequirement{Kind: "runtime_full", WorkspaceID: candidate.WorkspaceID})
 			continue
 		}
@@ -360,7 +364,9 @@ func (peer *serverPeerChannel) attach(workspaceID string, accepted *proto.Worksp
 	}
 	peer.attachments[workspaceID] = attachment
 	peer.attachmentsMu.Unlock()
-	peer.controller.registerLLMPeer(workspaceID, peer.principal, peer)
+	if peer.supportsLLMRelay.Load() {
+		peer.controller.registerLLMPeer(workspaceID, peer.principal, peer)
+	}
 	peer.controller.registerWorkspacePresencePeer(workspaceID, peer)
 	go peer.forwardEvents(ctx, workspaceID, events)
 	if workspace.Cfg != nil && workspace.Cfg.RemoteAuthority() != nil {

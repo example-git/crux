@@ -194,6 +194,7 @@ func (v testLogValue) LogValue() slog.Value {
 }
 
 func TestSlogAttr(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name     string
 		expected string

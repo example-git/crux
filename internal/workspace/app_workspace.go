@@ -287,14 +287,6 @@ func (w *AppWorkspace) AgentReadyErr() error {
 	return nil
 }
 
-func (w *AppWorkspace) AgentQueuedPrompts(sessionID string) int {
-	coordinator := w.app.CurrentAgentCoordinator()
-	if coordinator == nil {
-		return 0
-	}
-	return coordinator.QueuedPrompts(sessionID)
-}
-
 func (w *AppWorkspace) AgentQueuedPromptsList(sessionID string) []agent.QueuedPrompt {
 	coordinator := w.app.CurrentAgentCoordinator()
 	if coordinator == nil {

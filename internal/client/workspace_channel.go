@@ -260,10 +260,14 @@ func (c *Client) openPeerChannel(ctx context.Context) (*peerChannel, error) {
 	})
 	go peer.runWriter()
 	go peer.runReader()
+	features := []string{proto.PeerFeatureMessageDelta, proto.PeerFeatureWorkspacePresence}
+	if c.LocalRuntimeStore() != nil {
+		features = append(features, proto.PeerFeatureLLMRelay)
+	}
 	if _, err := peer.command(ctx, "", proto.PeerTypeHello, proto.PeerHello{
 		ClientID:   c.clientID,
 		Workspaces: c.workspaceSummaries(),
-		Features:   []string{proto.PeerFeatureMessageDelta, proto.PeerFeatureLLMRelay, proto.PeerFeatureWorkspacePresence},
+		Features:   features,
 	}); err != nil {
 		peer.close(err)
 		return nil, err
@@ -351,9 +355,6 @@ func (c *Client) sendWorkspaceChannelCommand(ctx context.Context, id string, fra
 	var messageType proto.PeerMessageType
 	var payload any
 	switch frame.Type {
-	case proto.WorkspaceChannelRuntimeReplaceFrame:
-		messageType = proto.PeerTypeRuntimeReplace
-		payload = proto.PeerRuntimeReplace{ExpectedRevision: frame.RuntimeReplace.ExpectedRevision, Runtime: frame.RuntimeReplace.Runtime}
 	case proto.WorkspaceChannelRefreshCompleteFrame:
 		messageType = proto.PeerTypeProviderRefreshCompleted
 		payload = proto.PeerProviderRefreshCompletion{RequestID: frame.RefreshComplete.RequestID, Revision: frame.RefreshComplete.Revision, Digest: frame.RefreshComplete.Digest, CredentialID: frame.RefreshComplete.CredentialID, Failed: frame.RefreshComplete.Failed, Reason: frame.RefreshComplete.Reason}

@@ -1628,9 +1628,10 @@ func (d *ServerConnections) renderConnectionsTab(width, bodyHeight, originX, bod
 		d.rowSpans = append(d.rowSpans, toolRowSpan{rowIdx: i, rect: image.Rect(originX, rowY, originX+leftW, rowY+1)})
 		d.deleteSpans = append(d.deleteSpans, toolRowSpan{rowIdx: i, rect: image.Rect(originX+leftW, rowY, originX+width, rowY+1)})
 		st := d.styles.Dialog.NormalItem
-		if i == d.connCursor {
+		switch i {
+		case d.connCursor:
 			st = d.styles.Dialog.SelectedItem
-		} else if i == d.hoveredRow {
+		case d.hoveredRow:
 			st = st.Underline(true)
 		}
 		delSt := st.Padding(0, 0)
@@ -1711,9 +1712,10 @@ func (d *ServerConnections) renderWorkspacesTab(width, bodyHeight, originX, body
 		screenY := bodyY + len(out)
 		d.rowSpans = append(d.rowSpans, toolRowSpan{rowIdx: item.idx, rect: image.Rect(originX, screenY, originX+width, screenY+1)})
 		st := d.styles.Dialog.NormalItem
-		if item.idx == d.wsCursor {
+		switch item.idx {
+		case d.wsCursor:
 			st = d.styles.Dialog.SelectedItem
-		} else if item.idx == d.hoveredRow {
+		case d.hoveredRow:
 			st = st.Underline(true)
 		}
 		out = append(out, st.Width(width).Render(ansi.Truncate(prefix+item.label, width, "…")))
@@ -1818,9 +1820,10 @@ func (d *ServerConnections) renderHostPairingTab(width, bodyHeight, originX, bod
 		}
 		screenY := bodyY + len(out)
 		st := d.styles.Dialog.NormalItem
-		if i == d.clientCursor {
+		switch i {
+		case d.clientCursor:
 			st = d.styles.Dialog.SelectedItem
-		} else if i == d.hoveredRow {
+		case d.hoveredRow:
 			st = st.Underline(true)
 		}
 		line := fmt.Sprintf("%s%-18s %-12s %s  live=%s", prefix, c.Name, shortHex(c.Fingerprint), state, c.LiveUseState)

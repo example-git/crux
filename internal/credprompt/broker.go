@@ -89,7 +89,7 @@ func NewBroker(qs question.Service) (*Broker, error) {
 	}
 	token := hex.EncodeToString(tokBytes[:])
 	sockPath := filepath.Join(dir, "prompt.sock")
-	ln, err := net.Listen("unix", sockPath)
+	ln, err := (&net.ListenConfig{}).Listen(context.Background(), "unix", sockPath)
 	if err != nil {
 		_ = os.RemoveAll(dir)
 		return nil, fmt.Errorf("listen credprompt socket: %w", err)
@@ -310,7 +310,7 @@ func (b *Broker) dispatch(ctx context.Context, req Request) Response {
 
 // Send dials the broker socket and exchanges a single Request/Response.
 func Send(sockPath string, req Request) (Response, error) {
-	conn, err := net.Dial("unix", sockPath)
+	conn, err := (&net.Dialer{}).DialContext(context.Background(), "unix", sockPath)
 	if err != nil {
 		return Response{}, err
 	}

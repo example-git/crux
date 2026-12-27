@@ -117,6 +117,7 @@ func TestRGBA(t *testing.T) {
 }
 
 func TestParseHex(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name        string
 		input       string
@@ -174,6 +175,7 @@ func TestParseHex(t *testing.T) {
 }
 
 func TestAlpha(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		color    color.Color
@@ -233,6 +235,7 @@ func TestAlpha(t *testing.T) {
 }
 
 func TestComplementary(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		color    color.Color
@@ -264,6 +267,7 @@ func TestComplementary(t *testing.T) {
 }
 
 func TestDarken(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		color    color.Color
@@ -288,6 +292,7 @@ func TestDarken(t *testing.T) {
 }
 
 func TestLighten(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		color    color.Color

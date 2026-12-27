@@ -14,10 +14,6 @@ const (
 	InitFlagFilename = "init"
 )
 
-type ProjectInitFlag struct {
-	Initialized bool `json:"initialized"`
-}
-
 func Init(workingDir, dataDir string, debug bool) (*ConfigStore, error) {
 	store, err := Load(workingDir, dataDir, debug)
 	if err != nil {
@@ -113,15 +109,4 @@ func MarkProjectInitialized(store *ConfigStore) error {
 	defer file.Close()
 
 	return nil
-}
-
-func HasInitialDataConfig(store *ConfigStore) bool {
-	if store == nil {
-		return false
-	}
-	cfgPath := GlobalConfigData()
-	if _, err := os.Stat(cfgPath); err != nil {
-		return false
-	}
-	return store.Config().IsConfigured()
 }

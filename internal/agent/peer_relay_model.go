@@ -2,13 +2,10 @@ package agent
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"maps"
 
 	fantasy "github.com/example-git/crux/foundation"
-	"github.com/example-git/crux/foundation/schema"
 	"github.com/example-git/crux/internal/config"
 	codexresponses "github.com/example-git/crux/internal/oauth/codex/responses"
 	"github.com/example-git/crux/internal/providerregistry"
@@ -37,16 +34,16 @@ func ClientLLMRelayFromContext(ctx context.Context) ClientLLMRelay {
 // ClientLLMRequest carries the non-secret routing and identity metadata for a
 // single client-relayed LLM operation executed on the owning principal's machine.
 type ClientLLMRequest struct {
-	Principal         string
-	AuthorityRevision uint64
-	AuthorityDigest   string
-	ProviderID        string
-	LocalProviderID   string
-	ModelID           string
-	IsSubAgent        bool
-	SessionID         string
-	Headers           map[string]string
-	UserAgent         string
+	Principal                string
+	AuthorityRevision        uint64
+	AuthorityDigest          string
+	ProviderID               string
+	LocalProviderID          string
+	ModelID                  string
+	IsSubAgent               bool
+	SessionID                string
+	Headers                  map[string]string
+	UserAgent                string
 	ResponseVerbosity        string
 	AnalysisEffort           string
 	ExpectedAuthKind         string
@@ -219,42 +216,9 @@ func (m peerRelayLanguageModel) GenerateObject(ctx context.Context, call fantasy
 	if err != nil {
 		return nil, err
 	}
-	// Detach RepairText before calling across the relay; run it locally if
-	// the client returned RawText that failed schema validation.
-	repair := call.RepairText
 	wireCall := call
 	wireCall.RepairText = nil
-	resp, err := m.relay.GenerateObject(ctx, meta, wireCall)
-	if err != nil {
-		var parseErr *schema.ParseError
-		if repair != nil && errors.As(err, &parseErr) && parseErr.RawText != "" {
-			repaired, repairErr := repair(ctx, parseErr.RawText, parseErr)
-			if repairErr == nil && repaired != "" {
-				var parsed any
-				if jsonErr := json.Unmarshal([]byte(repaired), &parsed); jsonErr == nil {
-					if valErr := schema.ValidateAgainstSchema(parsed, call.Schema); valErr == nil {
-						return &fantasy.ObjectResponse{Object: parsed, RawText: repaired}, nil
-					}
-				}
-			}
-		}
-		return nil, err
-	}
-	if resp != nil && resp.Object == nil && resp.RawText != "" && repair != nil {
-		var parsed any
-		if jsonErr := json.Unmarshal([]byte(resp.RawText), &parsed); jsonErr != nil {
-			if repaired, repairErr := repair(ctx, resp.RawText, jsonErr); repairErr == nil {
-				if jsonErr := json.Unmarshal([]byte(repaired), &parsed); jsonErr == nil {
-					if valErr := schema.ValidateAgainstSchema(parsed, call.Schema); valErr != nil {
-						return nil, fmt.Errorf("repaired object failed schema validation: %w", valErr)
-					}
-					resp.Object = parsed
-					resp.RawText = repaired
-				}
-			}
-		}
-	}
-	return resp, nil
+	return m.relay.GenerateObject(ctx, meta, wireCall)
 }
 
 func (m peerRelayLanguageModel) StreamObject(ctx context.Context, call fantasy.ObjectCall) (fantasy.ObjectStreamResponse, error) {

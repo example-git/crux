@@ -962,14 +962,6 @@ func setupSubscriberMustDeliver[T any](
 	})
 }
 
-// SetClientLLMRelay installs the peer-channel LLM relay used when this
-// workspace runs client-owned relayed providers. Must be called before InitCoderAgent.
-func (app *App) SetClientLLMRelay(relay agent.ClientLLMRelay) {
-	app.agentInitMu.Lock()
-	app.clientLLMRelay = relay
-	app.agentInitMu.Unlock()
-}
-
 func (app *App) InitCoderAgent(ctx context.Context) error {
 	_, err := app.initCoderAgent(ctx, true)
 	return err

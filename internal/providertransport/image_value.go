@@ -99,11 +99,6 @@ func (e *imageEvaluation) value(value manifest.ImageValue, context map[string]an
 	}
 }
 
-func imagePointer(value any, pointer string) (any, error) {
-	evaluation := imageEvaluation{remaining: 100000}
-	return evaluation.pointer(value, pointer)
-}
-
 func (e *imageEvaluation) pointer(value any, pointer string) (any, error) {
 	if pointer == "" {
 		return e.materialize(value)

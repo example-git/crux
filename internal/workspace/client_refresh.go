@@ -133,7 +133,9 @@ func (w *ClientWorkspace) resolvePeerRefreshRequest(received proto.PeerProviderR
 			continue
 		}
 		digest, err := definition.Digest()
-		if err != nil || digest != received.Provider.DefinitionDigest {
+		refreshDigest, refreshErr := definition.RefreshIdentityDigest()
+		if (err != nil || digest != received.Provider.DefinitionDigest) &&
+			(refreshErr != nil || refreshDigest != received.Provider.DefinitionDigest) {
 			continue
 		}
 		definitionMatched = true

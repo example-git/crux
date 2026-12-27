@@ -225,6 +225,20 @@ test('desktop remote project browsing retains the selected connection without at
   await eventually(() => requests.some(item => item.path === '/ui/connections/second/project-sessions'), 'selected connection catalog');
   assert.ok(saved.projects.some(project => project.connection === 'second' && project.path === '/second/project'));
   assert.equal(requests.filter(item => item.path.endsWith('/v1/workspaces') && item.method === 'POST').length, 1);
+
+  overrides.set('/ui/connections/second', () => ({ removed: 'second' }));
+  button('Add remote project').click();
+  await eventually(() => select()?.querySelector('option[value="second"]'), 'saved connections reloaded');
+  select().value = 'second'; select().dispatchEvent(new window.Event('change', { bubbles: true }));
+  await eventually(() => !button('Remove saved connection').disabled, 'remove connection enabled');
+  await delay(15);
+  const pollsBeforeDelete = requests.filter(item => item.path === '/ui/connections/second/project-sessions').length;
+  button('Remove saved connection').click();
+  await eventually(() => !saved.projects.some(project => project.connection === 'second'), 'orphaned remote projects removed');
+  assert.equal(container.textContent.includes('· second'), false);
+  button('Refresh project sessions').click();
+  await delay(15);
+  assert.equal(requests.filter(item => item.path === '/ui/connections/second/project-sessions').length, pollsBeforeDelete);
 });
 
 test('integrated web view retains its edge tab without desktop project requests', async t => {

@@ -161,10 +161,6 @@ func (b *authenticationLoadBasis) authored(path string, fields map[string]any, r
 	return next
 }
 
-func (c *Config) advanceAuthenticationBasis(path string, fields map[string]any, removed []string) {
-	c.authenticationBasis = c.authenticationBasis.authored(path, fields, removed)
-}
-
 // advanceAuthenticationBasisCredentials mirrors the literal field receipt from
 // stageCredentials. It deliberately does not adopt edit.data wholesale.
 func (c *Config) advanceAuthenticationBasisCredentials(path, providerID string, desired *ProviderConfig) {

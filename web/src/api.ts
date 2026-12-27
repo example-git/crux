@@ -113,7 +113,13 @@ export class CruxClient {
 
   async release() {
     this.disconnect();
-    if (this.workspace) await this.request(`/v1/workspaces/${this.workspace.id}`, 'DELETE');
+    if (this.workspace) {
+      try {
+        await this.request(`/v1/workspaces/${this.workspace.id}`, 'DELETE');
+      } catch (error) {
+        if (!(error instanceof APIError && error.status === 404)) throw error;
+      }
+    }
     this.workspace = undefined;
     this.connection = '';
   }

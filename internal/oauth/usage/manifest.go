@@ -312,19 +312,6 @@ func ManifestFetcher(operations map[string]*providertransport.Operation, policy 
 	}, nil
 }
 
-func appendUniqueUsage(headers http.Header, name, value string) {
-	for _, current := range strings.Split(headers.Get(name), ",") {
-		if strings.TrimSpace(current) == value {
-			return
-		}
-	}
-	if current := headers.Get(name); current != "" {
-		headers.Set(name, current+","+value)
-	} else {
-		headers.Set(name, value)
-	}
-}
-
 func numberAt(document any, path string) (float64, bool) {
 	return number(providertransport.JSONPointer(document, path))
 }

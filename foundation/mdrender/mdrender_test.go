@@ -162,7 +162,13 @@ func TestCustomStyle(t *testing.T) {
 				}
 				text, _ := os.ReadFile(md)
 				want, err := w.RenderBytes(text)
+				if err != nil {
+					t.Fatal(err)
+				}
 				got, err := g.RenderBytes(text)
+				if err != nil {
+					t.Fatal(err)
+				}
 				if !bytes.Equal(want, got) {
 					t.Error("Wrong style used")
 				}

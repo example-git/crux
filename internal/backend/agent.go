@@ -522,21 +522,6 @@ func (b *Backend) DetachForegroundJobs(workspaceID string) (int, error) {
 	return workspace.BackgroundShells.DetachForeground(), nil
 }
 
-// QueuedPrompts returns the number of queued prompts for the session.
-func (b *Backend) QueuedPrompts(workspaceID, sessionID string) (int, error) {
-	ws, err := b.GetWorkspace(workspaceID)
-	if err != nil {
-		return 0, err
-	}
-
-	coordinator := ws.CurrentAgentCoordinator()
-	if coordinator == nil {
-		return 0, nil
-	}
-
-	return coordinator.QueuedPrompts(sessionID), nil
-}
-
 // ClearQueue clears the prompt queue for the session.
 func (b *Backend) ClearQueue(workspaceID, sessionID string) error {
 	ws, err := b.GetWorkspace(workspaceID)

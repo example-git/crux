@@ -181,7 +181,6 @@ type Workspace interface {
 	// It lets the UI show an actionable message instead of collapsing
 	// both cases into "agent offline".
 	AgentReadyErr() error
-	AgentQueuedPrompts(sessionID string) int
 	AgentQueuedPromptsList(sessionID string) []agent.QueuedPrompt
 	AgentClearQueue(sessionID string)
 	// AgentDetachForegroundJobs sends any command a bash tool call is

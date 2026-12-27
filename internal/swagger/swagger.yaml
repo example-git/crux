@@ -625,6 +625,15 @@ definitions:
         type: string
       principal:
         type: string
+      provider_owners:
+        additionalProperties:
+          type: string
+        description: |-
+          ProviderOwners maps each accepted provider ID (including namespaced
+          secondary aliases) to its owning authenticated mTLS principal. Populated
+          only when multi-owner bookkeeping is active so single-owner authority
+          acknowledgements remain unchanged.
+        type: object
       revision:
         type: integer
     type: object
@@ -641,8 +650,18 @@ definitions:
     properties:
       account:
         $ref: '#/definitions/accounts.Entry'
+      account_id:
+        type: string
       api_key:
         type: string
+      auth_kind:
+        type: string
+      client_relay:
+        type: boolean
+      credential_id:
+        type: string
+      expires_at:
+        type: integer
       generation:
         type: integer
       oauth_token:
@@ -690,6 +709,8 @@ definitions:
         $ref: '#/definitions/config.ProviderConfig'
       gemini_project_id:
         type: string
+      local_provider_id:
+        type: string
       native_identity:
         $ref: '#/definitions/config.NativeIdentity'
       unloaded:
@@ -699,16 +720,32 @@ definitions:
     properties:
       analysis_effort:
         type: string
+      blocked_tools:
+        items:
+          type: string
+        type: array
       codex_compaction_v2:
         type: boolean
+      default_active_tools:
+        items:
+          type: string
+        type: array
       disable_auto_summarize:
         type: boolean
       disabled_instruction_sections:
         items:
           type: string
         type: array
+      enabled_tools:
+        items:
+          type: string
+        type: array
       instruction_mode:
         type: string
+      network_tracing:
+        type: boolean
+      permissions:
+        $ref: '#/definitions/config.Permissions'
       response_verbosity:
         type: string
       summarization_context_cap:
@@ -3207,18 +3244,6 @@ paths:
       summary: Retire a client
       tags:
       - system
-  /config:
-    get:
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            type: object
-      summary: Get server config
-      tags:
-      - system
   /control:
     post:
       consumes:
@@ -3705,37 +3730,6 @@ paths:
           schema:
             $ref: '#/definitions/proto.Error'
       summary: List queued prompts
-      tags:
-      - agent
-  /workspaces/{id}/agent/sessions/{sid}/prompts/queued:
-    get:
-      parameters:
-      - description: Workspace ID
-        in: path
-        name: id
-        required: true
-        type: string
-      - description: Session ID
-        in: path
-        name: sid
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            type: object
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/proto.Error'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/proto.Error'
-      summary: Get queued prompt status
       tags:
       - agent
   /workspaces/{id}/agent/sessions/{sid}/shell:

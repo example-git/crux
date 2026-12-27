@@ -25,6 +25,7 @@ func TestShouldQuerySynchronizedOutput(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			if got := shouldQuerySynchronizedOutput(termbuf.Environ(tc.env)); got != tc.want {
 				t.Fatalf("shouldQuerySynchronizedOutput(%v) = %v, want %v", tc.env, got, tc.want)
 			}

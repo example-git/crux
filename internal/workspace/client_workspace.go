@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -108,13 +109,13 @@ func (cw *ClientWorkspace) EndpointInfo() EndpointInfo {
 		info.WorkspaceID = cw.ws.ID
 	}
 	cw.mu.RUnlock()
-	clients := int(cw.connectedClients.Load())
 	if cw.client != nil {
 		if live, ok := cw.client.WorkspaceConnectedClients(info.WorkspaceID); ok && live > 0 {
-			clients = live
+			info.ConnectedClients = live
+			return info
 		}
 	}
-	if clients > info.ConnectedClients {
+	if clients := int(cw.connectedClients.Load()); clients > 0 {
 		info.ConnectedClients = clients
 	}
 	return info
@@ -465,14 +466,6 @@ func (w *ClientWorkspace) AgentReadyErr() error {
 		return ErrAgentNotInitialized
 	}
 	return nil
-}
-
-func (w *ClientWorkspace) AgentQueuedPrompts(sessionID string) int {
-	count, err := w.client.GetAgentSessionQueuedPrompts(context.Background(), w.workspaceID(), sessionID)
-	if err != nil {
-		return 0
-	}
-	return count
 }
 
 func (w *ClientWorkspace) AgentQueuedPromptsList(sessionID string) []agent.QueuedPrompt {
@@ -828,6 +821,8 @@ func (w *ClientWorkspace) Snapshot() proto.Workspace {
 	snapshot := w.cached()
 	if snapshot.Authority != nil {
 		authority := *snapshot.Authority
+		authority.Accounts = append([]config.RemoteAccountIdentity(nil), authority.Accounts...)
+		authority.ProviderOwners = maps.Clone(authority.ProviderOwners)
 		snapshot.Authority = &authority
 	}
 	snapshot.Config = w.Config().RedactedForTransport()
@@ -1474,6 +1469,9 @@ func (w *ClientWorkspace) installRecoveredWorkspace(created proto.Workspace) {
 	w.mu.Lock()
 	w.appliedRefresh = sequence
 	w.ws = created
+	if w.endpoint.WorkspaceID != "" {
+		w.endpoint.WorkspaceID = created.ID
+	}
 	if created.ConnectedClients > 0 {
 		w.connectedClients.Store(int32(created.ConnectedClients))
 	}

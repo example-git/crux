@@ -274,6 +274,64 @@
       "additionalProperties": false,
       "type": "object"
     },
+    "Permissions": {
+      "properties": {
+        "allowed_tools": {
+          "items": {
+            "type": "string",
+            "examples": [
+              "bash",
+              "view"
+            ]
+          },
+          "type": "array",
+          "description": "List of tools that don't require permission prompts"
+        },
+        "disable_command_blocklist": {
+          "type": "boolean",
+          "description": "Disable the built-in bash command and package-manager blocklist (can be set globally or per project)",
+          "default": false
+        },
+        "allowed_commands": {
+          "items": {
+            "type": "string",
+            "examples": [
+              "curl",
+              "systemctl"
+            ]
+          },
+          "type": "array",
+          "description": "Commands to remove from the built-in bash blocklist (e.g. curl"
+        },
+        "blocked_commands": {
+          "items": {
+            "type": "string",
+            "examples": [
+              "rm"
+            ]
+          },
+          "type": "array",
+          "description": "Additional commands to block in the bash tool"
+        },
+        "safe_commands": {
+          "items": {
+            "type": "string",
+            "examples": [
+              "docker ps"
+            ]
+          },
+          "type": "array",
+          "description": "Additional bash command prefixes that skip permission prompts"
+        },
+        "allow_metadata_fetch": {
+          "type": "boolean",
+          "description": "Allow fetch/web_fetch/download tools to reach cloud instance metadata IPs (off by default to prevent SSRF)",
+          "default": false
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    },
     "ProviderConfig": {
       "properties": {
         "id": {
@@ -559,6 +617,21 @@
         },
         "oauth_token": {
           "$ref": "#/$defs/Token"
+        },
+        "client_relay": {
+          "type": "boolean"
+        },
+        "auth_kind": {
+          "type": "string"
+        },
+        "account_id": {
+          "type": "string"
+        },
+        "credential_id": {
+          "type": "string"
+        },
+        "expires_at": {
+          "type": "integer"
         }
       },
       "additionalProperties": false,
@@ -635,6 +708,9 @@
         "config": {
           "$ref": "#/$defs/ProviderConfig"
         },
+        "local_provider_id": {
+          "type": "string"
+        },
         "bundle_digest": {
           "type": "string"
         },
@@ -685,6 +761,30 @@
         },
         "analysis_effort": {
           "type": "string"
+        },
+        "network_tracing": {
+          "type": "boolean"
+        },
+        "enabled_tools": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "blocked_tools": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "default_active_tools": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "permissions": {
+          "$ref": "#/$defs/Permissions"
         }
       },
       "additionalProperties": false,

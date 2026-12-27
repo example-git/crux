@@ -1,6 +1,10 @@
 package workspace
 
-import "github.com/example-git/crux/internal/config"
+import (
+	"maps"
+
+	"github.com/example-git/crux/internal/config"
+)
 
 // AuthorityViewProvider exposes only the accepted, redacted identity already
 // cached by a workspace. Presentation must not collect credentials or perform
@@ -26,5 +30,6 @@ func (w *ClientWorkspace) AcceptedAuthority() *config.RemoteAuthority {
 	}
 	result := *w.ws.Authority
 	result.Accounts = append([]config.RemoteAccountIdentity(nil), result.Accounts...)
+	result.ProviderOwners = maps.Clone(result.ProviderOwners)
 	return &result
 }

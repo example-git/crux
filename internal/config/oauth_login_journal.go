@@ -320,28 +320,15 @@ type OAuthRecoverySummary struct {
 	Abandoned           bool
 }
 
-func (s *ConfigStore) PendingOAuthLoginResults(ctx context.Context, workspaceID string) ([]OAuthRecoverySummary, error) {
-	return s.pendingOAuthLoginResults(ctx, workspaceID, false)
-}
-
 // PendingOAuthLoginResultsForScope enumerates prior workspace incarnations only
 // within the same captured owning configuration paths. No old workspace becomes
 // the current target, and this metadata authorizes no exchange or local write.
 func (s *ConfigStore) PendingOAuthLoginResultsForScope(ctx context.Context) ([]OAuthRecoverySummary, error) {
-	return s.pendingOAuthLoginResults(ctx, "", true)
-}
-
-func (s *ConfigStore) pendingOAuthLoginResults(ctx context.Context, workspaceID string, all bool) ([]OAuthRecoverySummary, error) {
 	journal, err := s.CaptureAuthenticationJournal(ctx)
 	if err != nil {
 		return nil, err
 	}
-	var keys []AuthenticationJournalKey
-	if all {
-		keys, err = journal.AllKeys(ctx, AuthenticationJournalOAuth)
-	} else {
-		keys, err = journal.Keys(ctx, AuthenticationJournalOAuth, workspaceID)
-	}
+	keys, err := journal.AllKeys(ctx, AuthenticationJournalOAuth)
 	if err != nil {
 		return nil, err
 	}

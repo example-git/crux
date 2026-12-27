@@ -72,10 +72,6 @@ export function Empty(props: { icon?: string; title: string; children?: JSX.Elem
   return <div class="empty"><Show when={props.icon}><Icon name={props.icon!} size={22} /></Show><strong>{props.title}</strong><Show when={props.children}><p>{props.children}</p></Show></div>;
 }
 
-export function Spinner(props: { label?: string }) {
-  return <span class="spinner" role="status" aria-label={props.label ?? 'Loading'} />;
-}
-
 export function Badge(props: { tone?: 'neutral' | 'good' | 'warn' | 'bad' | 'accent'; children: JSX.Element; title?: string }) {
   return <span class={`badge ${props.tone ?? 'neutral'}`} title={props.title}>{props.children}</span>;
 }
@@ -122,11 +118,4 @@ export async function readFiles(files: FileList | File[]) {
     reader.onload = () => resolve({ file_name: file.name, mime_type: file.type || 'application/octet-stream', content: String(reader.result).split(',')[1] ?? '' });
     reader.readAsDataURL(file);
   })));
-}
-
-export function busyRunner(setBusy: (value: boolean) => void, setError: (value: string) => void) {
-  return async (action: () => Promise<unknown>) => {
-    setBusy(true); setError('');
-    try { await action(); return true; } catch (reason) { setError(errorText(reason)); return false; } finally { setBusy(false); }
-  };
 }

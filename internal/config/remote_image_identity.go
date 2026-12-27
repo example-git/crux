@@ -255,10 +255,6 @@ func (s RuntimeSnapshot) prepareImageClientIdentities(ctx context.Context) error
 	return nil
 }
 
-func (s RuntimeSnapshot) collectedImageClientIdentities() []RemoteImageClientIdentity {
-	return s.collectedImageClientIdentitiesFor(s.remoteEligibleImages(true))
-}
-
 func (s RuntimeSnapshot) collectedImageClientIdentitiesFor(images *ImageConfiguration) []RemoteImageClientIdentity {
 	if s.imageInputs == nil || images == nil {
 		return nil

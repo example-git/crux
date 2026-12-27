@@ -185,17 +185,6 @@ func (c *controllerV1) handlePostControl(w http.ResponseWriter, r *http.Request)
 	}
 }
 
-// handleGetConfig returns global server configuration.
-//
-//	@Summary		Get server config
-//	@Tags			system
-//	@Produce		json
-//	@Success		200	{object}	object
-//	@Router			/config [get]
-func (c *controllerV1) handleGetConfig(w http.ResponseWriter, _ *http.Request) {
-	jsonEncode(w, c.backend.Config())
-}
-
 func (c *controllerV1) handleGetConfigRequirements(w http.ResponseWriter, _ *http.Request) {
 	jsonEncode(w, c.backend.ConfigRequirements())
 }
@@ -1404,28 +1393,6 @@ func (c *controllerV1) handlePostWorkspaceAgentSessionCancel(w http.ResponseWrit
 		return
 	}
 	w.WriteHeader(http.StatusOK)
-}
-
-// handleGetWorkspaceAgentSessionPromptQueued returns whether a queued prompt exists.
-//
-//	@Summary		Get queued prompt status
-//	@Tags			agent
-//	@Produce		json
-//	@Param			id	path		string	true	"Workspace ID"
-//	@Param			sid	path		string	true	"Session ID"
-//	@Success		200	{object}	object
-//	@Failure		404	{object}	proto.Error
-//	@Failure		500	{object}	proto.Error
-//	@Router			/workspaces/{id}/agent/sessions/{sid}/prompts/queued [get]
-func (c *controllerV1) handleGetWorkspaceAgentSessionPromptQueued(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	sid := r.PathValue("sid")
-	queued, err := c.backend.QueuedPrompts(id, sid)
-	if err != nil {
-		c.handleError(w, r, err)
-		return
-	}
-	jsonEncode(w, queued)
 }
 
 // handlePostWorkspaceAgentSessionPromptClear clears the prompt queue for a session.

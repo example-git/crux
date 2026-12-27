@@ -208,15 +208,6 @@ func IsLoopbackHost(hostURL *url.URL) bool {
 	return strings.EqualFold(hostname, "localhost") || (ip != nil && ip.IsLoopback())
 }
 
-// DefaultServer returns a new [Server] with the default address.
-func DefaultServer(cfg *config.ConfigStore) *Server {
-	hostURL, err := ParseHostURL(DefaultHost())
-	if err != nil {
-		panic("invalid default host")
-	}
-	return NewServer(cfg, hostURL.Scheme, hostURL.Host)
-}
-
 // NewServer creates a new [Server] with the given network and address.
 func NewServer(cfg *config.ConfigStore, network, address string) *Server {
 	s := new(Server)
@@ -266,7 +257,6 @@ func (s *Server) installHandler() {
 	route("GET /v1/peer-channel", c.handleGetPeerChannel)
 	route("GET /v1/workspaces/{id}/channel", c.handleGetWorkspaceChannel)
 	route("GET /v1/plugins", c.handleGetPlugins)
-	route("GET /v1/config", c.handleGetConfig)
 	route("GET /v1/config-view", c.handleGetConfigReadView)
 	route("POST /v1/client-settings", c.handlePostClientSettings)
 	route("GET /v1/config-requirements", c.handleGetConfigRequirements)
@@ -362,7 +352,6 @@ func (s *Server) installHandler() {
 	route("POST /v1/workspaces/{id}/agent/definitions", c.handlePostWorkspaceAgentDefinition)
 	route("GET /v1/workspaces/{id}/agent/sessions/{sid}", c.handleGetWorkspaceAgentSession)
 	route("POST /v1/workspaces/{id}/agent/sessions/{sid}/cancel", c.handlePostWorkspaceAgentSessionCancel)
-	route("GET /v1/workspaces/{id}/agent/sessions/{sid}/prompts/queued", c.handleGetWorkspaceAgentSessionPromptQueued)
 	route("GET /v1/workspaces/{id}/agent/sessions/{sid}/prompts/list", c.handleGetWorkspaceAgentSessionPromptList)
 	route("POST /v1/workspaces/{id}/agent/sessions/{sid}/prompts/clear", c.handlePostWorkspaceAgentSessionPromptClear)
 	route("POST /v1/workspaces/{id}/agent/sessions/{sid}/summarize", c.handlePostWorkspaceAgentSessionSummarize)
@@ -480,16 +469,6 @@ func (s *Server) Close() error {
 func (s *Server) Shutdown(ctx context.Context) error {
 	defer func() { s.closeListener() }()
 	return errors.Join(s.clientAuthorization.CloseLive(ctx), s.h.Shutdown(ctx))
-}
-
-func (s *Server) logDebug(r *http.Request, msg string, args ...any) {
-	if s.logger != nil {
-		s.logger.With(
-			slog.String("method", r.Method),
-			slog.String("url", r.URL.String()),
-			slog.String("remote_addr", r.RemoteAddr),
-		).Debug(msg, args...)
-	}
 }
 
 func (s *Server) logError(r *http.Request, msg string, args ...any) {

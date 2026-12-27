@@ -1,17 +1,14 @@
 package model
 
 import (
-	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
-	"unicode"
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/example-git/crux/foundation/termbuf"
 	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/foundation/tuiloop"
-	"github.com/example-git/crux/internal/config"
 	oauthusage "github.com/example-git/crux/internal/oauth/usage"
 	"github.com/stretchr/testify/require"
 )
@@ -90,57 +87,5 @@ func TestUsageBarsKeepLongWindowNamesVisible(t *testing.T) {
 		for _, line := range lines {
 			require.LessOrEqual(t, ansi.StringWidth(line), width)
 		}
-	}
-}
-
-func TestSidebarAuthorityKeysBoldValuesNormal(t *testing.T) {
-	for _, mode := range []string{"client", "server"} {
-		t.Run(mode, func(t *testing.T) {
-			p, err := NewPreview()
-			require.NoError(t, err)
-			authority := &config.RemoteAuthority{Mode: mode, Revision: 7, Principal: strings.Repeat("abcdef012345", 4), Accounts: []config.RemoteAccountIdentity{{ProviderID: "dummy-preview", AccountID: "chosen-account-with-a-long-wrapped-label"}}}
-			data, err := json.Marshal(map[string]any{"authority": authority, "settings": map[string]any{"debug": true}})
-			require.NoError(t, err)
-			frame, err := p.Render(PreviewOptions{Example: "tool-bash", Model: "dummy-coder", Scenario: "working", Cols: 120, Rows: 100, Data: data})
-			require.NoError(t, err)
-			m := p.ui
-			screen := termbuf.NewScreenBuffer(frame.Cols, frame.Rows)
-			termbuf.NewStyledString(frame.Content).Draw(screen, screen.Bounds())
-			contentTop := m.layout.sidebar.Min.Y + 1 + termstyle.Height(m.sidebarDrawLogo)
-			start := contentTop + m.sidebarSectionHeaders["authority"] + 2
-			end := contentTop + m.sidebarFilesHeaderLine
-			var actual []termbuf.Cell
-			for y := start; y < end; y++ {
-				for x := m.layout.sidebar.Min.X + 2; x < m.layout.sidebar.Max.X-2; x++ {
-					cell := screen.CellAt(x, y)
-					if cell != nil && strings.TrimSpace(cell.Content) != "" {
-						actual = append(actual, *cell)
-					}
-				}
-			}
-			type span struct {
-				text string
-				bold bool
-			}
-			spans := []span{{workspaceAuthorityLabel(authority), false}, {"Client fingerprint:", true}, {authority.Principal, false}, {"Credentials:", true}}
-			if mode == "client" {
-				spans = append(spans, span{"owning client", false}, span{"Selected account:", true}, span{authority.Accounts[0].AccountID, false})
-			} else {
-				spans = append(spans, span{"execution server", false})
-			}
-			index := 0
-			for _, part := range spans {
-				for _, char := range part.text {
-					if unicode.IsSpace(char) {
-						continue
-					}
-					require.Less(t, index, len(actual))
-					require.Equal(t, string(char), actual[index].Content)
-					require.Equal(t, part.bold, actual[index].Style.Attrs&termbuf.AttrBold != 0, "span %q character %d", part.text, index)
-					index++
-				}
-			}
-			require.Len(t, actual, index)
-		})
 	}
 }

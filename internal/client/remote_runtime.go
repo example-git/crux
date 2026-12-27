@@ -158,7 +158,7 @@ func (c *Client) PatchRemoteRuntime(ctx context.Context, id string, previous, ne
 		messageType = proto.PeerTypeRuntimeControlsPatch
 		payload = proto.PeerRuntimeControlsPatch{Runtime: base, Controls: next.Controls}
 	} else {
-		transaction, _, err := buildPeerRuntimeTransaction(base, previous, next, changedModels, controlsChanged, authentication)
+		transaction, err := buildPeerRuntimeTransaction(base, previous, next, changedModels, controlsChanged, authentication)
 		if err != nil {
 			return nil, err
 		}
@@ -292,15 +292,15 @@ func runtimeTransactionUnsupportedFields(previous, next config.RemoteRuntimeProp
 	return fields
 }
 
-func buildPeerRuntimeTransaction(base proto.PeerRuntimeBase, previous, next config.RemoteRuntimeProposal, changedModels []config.SelectedModelType, controlsChanged bool, authentication []proto.PeerProviderAuthentication) (proto.PeerRuntimeTransaction, bool, error) {
+func buildPeerRuntimeTransaction(base proto.PeerRuntimeBase, previous, next config.RemoteRuntimeProposal, changedModels []config.SelectedModelType, controlsChanged bool, authentication []proto.PeerProviderAuthentication) (proto.PeerRuntimeTransaction, error) {
 	if fields := runtimeTransactionUnsupportedFields(previous, next); len(fields) > 0 {
-		return proto.PeerRuntimeTransaction{}, false, fmt.Errorf("incremental runtime transaction contains unsupported state changes: %s", strings.Join(fields, ", "))
+		return proto.PeerRuntimeTransaction{}, fmt.Errorf("incremental runtime transaction contains unsupported state changes: %s", strings.Join(fields, ", "))
 	}
 	authenticationByProvider := map[string]proto.PeerProviderAuthentication{}
 	for _, state := range authentication {
 		providerID := state.Provider.Owner.ProviderID
 		if _, exists := authenticationByProvider[providerID]; providerID == "" || exists {
-			return proto.PeerRuntimeTransaction{}, false, errors.New("incremental runtime transaction has duplicate authentication state")
+			return proto.PeerRuntimeTransaction{}, errors.New("incremental runtime transaction has duplicate authentication state")
 		}
 		authenticationByProvider[providerID] = state
 	}
@@ -364,7 +364,7 @@ func buildPeerRuntimeTransaction(base proto.PeerRuntimeBase, previous, next conf
 		if beforeFound && (!afterFound || !reflect.DeepEqual(before, after)) {
 			provider, err := proto.ProviderRefForRuntime(previous, providerID)
 			if err != nil {
-				return proto.PeerRuntimeTransaction{}, false, err
+				return proto.PeerRuntimeTransaction{}, err
 			}
 			removal := proto.PeerProviderDefinitionRemove{Provider: provider}
 			transaction.Operations = append(transaction.Operations, proto.PeerRuntimeOperation{Type: proto.PeerTypeProviderDefinitionRemove, DefinitionRemove: &removal})
@@ -379,12 +379,12 @@ func buildPeerRuntimeTransaction(base proto.PeerRuntimeBase, previous, next conf
 		}
 		provider, err := proto.ProviderRefForRuntime(next, providerID)
 		if err != nil {
-			return proto.PeerRuntimeTransaction{}, false, err
+			return proto.PeerRuntimeTransaction{}, err
 		}
 		update := proto.PeerProviderDefinitionPut{Provider: provider, Definition: after}
 		instruction, hasInstruction := next.ProviderContextInstructions[providerID]
 		if selectedProviders[providerID] && !hasInstruction {
-			return proto.PeerRuntimeTransaction{}, false, fmt.Errorf("selected provider %q has no context instruction", providerID)
+			return proto.PeerRuntimeTransaction{}, fmt.Errorf("selected provider %q has no context instruction", providerID)
 		}
 		if hasInstruction {
 			update.ContextInstruction = &instruction
@@ -393,7 +393,7 @@ func buildPeerRuntimeTransaction(base proto.PeerRuntimeBase, previous, next conf
 		if after.BundleDigest != "" && !previousBundles[after.BundleDigest] {
 			bundle, found := nextBundles[after.BundleDigest]
 			if !found {
-				return proto.PeerRuntimeTransaction{}, false, errors.New("incremental provider definition is missing its bundle")
+				return proto.PeerRuntimeTransaction{}, errors.New("incremental provider definition is missing its bundle")
 			}
 			update.Bundle = &bundle
 		}
@@ -408,11 +408,11 @@ func buildPeerRuntimeTransaction(base proto.PeerRuntimeBase, previous, next conf
 		}
 		provider, err := proto.ProviderRefForRuntime(next, providerID)
 		if err != nil {
-			return proto.PeerRuntimeTransaction{}, false, err
+			return proto.PeerRuntimeTransaction{}, err
 		}
 		nextInstruction, hasInstruction := next.ProviderContextInstructions[providerID]
 		if selectedProviders[providerID] && !hasInstruction {
-			return proto.PeerRuntimeTransaction{}, false, fmt.Errorf("selected provider %q has no context instruction", providerID)
+			return proto.PeerRuntimeTransaction{}, fmt.Errorf("selected provider %q has no context instruction", providerID)
 		}
 		var instructionPtr *string
 		if hasInstruction {
@@ -425,7 +425,7 @@ func buildPeerRuntimeTransaction(base proto.PeerRuntimeBase, previous, next conf
 		transaction.Operations = append(transaction.Operations, proto.PeerRuntimeOperation{Type: proto.PeerTypeProviderContextInstructionSet, ContextInstructionSet: &set})
 	}
 	if !reflect.DeepEqual(expectedContextInstructions, next.ProviderContextInstructions) {
-		return proto.PeerRuntimeTransaction{}, false, errors.New("incremental runtime transaction contains unsupported provider context instruction changes")
+		return proto.PeerRuntimeTransaction{}, errors.New("incremental runtime transaction contains unsupported provider context instruction changes")
 	}
 	previousCredentials := map[string]config.RemoteCredentialBinding{}
 	for _, credential := range previous.Credentials {
@@ -440,7 +440,6 @@ func buildPeerRuntimeTransaction(base proto.PeerRuntimeBase, previous, next conf
 		credentialIDs = append(credentialIDs, providerID)
 	}
 	slices.Sort(credentialIDs)
-	secretBearing := false
 	for _, providerID := range credentialIDs {
 		after := nextCredentials[providerID]
 		before, beforeFound := previousCredentials[providerID]
@@ -450,14 +449,14 @@ func buildPeerRuntimeTransaction(base proto.PeerRuntimeBase, previous, next conf
 		}
 		state, found := authenticationByProvider[providerID]
 		if !found {
-			return proto.PeerRuntimeTransaction{}, false, fmt.Errorf("provider %q credential update has no authentication generation", providerID)
+			return proto.PeerRuntimeTransaction{}, fmt.Errorf("provider %q credential update has no authentication generation", providerID)
 		}
 		provider, err := proto.ProviderRefForRuntime(next, providerID)
 		if err != nil {
-			return proto.PeerRuntimeTransaction{}, false, err
+			return proto.PeerRuntimeTransaction{}, err
 		}
 		if state.Provider != provider {
-			return proto.PeerRuntimeTransaction{}, false, errors.New("provider authentication state does not match the runtime definition")
+			return proto.PeerRuntimeTransaction{}, errors.New("provider authentication state does not match the runtime definition")
 		}
 		credential := nextCredentials[providerID]
 		if credential.Unavailable && beforeFound && !providerPuts[providerID] && before.Owner == credential.Owner {
@@ -467,7 +466,6 @@ func buildPeerRuntimeTransaction(base proto.PeerRuntimeBase, previous, next conf
 			config.RegisterRemoteCredentialSecrets(credential)
 			replacement := proto.PeerProviderCredentialReplace{Provider: provider, Generation: state.Generation, Credential: credential}
 			transaction.Operations = append(transaction.Operations, proto.PeerRuntimeOperation{Type: proto.PeerTypeProviderCredentialReplace, CredentialReplace: &replacement})
-			secretBearing = !credential.Unavailable
 		}
 	}
 	authenticationIDs := make([]string, 0, len(authenticationByProvider))
@@ -486,7 +484,7 @@ func buildPeerRuntimeTransaction(base proto.PeerRuntimeBase, previous, next conf
 	}
 	selections, err := peerModelSelections(next, changedModels)
 	if err != nil {
-		return proto.PeerRuntimeTransaction{}, false, err
+		return proto.PeerRuntimeTransaction{}, err
 	}
 	for index := range selections {
 		selection := selections[index]
@@ -497,9 +495,9 @@ func buildPeerRuntimeTransaction(base proto.PeerRuntimeBase, previous, next conf
 		transaction.Operations = append(transaction.Operations, proto.PeerRuntimeOperation{Type: proto.PeerTypeRuntimeControlsPatch, Controls: &controls})
 	}
 	if len(transaction.Operations) == 0 {
-		return proto.PeerRuntimeTransaction{}, false, errors.New("incremental runtime transaction has no supported operation")
+		return proto.PeerRuntimeTransaction{}, errors.New("incremental runtime transaction has no supported operation")
 	}
-	return transaction, secretBearing, nil
+	return transaction, nil
 }
 
 func (c *Client) ReplaceRemoteRuntime(ctx context.Context, id string, expected uint64, proposal config.RemoteRuntimeProposal) (*config.RemoteAuthority, error) {

@@ -175,14 +175,9 @@ func TestAuthoritySessionValidationAcceptedLabels(t *testing.T) {
 	for _, width := range []int{36, 96} {
 		header := ansi.Strip(renderHeaderDetails(ui.com, ui.session, 0, false, width, nil, false))
 		require.Contains(t, header, "Client providers · r7")
-		details := ansi.Strip(ui.workspaceAuthorityInfo(width))
-		require.Contains(t, details, "Credentials: owning client")
-		require.Contains(t, details, "Selected account: chosen-account")
-		require.NotContains(t, details, "wrong-account")
 	}
 	ws.authority = &config.RemoteAuthority{Mode: "server", Principal: "synthetic-principal"}
 	require.Equal(t, "Server providers", workspaceAuthorityLabel(ws.authority))
-	require.Contains(t, ansi.Strip(ui.workspaceAuthorityInfo(96)), "Credentials: execution server")
 	require.Empty(t, ws.reads)
 	require.Empty(t, ws.presence)
 }

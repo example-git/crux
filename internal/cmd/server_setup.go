@@ -167,7 +167,7 @@ func resolveAdvertiseAddress(cmd *cobra.Command, hostURL *url.URL, explicit stri
 		var suggestions strings.Builder
 		suggestions.WriteString("--advertise tcp://HOST:PORT is required when --host uses a wildcard address. Detected interfaces:\n")
 		for _, a := range addrs {
-			suggestions.WriteString(fmt.Sprintf("  %s (%s): --advertise %s\n", a.Interface, ifaceFamily(a.IPv6), connection.FormatTCPAddress(a.IP, port)))
+			fmt.Fprintf(&suggestions, "  %s (%s): --advertise %s\n", a.Interface, ifaceFamily(a.IPv6), connection.FormatTCPAddress(a.IP, port))
 		}
 		return "", errors.New(strings.TrimRight(suggestions.String(), "\n"))
 	}

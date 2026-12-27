@@ -879,11 +879,12 @@ func (s *Settings) drawToolsTab(innerWidth, bodyHeight, originX, bodyY int) stri
 				line += " (via " + row.inheritedVia + ")"
 			}
 			line = ansi.Truncate(line, max(6, leftW), "…")
-			if idx == s.toolsCursor {
+			switch idx {
+			case s.toolsCursor:
 				leftLines = append(leftLines, t.Dialog.SelectedItem.Width(leftW).Render(line))
-			} else if idx == s.toolsHoveredRow {
+			case s.toolsHoveredRow:
 				leftLines = append(leftLines, t.Dialog.NormalItem.Underline(true).Width(leftW).Render(line))
-			} else {
+			default:
 				leftLines = append(leftLines, t.Dialog.NormalItem.Width(leftW).Render(line))
 			}
 			s.toolsRowSpans = append(s.toolsRowSpans, toolRowSpan{

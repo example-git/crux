@@ -26,10 +26,6 @@ func CompletionDataDirectory(ctx context.Context, workingDir, dataDir string) (s
 	return resolveDataDirectoryFromEnvironment(workingDir, "", configured, environment), nil
 }
 
-func resolveDataDirectory(workingDir, dataDir, configured string) string {
-	return resolveDataDirectoryFromEnvironment(workingDir, dataDir, configured, env.New())
-}
-
 // resolveDataDirectoryFromEnvironment selects the workspace storage directory
 // for conversation DBs, task files, snapshots, and logs.
 //

@@ -79,10 +79,10 @@ func renderFullScreenTabs(t *styles.Styles, labels []string, active, hovered, in
 	maxX := originX + innerWidth
 	for i, label := range labels {
 		var rendered string
-		switch {
-		case i == active:
+		switch i {
+		case active:
 			rendered = t.Dialog.SelectedItem.Padding(0, 1).Render(label)
-		case i == hovered:
+		case hovered:
 			rendered = t.Dialog.NormalItem.Padding(0, 1).Underline(true).Render(label)
 		default:
 			rendered = t.Dialog.SecondaryText.Padding(0, 1).Render(label)

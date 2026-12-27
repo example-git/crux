@@ -6,6 +6,7 @@ import (
 )
 
 func TestBlend1D(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		steps    int
@@ -151,6 +152,7 @@ func TestBlend1D(t *testing.T) {
 }
 
 func TestBlend2D(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name           string
 		width, height  int
@@ -294,6 +296,7 @@ func TestBlend2D(t *testing.T) {
 }
 
 func TestBlend2DEdgeCases(t *testing.T) {
+	t.Parallel()
 	t.Run("nil-stops", func(t *testing.T) {
 		t.Parallel()
 		got := Blend2D(2, 2, 0, nil, nil)

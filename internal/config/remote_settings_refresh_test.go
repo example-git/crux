@@ -14,19 +14,19 @@ func TestClientSettingsKeysAndControlsPropagation(t *testing.T) {
 	t.Setenv("USERPROFILE", t.TempDir())
 
 	presentationKeys := map[string]any{
-		"options.tui.delivery_mode":                      "steer",
-		"options.tui.compact_mode":                       true,
-		"options.tui.transparent":                        true,
-		"options.tui.adaptive_theme":                     true,
-		"options.notifications":                          "disabled",
-		"options.execution_mode":                         ExecutionModeRemote,
-		"options.default_connection":                     "ai-pc",
-		"options.storage_cleanup.enabled":                false,
-		"options.storage_cleanup.max_total_size_mb":      2048,
-		"options.storage_cleanup.task_retention_days":    3,
-		"options.storage_cleanup.traffic_retention_days": 5,
-		"options.storage_cleanup.snapshot_retention_days": 10,
-		"options.storage_cleanup.log_retention_days":     7,
+		"options.tui.delivery_mode":                           "steer",
+		"options.tui.compact_mode":                            true,
+		"options.tui.transparent":                             true,
+		"options.tui.adaptive_theme":                          true,
+		"options.notifications":                               "disabled",
+		"options.execution_mode":                              ExecutionModeRemote,
+		"options.default_connection":                          "ai-pc",
+		"options.storage_cleanup.enabled":                     false,
+		"options.storage_cleanup.max_total_size_mb":           2048,
+		"options.storage_cleanup.task_retention_days":         3,
+		"options.storage_cleanup.traffic_retention_days":      5,
+		"options.storage_cleanup.snapshot_retention_days":     10,
+		"options.storage_cleanup.log_retention_days":          7,
 		"options.storage_cleanup.archived_session_prune_days": 30,
 	}
 	for k, v := range presentationKeys {

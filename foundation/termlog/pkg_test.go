@@ -8,7 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -22,14 +22,16 @@ func TestDefaultRace(t *testing.T) {
 		SetDefault(l)
 	})
 
-	for i := 0; i < 2; i++ {
-		t.Run(strconv.Itoa(i), func(t *testing.T) {
-			t.Parallel()
-
+	var wg sync.WaitGroup
+	for range 2 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
 			SetDefault(New(io.Discard))
 			Default().Info("foo")
-		})
+		}()
 	}
+	wg.Wait()
 }
 
 func TestGlobal(t *testing.T) {
@@ -110,7 +112,7 @@ func TestFatal(t *testing.T) {
 		Fatal("i'm dead")
 		return
 	}
-	cmd := exec.Command(os.Args[0], "-test.run=TestFatal")
+	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=TestFatal")
 	cmd.Env = append(os.Environ(), "FATAL=1")
 	err := cmd.Run()
 	if e, ok := err.(*exec.ExitError); ok && !e.Success() {
@@ -127,7 +129,7 @@ func TestFatalf(t *testing.T) {
 		Fatalf("i'm %s", "dead")
 		return
 	}
-	cmd := exec.Command(os.Args[0], "-test.run=TestFatalf")
+	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=TestFatalf")
 	cmd.Env = append(os.Environ(), "FATAL=1")
 	err := cmd.Run()
 	if e, ok := err.(*exec.ExitError); ok && !e.Success() {

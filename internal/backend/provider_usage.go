@@ -105,6 +105,9 @@ func (ws *Workspace) publishProviderUsage(events <-chan pubsub.Event[tuiloop.Msg
 			if !surface.Available || !surface.UsageAvailable || surface.Owner == nil {
 				continue
 			}
+			if _, relayed := snapshot.ClientProviderRelayed(surface.ID); relayed {
+				continue
+			}
 			request := config.ProviderUsageRequest{Owner: *surface.Owner}
 			if authority := snapshot.RemoteAuthority(); authority != nil {
 				request.Revision, request.Digest = authority.Revision, authority.Digest

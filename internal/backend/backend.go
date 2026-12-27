@@ -130,7 +130,7 @@ type Backend struct {
 	// to run unlocked; CreateWorkspace refuses once it is set. That
 	// makes the shutdown-vs-create decision atomic: a create can never
 	// be handed a workspace on a process that is already leaving.
-	closing           bool
+	closing               bool
 	persistent            bool
 	clientRuntimeOnly     bool
 	clientLLMRelayFactory func(workspaceID string) agent.ClientLLMRelay
@@ -966,7 +966,10 @@ func (b *Backend) AttachClientWithAuthority(workspaceID, clientID, principal str
 		return ErrWorkspaceNotFound
 	}
 
-	if ws.principal != principal || b.clientPrincipals[clientID] != principal {
+	if b.clientPrincipals[clientID] != principal {
+		return ErrWorkspaceAuthority
+	}
+	if ws.principal != principal && (ws.Cfg == nil || !ws.Cfg.HasAdmittedSecondaryOwner(principal)) {
 		return ErrWorkspaceAuthority
 	}
 	mode := ws.authorityMode
@@ -1512,11 +1515,6 @@ func (b *Backend) VersionInfo() proto.VersionInfo {
 		GoVersion: runtime.Version(),
 		Platform:  fmt.Sprintf("%s/%s", runtime.GOOS, runtime.GOARCH),
 	}
-}
-
-// Config returns the server-level configuration.
-func (b *Backend) Config() *config.ConfigStore {
-	return b.cfg
 }
 
 // Shutdown initiates a graceful server shutdown.

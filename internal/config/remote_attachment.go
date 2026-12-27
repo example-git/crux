@@ -1,5 +1,16 @@
 package config
 
+// HasAdmittedSecondaryOwner reports whether principal is an admitted secondary
+// owner of this multi-owner client-authority workspace.
+func (s *ConfigStore) HasAdmittedSecondaryOwner(principal string) bool {
+	if s == nil || principal == "" {
+		return false
+	}
+	s.configMu.RLock()
+	defer s.configMu.RUnlock()
+	return s.clientRuntime != nil && s.clientRuntime.authority.AllowSecondaryOwners && s.clientRuntime.secondaryOwners[principal] != nil
+}
+
 // WithRemoteAuthorityAdmission atomically checks an accepted client authority
 // and admits a short, non-blocking claim mutation. Runtime publication takes
 // the same lock, so an old tuple cannot acquire a new claim after replacement.
@@ -14,7 +25,9 @@ func (s *ConfigStore) WithRemoteAuthorityAdmission(expected RemoteAuthority, adm
 		return ErrRemoteRuntimeRevision
 	}
 	current := s.clientRuntime.authority
-	if current.Mode != expected.Mode || current.Principal != expected.Principal || current.Revision != expected.Revision || current.Digest != expected.Digest {
+	principalAdmitted := current.Principal == expected.Principal ||
+		(current.AllowSecondaryOwners && expected.Principal != "" && s.clientRuntime.secondaryOwners[expected.Principal] != nil)
+	if current.Mode != expected.Mode || !principalAdmitted || current.Revision != expected.Revision || current.Digest != expected.Digest {
 		return ErrRemoteRuntimeRevision
 	}
 	return admit()

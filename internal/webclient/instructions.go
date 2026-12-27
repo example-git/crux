@@ -17,9 +17,8 @@ var errInstructionFileChanged = instructionhttp.ErrFileChanged
 type instructionDocument = instructionhttp.Document
 
 var (
-	readInstructionFile   = instructionhttp.ReadFile
-	saveInstructionFile   = instructionhttp.SaveFile
-	readRootedInstruction = instructionhttp.ReadRooted
+	readInstructionFile = instructionhttp.ReadFile
+	saveInstructionFile = instructionhttp.SaveFile
 )
 
 func instructionFiles(native *backend.Backend) http.HandlerFunc {

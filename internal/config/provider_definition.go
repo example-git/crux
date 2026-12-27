@@ -138,17 +138,6 @@ func (c *Config) authenticationCollectionProvider(id string) (ProviderConfig, bo
 	return cloneProviderConfig(provider), ok
 }
 
-// ProviderDefinitionDigest binds executable provider configuration and the
-// exact bundle digest without including the separately carried account token.
-func (p RemoteRuntimeProposal) ProviderDefinitionDigest(providerID string) (string, error) {
-	for _, definition := range p.Providers {
-		if definition.Config.ID == providerID {
-			return definition.Digest()
-		}
-	}
-	return "", errors.New("provider definition is absent from the client runtime")
-}
-
 // ProviderDefinitionRefreshDigest computes the refresh identity digest for
 // providerID, excluding credential-derived GeminiProjectID so an expired token
 // that resolved "" before refresh and a project ID after refresh does not fail

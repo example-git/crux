@@ -243,10 +243,6 @@ func (m *UI) updateSidebarScrollState() {
 		if info := m.workspaceConnectionInfo(contentWidth); info != "" {
 			add("authority", "Connection", info)
 		}
-	} else if m.com.Config().Options != nil && m.com.Config().Options.Debug {
-		if info := m.workspaceAuthorityInfo(contentWidth); info != "" {
-			add("authority", "Workspace Authority", info)
-		}
 	}
 	if count := fileChangeCount(m.sessionFiles); count > 0 {
 		lines := strings.Split(m.filesInfo(m.com.Workspace.WorkingDir(), contentWidth, count, true), "\n")

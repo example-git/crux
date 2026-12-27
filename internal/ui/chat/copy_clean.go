@@ -504,9 +504,7 @@ func cleanMarkdownVisualLine(s string, isCodeBlock bool) string {
 		return strings.TrimSpace(inner)
 	}
 	// Open thinking box bullet row: • text
-	if strings.HasPrefix(s, "• ") {
-		s = s[len("• "):]
-	}
+	s = strings.TrimPrefix(s, "• ")
 	// Strip blockquote rails.
 	for {
 		m := renderedQuoteRE.FindStringIndex(s)

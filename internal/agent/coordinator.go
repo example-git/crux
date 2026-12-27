@@ -78,8 +78,6 @@ var (
 	errSmallModelNotSelected           = errors.New("small model not selected")
 	errLargeModelProviderNotConfigured = errors.New("large model provider not configured")
 	errSmallModelProviderNotConfigured = errors.New("small model provider not configured")
-	errLargeModelNotFound              = errors.New("large model not found in provider config")
-	errSmallModelNotFound              = errors.New("small model not found in provider config")
 )
 
 // Copilot models that use the Responses API instead of Chat Completions.
@@ -145,7 +143,6 @@ type Coordinator interface {
 }
 
 type coordinator struct {
-	settleMu                      sync.Mutex
 	scriptMu                      sync.Mutex
 	scriptBridges                 map[string]*subagentscript.Bridge
 	scriptClosed                  bool
@@ -2907,12 +2904,6 @@ func (c *coordinator) retryAfterUnauthorized(ctx context.Context, snapshot confi
 	}
 }
 
-// errNoInteractiveAuth is returned by an OnAuthRefresh callback when a
-// provider needs interactive re-authentication but no notifier is available
-// to drive it (e.g. headless runs). Returning it surfaces the original auth
-// error rather than retrying.
-var errNoInteractiveAuth = errors.New("interactive authentication unavailable")
-
 // waitForInteractiveReauth blocks until interactive re-authentication for the
 // provider completes (signalled via SignalAuthComplete) or the context is
 // cancelled, then rebuilds models so the next attempt picks up fresh
@@ -3184,19 +3175,6 @@ func (c *coordinator) updateParentSessionCost(ctx context.Context, childSessionI
 	}
 
 	return nil
-}
-
-// discoverSkills is a thin fallback wrapper used only when no
-// skills.Manager has been threaded through to the coordinator. All
-// production call sites (backend.CreateWorkspace, setupLocalWorkspace)
-// run discovery in advance and pass the results via the manager;
-// reaching this path means a caller bypassed both. It deliberately does
-// NOT publish to the package-level broker — there are no subscribers in
-// that case, so doing so would be misleading without delivering the
-// snapshot anywhere useful.
-func discoverSkills(cfg *config.ConfigStore) (allSkills, activeSkills []*skills.Skill) {
-	snapshot := discoverSkillSnapshot(cfg)
-	return snapshot.AllSkills, snapshot.ActiveSkills
 }
 
 func selectedAgentProvider(cfg *config.Config, agent config.Agent) string {

@@ -108,9 +108,10 @@ func TestLiveRevocationDrainsRealImageJobOnSameDaemon(t *testing.T) {
 			if r.Header.Get("x-request-purpose") == "conversation" && !issued.Load() {
 				offered, hasPalette := false, false
 				for _, tool := range body.Tools {
-					if tool.Function.Name == "imagegen" {
+					switch tool.Function.Name {
+					case "imagegen":
 						offered = true
-					} else if tool.Function.Name == "tool_palette" {
+					case "tool_palette":
 						hasPalette = true
 					}
 				}

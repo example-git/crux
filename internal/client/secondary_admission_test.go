@@ -80,7 +80,7 @@ func TestSecondaryJoinAdmissionDiagnostics(t *testing.T) {
 			require.Equal(t, "fixture-b", req.Runtime.Providers[0].Config.ID)
 			resp := proto.Workspace{
 				ID:     "ws-1",
-				Path:   req.Workspace.Path,
+				Path:   req.Path,
 				Config: testProviderConfig("fixture-a", "fixture-b"),
 				Authority: &config.RemoteAuthority{
 					Mode:                 "client",
@@ -123,7 +123,7 @@ func TestSecondaryJoinAdmissionDiagnostics(t *testing.T) {
 			require.Equal(t, "openai", req.Runtime.Providers[0].LocalProviderID)
 			resp := proto.Workspace{
 				ID:     "ws-2",
-				Path:   req.Workspace.Path,
+				Path:   req.Path,
 				Config: testProviderConfig("openai", aliasID),
 				Authority: &config.RemoteAuthority{
 					Mode:                 "client",
@@ -158,7 +158,7 @@ func TestSecondaryJoinAdmissionDiagnostics(t *testing.T) {
 		srv := newSecondaryAdmissionTestServer(t, secondaryPrincipal, func(w http.ResponseWriter, _ *http.Request, req proto.CreateWorkspaceRequest) {
 			resp := proto.Workspace{
 				ID:     "ws-3",
-				Path:   req.Workspace.Path,
+				Path:   req.Path,
 				Config: testProviderConfig("fixture-a"),
 				Authority: &config.RemoteAuthority{
 					Mode:                 "client",
@@ -192,7 +192,7 @@ func TestSecondaryJoinAdmissionDiagnostics(t *testing.T) {
 		srv := newSecondaryAdmissionTestServer(t, secondaryPrincipal, func(w http.ResponseWriter, _ *http.Request, req proto.CreateWorkspaceRequest) {
 			resp := proto.Workspace{
 				ID:     "ws-4",
-				Path:   req.Workspace.Path,
+				Path:   req.Path,
 				Config: testProviderConfig("openai", aliasID),
 				Authority: &config.RemoteAuthority{
 					Mode:                 "client",
@@ -227,7 +227,7 @@ func TestSecondaryJoinAdmissionDiagnostics(t *testing.T) {
 		srv := newSecondaryAdmissionTestServer(t, secondaryPrincipal, func(w http.ResponseWriter, _ *http.Request, req proto.CreateWorkspaceRequest) {
 			resp := proto.Workspace{
 				ID:     "ws-5",
-				Path:   req.Workspace.Path,
+				Path:   req.Path,
 				Config: testProviderConfig("fixture-a", "fixture-b"),
 				Authority: &config.RemoteAuthority{
 					Mode:                 "client",
@@ -258,7 +258,7 @@ func TestSecondaryJoinAdmissionDiagnostics(t *testing.T) {
 		srv := newSecondaryAdmissionTestServer(t, primaryPrincipal, func(w http.ResponseWriter, _ *http.Request, req proto.CreateWorkspaceRequest) {
 			resp := proto.Workspace{
 				ID:     "ws-6",
-				Path:   req.Workspace.Path,
+				Path:   req.Path,
 				Config: testProviderConfig("fixture-a"),
 				Authority: &config.RemoteAuthority{
 					Mode:                 "client",

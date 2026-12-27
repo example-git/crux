@@ -47,7 +47,7 @@ func (b *Backend) AuthorizeWorkspace(id, principal string) error {
 	if err != nil {
 		return err
 	}
-	if ws.principal != principal {
+	if ws.principal != principal && (ws.Cfg == nil || !ws.Cfg.HasAdmittedSecondaryOwner(principal)) {
 		return ErrWorkspaceAuthority
 	}
 	return nil
@@ -56,7 +56,7 @@ func (b *Backend) AuthorizeWorkspace(id, principal string) error {
 func (b *Backend) ListWorkspacesForPrincipal(principal string) []proto.Workspace {
 	result := []proto.Workspace{}
 	for _, ws := range b.workspaces.Seq2() {
-		if ws.principal == principal {
+		if ws.principal == principal || (ws.Cfg != nil && ws.Cfg.HasAdmittedSecondaryOwner(principal)) {
 			result = append(result, workspaceToProto(ws))
 		}
 	}

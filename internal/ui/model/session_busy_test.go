@@ -51,7 +51,6 @@ type countingWorkspace struct {
 
 	readyCalls      int
 	agentBusyCalls  int
-	queuedCalls     int
 	queueListCalls  int
 	permCalls       int
 	permSetCalls    int
@@ -73,11 +72,6 @@ func (w *countingWorkspace) AgentReadyErr() error {
 		return nil
 	}
 	return workspace.ErrAgentNotInitialized
-}
-
-func (w *countingWorkspace) AgentQueuedPrompts(string) int {
-	w.queuedCalls++
-	return len(w.queued)
 }
 
 func (w *countingWorkspace) AgentQueuedPromptsList(string) []agent.QueuedPrompt {
@@ -155,13 +149,13 @@ func (w *countingWorkspace) SetSessionMode(_ context.Context, sessionID string, 
 // goroutine (which is also the render loop).
 func (w *countingWorkspace) syncProbes() int {
 	return w.readyCalls + w.agentBusyCalls +
-		w.queuedCalls + w.queueListCalls + w.permCalls +
+		w.queueListCalls + w.permCalls +
 		w.modelCalls + w.lspStateCalls + w.lspDiagCalls
 }
 
 func (w *countingWorkspace) resetCounters() {
 	w.readyCalls, w.agentBusyCalls = 0, 0
-	w.queuedCalls, w.queueListCalls, w.permCalls = 0, 0, 0
+	w.queueListCalls, w.permCalls = 0, 0
 	w.permSetCalls, w.clearQueueCalls, w.cancelCalls = 0, 0, 0
 	w.modelCalls, w.lspStateCalls, w.lspDiagCalls = 0, 0, 0
 	w.taskListCalls = 0
@@ -442,8 +436,8 @@ func TestUpdateDoesNotProbeWorkspacePerMessage(t *testing.T) {
 	for range 25 {
 		m.Update(plainMsg{})
 	}
-	require.Zero(t, ws.queuedCalls,
-		"Update must not call AgentQueuedPrompts per message (HTTP per keystroke in client mode)")
+	require.Zero(t, ws.queueListCalls,
+		"Update must not call AgentQueuedPromptsList per message (HTTP per keystroke in client mode)")
 	require.Zero(t, ws.syncProbes(),
 		"Update must not make any synchronous workspace call")
 }
@@ -766,7 +760,6 @@ func TestCancelAgentRestoresAndClearsQueueFromCachedItems(t *testing.T) {
 
 	m.cancelAgent()
 	require.Equal(t, 1, ws.clearQueueCalls, "esc with a queue must clear it")
-	require.Zero(t, ws.queuedCalls, "the decision must use the cached count, not a probe")
 	require.Zero(t, ws.queueListCalls, "the decision must use the cached items, not a probe")
 	require.Equal(t, "first\n\nsecond\n\ndraft", m.textarea.Value())
 	require.Equal(t, []string{"first.png", "second.jpg", "draft.txt"}, []string{

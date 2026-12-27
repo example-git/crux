@@ -2094,10 +2094,6 @@ func (p notificationMigrationPlan) commit() {
 	}
 }
 
-func migrateDisableNotifications() {
-	prepareDisableNotificationsMigration(GlobalConfig(), GlobalConfigData()).commit()
-}
-
 // GlobalConfig returns the global configuration file path for the application.
 func GlobalConfig() string {
 	return globalConfigFromEnvironment(env.New())
@@ -2297,13 +2293,6 @@ func projectBoundary(dir string) string {
 	return abs
 }
 
-// GlobalSkillsDirs returns the default directories for Agent Skills.
-// Skills in these directories are auto-discovered and their files can be read
-// without permission prompts.
-func GlobalSkillsDirs() []string {
-	return globalSkillsDirsFromEnvironment(env.New())
-}
-
 func globalSkillsDirsFromEnvironment(environment env.Env) []string {
 	if environment == nil {
 		environment = env.New()
@@ -2371,8 +2360,6 @@ func ProjectSkillsDir(workingDir string) []string {
 
 	return dirs
 }
-
-func isAppleTerminal() bool { return isAppleTerminalFromEnvironment(env.New()) }
 
 func isAppleTerminalFromEnvironment(environment env.Env) bool {
 	if environment == nil {

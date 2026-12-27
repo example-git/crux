@@ -44,10 +44,6 @@ type presetSubagent struct {
 	requiresApproval bool
 }
 
-func (c *coordinator) agentTool(ctx context.Context, promptTemplate *prompt.Prompt) (fantasy.AgentTool, error) {
-	return c.agentToolWithSnapshot(ctx, promptTemplate, c.cfg.RuntimeSnapshot())
-}
-
 func (c *coordinator) agentToolWithSnapshot(ctx context.Context, promptTemplate *prompt.Prompt, snapshot config.RuntimeSnapshot) (fantasy.AgentTool, error) {
 	cfg := snapshot.Config()
 	taskCfg, ok := cfg.Agents[config.AgentTask]
