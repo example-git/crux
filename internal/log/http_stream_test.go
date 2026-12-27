@@ -2,6 +2,7 @@ package log
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"log/slog"
 	"net/http"
@@ -33,7 +34,7 @@ func TestHTTPRoundTripLoggerStreamsWithoutBlocking(t *testing.T) {
 		}),
 	}
 
-	req, err := http.NewRequest(http.MethodGet, "https://example.invalid/stream", nil)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "https://example.invalid/stream", nil)
 	require.NoError(t, err)
 
 	// RoundTrip MUST return before the pipe writer sends EOF.

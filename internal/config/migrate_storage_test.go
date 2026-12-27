@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -54,7 +55,9 @@ func TestMigrateLegacyProjectStorage(t *testing.T) {
 
 	metaBytes, err := os.ReadFile(filepath.Join(centralDir, "workspace.json"))
 	require.NoError(t, err)
-	require.Contains(t, string(metaBytes), projectDir)
+	var meta WorkspaceStorageMetadata
+	require.NoError(t, json.Unmarshal(metaBytes, &meta))
+	require.Equal(t, projectDir, meta.WorkingDir)
 }
 
 func TestMigrateLegacyProjectStoragePreservesDistinctExistingDB(t *testing.T) {

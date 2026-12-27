@@ -3,6 +3,7 @@
 package client
 
 import (
+	"context"
 	"net"
 	"os"
 	"path/filepath"
@@ -14,8 +15,10 @@ import (
 func TestVerifyUnixPeer(t *testing.T) {
 	t.Parallel()
 
+	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "s.sock")
-	ln, err := net.Listen("unix", path)
+	var lc net.ListenConfig
+	ln, err := lc.Listen(ctx, "unix", path)
 	require.NoError(t, err)
 	defer ln.Close()
 
@@ -29,7 +32,8 @@ func TestVerifyUnixPeer(t *testing.T) {
 		}
 	}()
 
-	conn, err := net.Dial("unix", path)
+	var dialer net.Dialer
+	conn, err := dialer.DialContext(ctx, "unix", path)
 	require.NoError(t, err)
 	defer conn.Close()
 

@@ -422,7 +422,9 @@ func Merge(list []*Stats) *Stats {
 	for _, v := range dowMap {
 		merged.UsageByDayOfWeek = append(merged.UsageByDayOfWeek, v)
 	}
-	sort.Slice(merged.UsageByDayOfWeek, func(i, j int) bool { return merged.UsageByDayOfWeek[i].DayOfWeek < merged.UsageByDayOfWeek[j].DayOfWeek })
+	sort.Slice(merged.UsageByDayOfWeek, func(i, j int) bool {
+		return merged.UsageByDayOfWeek[i].DayOfWeek < merged.UsageByDayOfWeek[j].DayOfWeek
+	})
 
 	for _, v := range recentMap {
 		merged.RecentActivity = append(merged.RecentActivity, v)

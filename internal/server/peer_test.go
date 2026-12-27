@@ -3,6 +3,7 @@
 package server
 
 import (
+	"context"
 	"net"
 	"os"
 	"path/filepath"
@@ -42,7 +43,8 @@ func TestUnixListenerRejectsWrongPeerUID(t *testing.T) {
 		acceptDone <- acceptErr
 	}()
 
-	conn, err := net.DialTimeout("unix", path, time.Second)
+	dialer := net.Dialer{Timeout: time.Second}
+	conn, err := dialer.DialContext(context.Background(), "unix", path)
 	require.NoError(t, err)
 	defer conn.Close()
 

@@ -98,15 +98,15 @@ type Settings struct {
 	input   textinput.Model
 
 	// Tab 1: General & Permissions (stored at user level).
-	genCursor            int
-	deliveryMode         string
-	compactMode          bool
-	networkTracing       bool
-	blocklistDisabled    bool
-	allowMetadataFetch   bool
-	allowedCommands      []string
-	safeCommands         []string
-	blockedCommands      []string
+	genCursor          int
+	deliveryMode       string
+	compactMode        bool
+	networkTracing     bool
+	blocklistDisabled  bool
+	allowMetadataFetch bool
+	allowedCommands    []string
+	safeCommands       []string
+	blockedCommands    []string
 
 	// Tab 2: Summarization (consolidates Summarization popover).
 	sumCursor    int
@@ -117,18 +117,18 @@ type Settings struct {
 	sumCompactV2 bool
 
 	// Tab 3: Storage & Auto-Cleanup.
-	storCursor       int
-	cleanupEnabled   bool
-	maxSizeMB        int
-	taskDays         int
-	trafficDays      int
-	snapshotDays     int
-	logDays          int
-	archivedDays     int
-	storageLoading   bool
-	cleanupRunning   bool
-	storageReport    storagecleanup.UsageReport
-	lastCleanup      *storagecleanup.Result
+	storCursor     int
+	cleanupEnabled bool
+	maxSizeMB      int
+	taskDays       int
+	trafficDays    int
+	snapshotDays   int
+	logDays        int
+	archivedDays   int
+	storageLoading bool
+	cleanupRunning bool
+	storageReport  storagecleanup.UsageReport
+	lastCleanup    *storagecleanup.Result
 
 	// Tab 4: Usage Statistics.
 	statsAllProjects bool
@@ -495,11 +495,12 @@ func (s *Settings) handleEditingKey(press tea.KeyPressMsg) Action {
 				s.errMsg = "Enter a non-negative integer (0 uses model default)."
 				return nil
 			}
-			if s.sumCursor == 1 {
+			switch s.sumCursor {
+			case 1:
 				if s.saveGlobalField("options.summarization_context_cap", val) == nil {
 					s.sumCap = val
 				}
-			} else if s.sumCursor == 2 {
+			case 2:
 				if s.saveGlobalField("options.summarization_max_tokens", val) == nil {
 					s.sumMaxTokens = val
 				}

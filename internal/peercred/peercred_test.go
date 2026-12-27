@@ -3,6 +3,7 @@
 package peercred
 
 import (
+	"context"
 	"net"
 	"os"
 	"path/filepath"
@@ -15,8 +16,10 @@ import (
 func TestUnixPeerCredentials(t *testing.T) {
 	t.Parallel()
 
+	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "p.sock")
-	ln, err := net.Listen("unix", path)
+	var lc net.ListenConfig
+	ln, err := lc.Listen(ctx, "unix", path)
 	require.NoError(t, err)
 	defer ln.Close()
 
@@ -28,7 +31,8 @@ func TestUnixPeerCredentials(t *testing.T) {
 		}
 	}()
 
-	clientConn, err := net.Dial("unix", path)
+	var dialer net.Dialer
+	clientConn, err := dialer.DialContext(ctx, "unix", path)
 	require.NoError(t, err)
 	defer clientConn.Close()
 
