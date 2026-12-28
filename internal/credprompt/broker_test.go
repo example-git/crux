@@ -2,6 +2,7 @@ package credprompt
 
 import (
 	"bytes"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -13,6 +14,10 @@ func TestBrokerAskpassAndPinentry(t *testing.T) {
 	qs := question.NewService()
 	broker, err := NewBroker(qs)
 	require.NoError(t, err)
+	if runtime.GOOS == "windows" {
+		require.Nil(t, broker)
+		return
+	}
 	require.NotNil(t, broker)
 	defer broker.Close()
 

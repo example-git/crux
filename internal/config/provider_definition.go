@@ -161,11 +161,14 @@ func (definition RemoteProviderDefinition) RefreshIdentityDigest() (string, erro
 
 // LocalRefreshIdentityDigest normalizes aliased secondary provider IDs back to
 // the owning client's local provider ID and excludes credential-derived
-// GeminiProjectID so server-side relayed definitions and client-side local
-// definitions compare identically.
+// GeminiProjectID and server-assembled prompt selection (ToolingInstructions)
+// so server-side relayed definitions and client-side local transport
+// definitions compare identically even when a prompt-profile edit is saved
+// locally pending runtime publication.
 func (definition RemoteProviderDefinition) LocalRefreshIdentityDigest() (string, error) {
 	clone := definition
 	clone.Config.ID = definition.EffectiveLocalProviderID()
+	clone.Config.ToolingInstructions = ""
 	clone.LocalProviderID = ""
 	clone.GeminiProjectID = nil
 	return clone.Digest()

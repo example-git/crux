@@ -53,6 +53,8 @@ func ParseFileLinkTarget(rawURL, workingDir string) (FileLinkTarget, error) {
 	switch {
 	case u.Host == "" || strings.EqualFold(u.Host, "localhost"):
 		localPath = filepath.FromSlash(rawPath)
+	case isWindowsDriveHost(u.Host):
+		localPath = filepath.FromSlash(u.Host + "/" + strings.TrimPrefix(rawPath, "/"))
 	case u.Host == "~":
 		homeDir, homeErr := os.UserHomeDir()
 		if homeErr != nil {
@@ -75,6 +77,10 @@ func ParseFileLinkTarget(rawURL, workingDir string) (FileLinkTarget, error) {
 
 	localPath, line, col = stripPathLineSuffix(localPath, line, col)
 	return FileLinkTarget{Path: localPath, Line: line, Column: col}, nil
+}
+
+func isWindowsDriveHost(host string) bool {
+	return len(host) == 2 && isASCIILetter(host[0]) && host[1] == ':'
 }
 
 func normalizeURIPath(p string) string {

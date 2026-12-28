@@ -461,6 +461,7 @@ type ConfigStore struct {
 	clientRefreshMu        sync.Mutex
 	clientRefreshes        map[string]*clientRefreshCall
 	clientRefreshPublisher func(context.Context, ClientRefreshRequest)
+	clientUsageFetcher     ClientUsageFetcher
 }
 
 // Config returns the pure-data config struct (read-only after load).

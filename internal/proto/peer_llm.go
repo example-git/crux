@@ -9,6 +9,7 @@ import (
 
 	fantasy "github.com/example-git/crux/foundation"
 	codexresponses "github.com/example-git/crux/internal/oauth/codex/responses"
+	oauthusage "github.com/example-git/crux/internal/oauth/usage"
 )
 
 const (
@@ -28,6 +29,7 @@ const (
 	PeerLLMOpStreamObject   = "stream_object"
 	PeerLLMOpCompact        = "compact"
 	PeerLLMOpResetChain     = "reset_chain"
+	PeerLLMOpProviderUsage  = "provider_usage"
 )
 
 // PeerLLMWireError preserves structured upstream error details across the
@@ -274,6 +276,7 @@ type PeerLLMCallResult struct {
 	Response         *fantasy.Response                `json:"response,omitempty"`
 	ObjectResponse   *PeerObjectResponse              `json:"object_response,omitempty"`
 	CompactionResult *codexresponses.CompactionResult `json:"compaction_result,omitempty"`
+	Usage            *oauthusage.Usage                `json:"usage,omitempty"`
 }
 
 type PeerLLMCallError struct {
@@ -286,7 +289,7 @@ func validateLLMCallStart(payload any) error {
 	if !ok {
 		return errors.New("invalid LLM call start payload")
 	}
-	if !validPeerID(v.RequestID) || v.ProviderID == "" || v.ModelID == "" {
+	if !validPeerID(v.RequestID) || v.ProviderID == "" || (v.ModelID == "" && v.Operation != PeerLLMOpProviderUsage) {
 		return errors.New("LLM call start requires request_id, provider_id, and model_id")
 	}
 	switch v.Operation {
@@ -302,6 +305,8 @@ func validateLLMCallStart(payload any) error {
 		if v.SessionID == "" {
 			return errors.New("LLM reset_chain requires session_id")
 		}
+	case PeerLLMOpProviderUsage:
+		// Provider usage requires only request_id and provider_id.
 	default:
 		return fmt.Errorf("unsupported LLM relay operation %q", v.Operation)
 	}

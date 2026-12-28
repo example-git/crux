@@ -8,7 +8,9 @@ import (
 
 	fantasy "github.com/example-git/crux/foundation"
 	"github.com/example-git/crux/internal/agent"
+	"github.com/example-git/crux/internal/config"
 	codexresponses "github.com/example-git/crux/internal/oauth/codex/responses"
+	oauthusage "github.com/example-git/crux/internal/oauth/usage"
 	"github.com/example-git/crux/internal/proto"
 	"github.com/google/uuid"
 )
@@ -288,6 +290,14 @@ func (c *controllerV1) clientLLMRelayForWorkspace(workspaceID string) agent.Clie
 	}
 }
 
+func (c *controllerV1) clientUsageFetcherForWorkspace(workspaceID string) config.ClientUsageFetcher {
+	relay := &serverPeerLLMRelay{
+		hub:         c.llmHubInstance(),
+		workspaceID: workspaceID,
+	}
+	return relay.FetchProviderUsage
+}
+
 type serverPeerLLMRelay struct {
 	hub         *peerLLMHub
 	workspaceID string
@@ -559,6 +569,53 @@ func (r *serverPeerLLMRelay) ResetConversationChain(ctx context.Context, meta ag
 			Operation:         proto.PeerLLMOpResetChain,
 		},
 	})
+}
+
+func (r *serverPeerLLMRelay) FetchProviderUsage(ctx context.Context, snapshot config.RuntimeSnapshot, binding config.RemoteCredentialBinding, request config.ProviderUsageRequest) (*oauthusage.Usage, error) {
+	providerID := request.Owner.ProviderID
+	principal := snapshot.ProviderOwnerPrincipal(providerID)
+	localProviderID := providerID
+	var expectedDefinitionDigest string
+	if def, _, err := snapshot.RetainedClientProviderDefinition(providerID); err == nil {
+		localProviderID = def.EffectiveLocalProviderID()
+		if digest, err := def.LocalRefreshIdentityDigest(); err == nil {
+			expectedDefinitionDigest = digest
+		}
+	}
+	meta := agent.ClientLLMRequest{
+		Principal:                principal,
+		AuthorityRevision:        request.Revision,
+		AuthorityDigest:          request.Digest,
+		ProviderID:               providerID,
+		LocalProviderID:          localProviderID,
+		ExpectedAuthKind:         binding.AuthKind,
+		ExpectedAccountID:        binding.AccountID,
+		ExpectedCredentialID:     binding.CredentialID,
+		ExpectedDefinitionDigest: expectedDefinitionDigest,
+	}
+	reqID, peer, flight, err := r.start(ctx, meta, proto.PeerLLMOpProviderUsage, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer r.hub.untrack(reqID)
+	select {
+	case res := <-flight.result:
+		return res.Usage, nil
+	case err := <-flight.errCh:
+		switch err.Error() {
+		case config.ErrProviderUsageAuthority.Error():
+			return nil, config.ErrProviderUsageAuthority
+		case config.ErrProviderUsageOwner.Error():
+			return nil, config.ErrProviderUsageOwner
+		case config.ErrProviderUsageCredential.Error():
+			return nil, config.ErrProviderUsageCredential
+		default:
+			return nil, err
+		}
+	case <-ctx.Done():
+		r.cancelRemote(peer, reqID, "context canceled")
+		return nil, ctx.Err()
+	}
 }
 
 func peerObjectCallFromFantasy(call fantasy.ObjectCall) proto.PeerObjectCall {

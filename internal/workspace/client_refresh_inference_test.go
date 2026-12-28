@@ -260,7 +260,11 @@ func TestClientOAuthRefreshInferenceThroughTLS(t *testing.T) {
 							require.Zero(t, exchanges.Load())
 						}
 						if mode != "never" {
-							require.Contains(t, finished.Payload.Error, "owning client could not refresh")
+							if mode == "changed-definition" || mode == "changed-bundle" {
+								require.Contains(t, finished.Payload.Error, "local provider definition diverged from accepted workspace runtime")
+							} else {
+								require.Contains(t, finished.Payload.Error, "owning client could not refresh")
+							}
 							receiver, err := s.Backend().GetWorkspace(created.ID)
 							require.NoError(t, err)
 							if mode == "rejected-completion" {
@@ -469,9 +473,13 @@ func verifyOAuthRecoveryInference(t *testing.T, s *server.Server, remote *worksp
 	require.Equal(t, uint64(2), recovered.Authority.Revision)
 	receiver, err = s.Backend().GetWorkspace(recovered.ID)
 	require.NoError(t, err)
-	account, ok := receiver.Cfg.EphemeralAccount(created.Runtime.Credentials[0].Owner)
+	owner := created.Runtime.Credentials[0].Owner
+	_, hasRaw := receiver.Cfg.EphemeralAccount(owner)
+	require.False(t, hasRaw, "zero-credential relay must not persist raw OAuth tokens on the server")
+	binding, ok := receiver.Cfg.RuntimeSnapshot().ClientProviderRelayed(owner.ProviderID)
 	require.True(t, ok)
-	require.Equal(t, accounts.CredentialID(expected), accounts.CredentialID(*account))
+	require.Equal(t, expected.ID, binding.AccountID)
+	require.Equal(t, accounts.CredentialID(expected), binding.CredentialID)
 	history, err := w.ListSessions(t.Context())
 	require.NoError(t, err)
 	found := false

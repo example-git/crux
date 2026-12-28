@@ -71,12 +71,19 @@ func enabledMCPServers(cfg *config.Config) map[string]bool {
 
 func initialPaletteActiveSet(catalog []fantasy.AgentTool, opts *config.Options, model Model) map[string]bool {
 	active := make(map[string]bool, len(catalog))
+	if !catalogHasToolPalette(catalog) {
+		// Sessions without tool_palette (such as subagents) cannot re-enable
+		// hidden tools, so activate every permitted tool in their catalog.
+		for _, t := range catalog {
+			active[t.Info().Name] = true
+		}
+		return active
+	}
 	var defaultActive []string
 	if opts != nil {
 		defaultActive = opts.DefaultActiveTools
 	}
 	trimmed := compactOmittedToolsForModel(model)
-	useBaseline := len(defaultActive) == 0 && catalogHasToolPalette(catalog)
 	for _, t := range catalog {
 		name := t.Info().Name
 		if name == config.ToolPaletteName {
@@ -92,13 +99,9 @@ func initialPaletteActiveSet(catalog []fantasy.AgentTool, opts *config.Options, 
 		if slices.Contains(trimmed, name) {
 			continue
 		}
-		if useBaseline {
-			if slices.Contains(config.DefaultBaselineActiveTools, name) {
-				active[name] = true
-			}
-			continue
+		if slices.Contains(config.DefaultBaselineActiveTools, name) {
+			active[name] = true
 		}
-		active[name] = true
 	}
 	return active
 }

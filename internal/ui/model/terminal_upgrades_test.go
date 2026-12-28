@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/example-git/crux/foundation/termbuf"
@@ -138,14 +139,14 @@ func TestOpenFileLinkUsesEditorAtLineAndChecksExistence(t *testing.T) {
 		},
 	}
 
-	_ = u.openLinkURL("file://" + filepath.ToSlash(sample) + "#L27")
+	_ = u.openLinkURL("file:///" + strings.TrimPrefix(filepath.ToSlash(sample), "/") + "#L27")
 	require.NotNil(t, captured)
 	require.Equal(t, []string{"nvim", "+27", sample}, captured.Args)
 
 	// Missing file returns warning and does not invoke editor.
 	captured = nil
 	missing := filepath.Join(dir, "missing.go")
-	cmd := u.openLinkURL("file://" + filepath.ToSlash(missing) + "#L10")
+	cmd := u.openLinkURL("file:///" + strings.TrimPrefix(filepath.ToSlash(missing), "/") + "#L10")
 	require.Nil(t, captured)
 	require.NotNil(t, cmd)
 	msg, ok := cmd().(util.InfoMsg)

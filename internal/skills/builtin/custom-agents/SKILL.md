@@ -47,7 +47,7 @@ The body is literal instructions for the subagent. It must not be empty. Templat
 - `model` must use an exact configured `provider/model-id` pair.
 - The provider must exist and be enabled.
 - Every named tool must exist and be enabled.
-- Custom subagents cannot receive recursive delegation, plan lifecycle, question, or MCP resource-discovery tools.
+- Custom subagents cannot receive recursive delegation, plan lifecycle, question, `tool_palette`, or MCP resource-discovery tools.
 - Duplicate tool names are invalid.
 - Unknown frontmatter fields are invalid.
 

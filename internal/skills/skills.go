@@ -239,6 +239,7 @@ func discoverWithStates(paths []string, followSymlinks bool) ([]*Skill, []*Skill
 	}
 
 	for _, base := range paths {
+		skipSynced := isClaudeSkillsBase(base)
 		conf := fastwalk.Config{
 			Follow:  followSymlinks,
 			ToSlash: fastwalk.DefaultToSlash(),
@@ -249,7 +250,19 @@ func discoverWithStates(paths []string, followSymlinks bool) ([]*Skill, []*Skill
 				addState("", path, StateError, err)
 				return nil
 			}
-			if d.IsDir() || d.Name() != SkillFileName {
+			if d.IsDir() {
+				// Claude Desktop writes cloud/Cowork-only skills under
+				// ~/.claude/skills/synced/<uuid>/ referencing nonexistent
+				// Claude.ai connectors and tools. Skip that subtree during
+				// default .claude/skills discovery; users can still add
+				// skills directly under .claude/skills/<name>/ or via an
+				// explicit options.skills_paths entry.
+				if skipSynced && d.Name() == "synced" && filepath.Clean(filepath.Dir(path)) == filepath.Clean(base) {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			if d.Name() != SkillFileName {
 				return nil
 			}
 			mu.Lock()
@@ -292,6 +305,11 @@ func discoverWithStates(paths []string, followSymlinks bool) ([]*Skill, []*Skill
 	})
 
 	return skills, states
+}
+
+func isClaudeSkillsBase(base string) bool {
+	cleaned := filepath.Clean(base)
+	return filepath.Base(cleaned) == "skills" && filepath.Base(filepath.Dir(cleaned)) == ".claude"
 }
 
 // ToPromptXML generates XML for injection into the system prompt.

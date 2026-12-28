@@ -22,8 +22,11 @@ Both are discovered together and deep-merged. Priority (highest to lowest):
    `%USERPROFILE%\.ai-cli\crux\cruxrc` on Windows)
 
 Data directories (`~/.ai-cli/data/crux` and `%LOCALAPPDATA%\crux`) contain
-machine-owned JSON state only; Crux does not discover or execute a `cruxrc`
-from those locations.
+machine-owned JSON state (`crux.json`, workspace DBs, centralized settings, and
+memories); Crux does not discover or execute a `cruxrc` from those locations.
+The full-screen Settings view (`alt+,`) edits user-level settings directly
+(General, Tools whitelist/blacklist/startup-active, Summarization, Storage &
+Auto-Cleanup, Stats, Panels, and Memory Management).
 
 If a directory has both `cruxrc` and `crux.json`, they merge (`cruxrc` wins
 on conflicts) and Crux logs a warning.
@@ -194,6 +197,12 @@ permissions deny <tool> [<tool> ...]    # hide tools from the agent entirely
 `deny` is the inverse of `allow`: it writes `options.disabled_tools`. A denied
 tool is hidden from the agent, not merely prompted for.
 
+For finer-grained tool policies (including `@group` aliases like `@lsp`, `@web`,
+`@mcp` and `*` globs), configure `options.enabled_tools` (whitelist),
+`options.blocked_tools` (blacklist, overrides whitelist), or
+`options.default_active_tools` (startup baseline for `tool_palette`), or toggle
+them interactively in `alt+,` → **2 Tools**.
+
 ### options
 
 ```bash
@@ -207,8 +216,8 @@ option reset <list-key>    # clear a list option back to empty
   `auto-summarize`, `default-providers`.
 - **String keys**: `data-directory`, `initialize-as`, `notifications`,
   `response-verbosity` (`low|medium|high`), and `analysis-effort`
-  (`none|low|medium|high|xhigh|max`). The final two are sent only for GPT-5.6
-  models using the built-in ChatGPT Codex provider.
+  (`none|low|medium|high|xhigh|max`). The final two apply to providers/models
+  that declare those runtime controls (such as ChatGPT Codex).
 - **UI settings**: `option ui compact BOOL`, `option ui diff unified|split`,
   `option ui transparent BOOL`, `option ui scrollbar default|always|never`,
   `option ui completions-max-depth N`, `option ui completions-max-items N`.
@@ -240,9 +249,8 @@ menu's explicit edit action may create the file for the user. The effective
 preview shows the final typed sections and separates cached from uncached
 content for Anthropic-compatible requests.
 
-The GPT-5.6 Codex runtime values serialize as `text.verbosity` and
-`reasoning.effort`; the API does not accept the runtime header's displayed
-numeric values. Their `option` keys remain available for scripted configuration.
+Codex runtime controls serialize as `text.verbosity` and `reasoning.effort`;
+their `option` keys remain available for scripted configuration.
 
 > [!IMPORTANT] These skill paths are loaded by default and do NOT need
 > `skill-path`: `.agents/skills`, `.crux/skills`, `.claude/skills`,
@@ -250,14 +258,15 @@ numeric values. Their `option` keys remain available for scripted configuration.
 
 ## Hooks runtime
 
-Hooks are user-defined shell commands that fire on agent events. Currently only
-`PreToolUse` is supported, which runs before a tool executes. This behavior is
-the same however the hook is defined (`hook add` or JSON).
+Hooks are user-defined shell commands that fire on agent lifecycle events:
+`PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `UserPromptSubmit`, `Stop`,
+`SubagentStop`, `SessionStart`, and `PreCompact`. This behavior is the same
+however the hook is defined (`hook add` or JSON).
 
 ### How hooks work
 
-1. When a tool is about to be called, all `PreToolUse` hooks with a matching
-   `matcher` (or no matcher) run in parallel.
+1. When an event fires, all matching hooks for that event (by `matcher` regex,
+   or no matcher) run in parallel.
 2. Duplicate commands are deduplicated — each unique command runs at most once.
 3. The hook receives JSON on **stdin** and hook-specific **environment
    variables**.
@@ -303,6 +312,8 @@ Event names are case-insensitive and accept snake_case: `PreToolUse`,
 - `updated_input`: replacement JSON for the tool input; last non-empty wins.
 
 **Exit code 2** — the tool call is blocked; stderr is the deny reason.
+
+**Exit code 49** — halts the entire turn immediately; stderr is the halt reason.
 
 **Any other exit code** — non-blocking error; the tool call proceeds.
 

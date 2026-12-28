@@ -14,9 +14,13 @@ func WrapOSC8FilePath(display, absPath string) string {
 	if display == "" || absPath == "" || !filepath.IsAbs(absPath) {
 		return display
 	}
+	slashPath := filepath.ToSlash(absPath)
+	if !strings.HasPrefix(slashPath, "/") {
+		slashPath = "/" + slashPath
+	}
 	u := (&url.URL{
 		Scheme: "file",
-		Path:   filepath.ToSlash(absPath),
+		Path:   slashPath,
 	}).String()
 	return ansi.SetHyperlink(u) + display + ansi.ResetHyperlink()
 }

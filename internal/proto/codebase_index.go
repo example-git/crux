@@ -26,6 +26,7 @@ type CodebaseIndexStatus struct {
 	FinishedAt               time.Time `json:"finished_at,omitempty"`
 	Error                    string    `json:"error,omitempty"`
 	MemoryActivity           string    `json:"memory_activity,omitempty"`
+	MemoryConflicts          int       `json:"memory_conflicts,omitempty"`
 }
 
 type CodebaseIndexUpdate struct {

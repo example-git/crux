@@ -130,10 +130,11 @@ type Backend struct {
 	// to run unlocked; CreateWorkspace refuses once it is set. That
 	// makes the shutdown-vs-create decision atomic: a create can never
 	// be handed a workspace on a process that is already leaving.
-	closing               bool
-	persistent            bool
-	clientRuntimeOnly     bool
-	clientLLMRelayFactory func(workspaceID string) agent.ClientLLMRelay
+	closing                   bool
+	persistent                bool
+	clientRuntimeOnly         bool
+	clientLLMRelayFactory     func(workspaceID string) agent.ClientLLMRelay
+	clientUsageFetcherFactory func(workspaceID string) config.ClientUsageFetcher
 	// retired holds the IDs of clients that announced their exit via
 	// RetireClient. Creates from a retired client are refused, which is what
 	// lets a client release a workspace whose ID it never learned.
@@ -348,6 +349,14 @@ func New(ctx context.Context, cfg *config.ConfigStore, shutdownFn ShutdownFunc) 
 func (b *Backend) SetClientLLMRelayFactory(factory func(workspaceID string) agent.ClientLLMRelay) {
 	b.mu.Lock()
 	b.clientLLMRelayFactory = factory
+	b.mu.Unlock()
+}
+
+// SetClientUsageFetcherFactory installs a constructor returning the peer-channel
+// provider usage fetcher for each newly created workspace.
+func (b *Backend) SetClientUsageFetcherFactory(factory func(workspaceID string) config.ClientUsageFetcher) {
+	b.mu.Lock()
+	b.clientUsageFetcherFactory = factory
 	b.mu.Unlock()
 }
 
@@ -784,9 +793,13 @@ initializeWorkspace:
 	wsCtx, wsCancel := context.WithCancel(traceCtx)
 	b.mu.Lock()
 	relayFactory := b.clientLLMRelayFactory
+	usageFactory := b.clientUsageFetcherFactory
 	b.mu.Unlock()
 	if relayFactory != nil {
 		wsCtx = agent.WithClientLLMRelay(wsCtx, relayFactory(id))
+	}
+	if usageFactory != nil {
+		cfg.SetClientUsageFetcher(usageFactory(id))
 	}
 	stopProvisional := context.AfterFunc(creationCtx, wsCancel)
 	if creationCtx.Err() != nil {

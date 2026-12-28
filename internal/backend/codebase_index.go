@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/example-git/crux/internal/agent"
+	"github.com/example-git/crux/internal/automemory"
 	"github.com/example-git/crux/internal/codebaseindex"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/proto"
@@ -28,6 +29,7 @@ func (b *Backend) CodebaseIndexStatus(workspaceID string) (proto.CodebaseIndexSt
 		}
 		result = codebaseIndexStatusProto(snapshot.Config().Tools.CodebaseSearch, status)
 		result.MemoryActivity = agent.AutoMemoryActivity(coordinator)
+		result.MemoryConflicts = automemory.NewServiceForStore(ws.Cfg).ConflictCount(ws.ctx)
 		return nil
 	})
 	return result, err

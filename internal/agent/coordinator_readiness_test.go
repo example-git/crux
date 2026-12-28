@@ -159,3 +159,74 @@ func TestCoordinatorShutdownJoinsSynchronousConstruction(t *testing.T) {
 		t.Fatal("shutdown did not join constructor")
 	}
 }
+
+// TestBuildSubagentPopulatesToolsAndInstructionsSynchronously verifies that
+// subagents built on demand (generic task continuations / subagent_script,
+// custom subagents, and the embedded task agent inside buildRuntimeGeneration)
+// have their tools and instructions populated before returning, without
+// requiring callers to wait on coordinator.readyWg.
+func TestBuildSubagentPopulatesToolsAndInstructionsSynchronously(t *testing.T) {
+	t.Setenv("CRUX_DISABLE_AUTO_MEMORY", "true")
+	env := testEnv(t)
+
+	cruxJSON := `{
+  "options": {"disable_default_providers": true},
+  "providers": {"mock": {"id": "mock", "name": "Mock", "type": "openai-compat",
+    "base_url": "http://127.0.0.1:9/v1", "api_key": "test-key",
+    "models": [{"id": "mock-model", "name": "Mock", "context_window": 8192, "default_max_tokens": 128}]}},
+  "models": {"large": {"provider": "mock", "model": "mock-model"},
+             "small": {"provider": "mock", "model": "mock-model"}}
+}`
+	require.NoError(t, os.WriteFile(filepath.Join(env.workingDir, "crux.json"), []byte(cruxJSON), 0o644))
+
+	cfg := initTestConfig(t, env.workingDir)
+	cfg.SetupAgents()
+
+	coord := &coordinator{
+		cfg:         cfg,
+		sessions:    env.sessions,
+		messages:    env.messages,
+		permissions: env.permissions,
+		history:     env.history,
+		filetracker: *env.filetracker,
+	}
+	t.Cleanup(coord.stopReadiness)
+
+	// 1. Generic task subagent via buildContinuationAgentWithWorkingDir
+	// (used by subagent_script and ContinueTask).
+	generic, err := coord.buildContinuationAgentWithWorkingDir(t.Context(), config.AgentTask, "")
+	require.NoError(t, err)
+	genericRuntime := generic.agent.Runtime()
+	require.False(t, genericRuntime.Instructions.Empty(), "generic subagent instructions must be populated synchronously")
+	require.Contains(t, toolNames(genericRuntime.Tools), "view")
+	require.Contains(t, toolNames(genericRuntime.Tools), "ls")
+	require.Contains(t, toolNames(genericRuntime.Tools), "search")
+	require.Contains(t, toolNames(genericRuntime.Tools), "fetch")
+
+	// 2. Custom subagent via buildCustomAgentPresetWithWorkingDir.
+	customDef := agentDefinition{
+		Name:         "auditor",
+		Description:  "Read-only auditor",
+		Model:        config.SelectedModel{Provider: "mock", Model: "mock-model"},
+		Tools:        []string{"view", "ls"},
+		Instructions: "Audit files only.",
+	}
+	custom, err := coord.buildCustomAgentPresetWithWorkingDir(t.Context(), customDef, "")
+	require.NoError(t, err)
+	customRuntime := custom.agent.Runtime()
+	require.False(t, customRuntime.Instructions.Empty(), "custom subagent instructions must be populated synchronously")
+	require.ElementsMatch(t, []string{"view", "ls"}, toolNames(customRuntime.Tools))
+
+	// 3. Generic task subagent built via agentToolWithSnapshot (used by UpdateModels).
+	promptTemplate, err := coderPrompt(prompt.WithWorkingDir(env.workingDir))
+	require.NoError(t, err)
+	agentTool, err := coord.agentToolWithSnapshot(t.Context(), promptTemplate, cfg.RuntimeSnapshot())
+	require.NoError(t, err)
+	refreshing, ok := agentTool.(*refreshingAgentTool)
+	require.True(t, ok)
+	require.NotNil(t, refreshing)
+	// Confirm UpdateModels' buildRuntimeGeneration also produces tools cleanly without pending readyWg work.
+	gen, err := coord.buildRuntimeGeneration(t.Context(), cfg.RuntimeSnapshot())
+	require.NoError(t, err)
+	require.Contains(t, toolNames(gen.installed.Tools), AgentToolName)
+}

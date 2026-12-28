@@ -32,6 +32,12 @@ type Topic struct {
 	Name         string
 	Description  string
 	Type         string
+	Source       string
+	Created      time.Time
+	Updated      time.Time
+	Session      string
+	Pinned       bool
+	AppliesTo    []string
 	ModifiedAt   time.Time
 }
 
@@ -97,6 +103,11 @@ func scanMemoryTopics(memory Memory) ([]Topic, error) {
 		directoryTopics, err := scanTopics(directory)
 		if err != nil {
 			return nil, err
+		}
+		if directory == memory.UserDirectory {
+			directoryTopics = slices.DeleteFunc(directoryTopics, func(topic Topic) bool {
+				return !appliesToWorkspace(topic.AppliesTo, memory.Workspace)
+			})
 		}
 		topics = append(topics, directoryTopics...)
 	}
@@ -175,17 +186,23 @@ func scanTopics(directory string) ([]Topic, error) {
 		if err != nil {
 			return nil
 		}
-		name, description, memoryType := parseFrontmatter(header)
-		if name == "" || description == "" {
+		meta := parseMetadata(header)
+		if meta.Name == "" || meta.Description == "" {
 			return nil
 		}
 		topics = append(topics, Topic{
 			directory:    directory,
 			relativePath: filepath.FromSlash(path),
 			Path:         filepath.Join(directory, filepath.FromSlash(path)),
-			Name:         oneLine(name, 120),
-			Description:  oneLine(description, 200),
-			Type:         oneLine(memoryType, 20),
+			Name:         oneLine(meta.Name, 120),
+			Description:  oneLine(meta.Description, 200),
+			Type:         oneLine(meta.Type, 20),
+			Source:       oneLine(meta.Source, 20),
+			Created:      meta.Created,
+			Updated:      meta.Updated,
+			Session:      oneLine(meta.Session, 200),
+			Pinned:       meta.Pinned,
+			AppliesTo:    meta.AppliesTo,
 			ModifiedAt:   info.ModTime(),
 		})
 		return nil
@@ -266,30 +283,8 @@ func readPrefix(root *os.Root, path string, maxLines, maxBytes int) ([]byte, boo
 }
 
 func parseFrontmatter(content []byte) (name, description, memoryType string) {
-	lines := strings.Split(string(content), "\n")
-	if len(lines) == 0 || strings.TrimSpace(lines[0]) != "---" {
-		return "", "", ""
-	}
-	for _, line := range lines[1:] {
-		line = strings.TrimSpace(line)
-		if line == "---" {
-			break
-		}
-		key, value, ok := strings.Cut(line, ":")
-		if !ok {
-			continue
-		}
-		value = strings.Trim(strings.TrimSpace(value), `"'`)
-		switch strings.TrimSpace(key) {
-		case "name":
-			name = value
-		case "description":
-			description = value
-		case "type":
-			memoryType = value
-		}
-	}
-	return name, description, memoryType
+	meta := parseMetadata(content)
+	return meta.Name, meta.Description, meta.Type
 }
 
 func queryWords(value string) map[string]bool {

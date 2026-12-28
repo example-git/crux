@@ -2786,6 +2786,21 @@ func (m *UI) handleDialogAction(action dialog.Action) tuiloop.Cmd {
 		if cmd := m.openDialog(msg.DialogID); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
+	case dialog.ActionSettingsEditMemory:
+		cmd, err := chat.BuildFileEditorCommand(context.Background(), chat.FileLinkTarget{Path: msg.TempPath})
+		if err != nil {
+			_ = os.Remove(msg.TempPath)
+			cmds = append(cmds, util.ReportError(err))
+		} else {
+			req := msg
+			execFn := tuiloop.ExecProcess
+			if m.fileEditorExec != nil {
+				execFn = m.fileEditorExec
+			}
+			cmds = append(cmds, execFn(cmd, func(err error) tuiloop.Msg {
+				return dialog.MemoryEditorFinishedMsg{Req: req, Err: err}
+			}))
+		}
 	case dialog.ActionSettingsSyncUI:
 		if msg.CompactMode != nil {
 			m.forceCompactMode = *msg.CompactMode

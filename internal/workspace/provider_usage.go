@@ -50,8 +50,9 @@ func (w *ClientWorkspace) PrepareProviderUsage(owner providerregistry.Registrati
 			return nil
 		}
 		if relayedLocal && a.store != nil {
+			capturedBase := a.configView()
 			usageConfig := func() *config.Config {
-				base := a.configView()
+				base := capturedBase
 				if base == nil || base.Providers == nil {
 					return base
 				}
@@ -76,11 +77,20 @@ func (w *ClientWorkspace) PrepareProviderUsage(owner providerregistry.Registrati
 				if err := validate(); err != nil {
 					return nil, err
 				}
-				usage, err := prepared(ctx)
-				if err != nil {
-					return nil, err
+				callCtx, cancel := context.WithCancel(ctx)
+				defer cancel()
+				if w.subCtx != nil {
+					stop := context.AfterFunc(w.subCtx, cancel)
+					defer stop()
+					if w.subCtx.Err() != nil {
+						cancel()
+					}
 				}
-				if err := validate(); err != nil {
+				usage, err := prepared(callCtx)
+				if authErr := validate(); authErr != nil {
+					return nil, authErr
+				}
+				if err != nil {
 					return nil, err
 				}
 				return usage, nil

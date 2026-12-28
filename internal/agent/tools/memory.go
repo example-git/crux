@@ -32,12 +32,13 @@ type MemoryListParams struct {
 }
 
 type MemoryUpsertParams struct {
-	Scope       string `json:"scope" description:"Memory scope: project or user"`
-	Topic       string `json:"topic" description:"Stable semantic topic ID using letters, numbers, hyphens, or underscores"`
-	Name        string `json:"name" description:"Human-readable memory title"`
-	Description string `json:"description" description:"Specific one-line relevance hook"`
-	Type        string `json:"type" description:"Memory type: user, feedback, project, or reference"`
-	Content     string `json:"content" description:"Durable memory body without frontmatter"`
+	Scope       string   `json:"scope" description:"Memory scope: project or user"`
+	Topic       string   `json:"topic" description:"Stable semantic topic ID using letters, numbers, hyphens, or underscores"`
+	Name        string   `json:"name" description:"Human-readable memory title"`
+	Description string   `json:"description" description:"Specific one-line relevance hook"`
+	Type        string   `json:"type" description:"Memory type: user, feedback, project, or reference"`
+	Content     string   `json:"content" description:"Durable memory body without frontmatter"`
+	AppliesTo   []string `json:"applies_to,omitempty" description:"User scope only: workspace paths or globs (e.g. ~/Downloads/**) this memory is limited to. Omit to keep the current setting; a memory with no patterns applies everywhere."`
 }
 
 type MemoryRemoveParams struct {
@@ -85,6 +86,9 @@ func NewMemoryUpsertTool(memory *automemory.Service) fantasy.AgentTool {
 				Description: params.Description,
 				Type:        params.Type,
 				Content:     params.Content,
+				Source:      automemory.SourceAgent,
+				Session:     GetSessionFromContext(ctx),
+				AppliesTo:   params.AppliesTo,
 			})
 			if err != nil {
 				return fantasy.NewTextErrorResponse(err.Error()), nil

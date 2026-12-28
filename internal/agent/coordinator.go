@@ -1337,7 +1337,7 @@ func (c *coordinator) buildAgentWithSnapshotAndWorkingDir(ctx context.Context, p
 	}
 
 	largeProviderCfg, _ := cfg.Providers.Get(large.ModelCfg.Provider)
-	result := NewSessionAgent(SessionAgentOptions{
+	opts := SessionAgentOptions{
 		beginAuxiliary:          c.beginAuxiliaryWork,
 		MCPRuntime:              mcp.For(c.cfg),
 		LargeModel:              large,
@@ -1360,7 +1360,45 @@ func (c *coordinator) buildAgentWithSnapshotAndWorkingDir(ctx context.Context, p
 		PlanModeTools:           nil,
 		Notify:                  c.notify,
 		RunComplete:             c.runComplete,
-	})
+	}
+
+	// Subagents are invoked immediately by callers (subagent_script, custom
+	// presets, continuations, UpdateModels) that never wait on coordinator's
+	// startup readyWg. Populate instructions and tools synchronously before
+	// returning so runSubAgent cannot snapshot an empty tool list (and so
+	// mid-session subagent launches never race with or poison readyWg).
+	if isSubAgent {
+		var (
+			instructions fantasy.Instructions
+			palettes     toolPalettes
+		)
+		g, initCtx := errgroup.WithContext(ctx)
+		g.Go(func() error {
+			built, err := promptTemplate.BuildInstructionsWithSnapshot(initCtx, large.ModelCfg.Provider, large.Model.Model(), c.cfg, snapshot)
+			if err != nil {
+				return err
+			}
+			instructions = applySubagentInstructions(built, true, agent.Instructions)
+			return nil
+		})
+		g.Go(func() error {
+			built, err := c.buildToolsWithSnapshotAndWorkingDir(initCtx, agent, true, snapshot, workingDirOverride)
+			if err != nil {
+				return err
+			}
+			palettes = built
+			return nil
+		})
+		if err := g.Wait(); err != nil {
+			return nil, err
+		}
+		opts.Instructions = instructions
+		opts.Tools = palettes.normal
+		opts.PlanModeTools = palettes.planMode
+		return NewSessionAgent(opts), nil
+	}
+
+	result := NewSessionAgent(opts)
 
 	// Readiness survives the short-lived request that started construction, but
 	// remains owned by this coordinator and is canceled and joined on close.
@@ -1369,14 +1407,14 @@ func (c *coordinator) buildAgentWithSnapshotAndWorkingDir(ctx context.Context, p
 		if err != nil {
 			return err
 		}
-		result.SetInstructions(applySubagentInstructions(instructions, isSubAgent, agent.Instructions))
+		result.SetInstructions(applySubagentInstructions(instructions, false, agent.Instructions))
 		return nil
 	}); err != nil {
 		return nil, err
 	}
 
 	if err := c.startReadiness(ctx, func(initCtx context.Context) error {
-		palettes, err := c.buildToolsWithSnapshotAndWorkingDir(initCtx, agent, isSubAgent, snapshot, workingDirOverride)
+		palettes, err := c.buildToolsWithSnapshotAndWorkingDir(initCtx, agent, false, snapshot, workingDirOverride)
 		if err != nil {
 			return err
 		}

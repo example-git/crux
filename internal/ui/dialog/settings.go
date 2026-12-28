@@ -37,6 +37,7 @@ const (
 	SettingsTabStorage
 	SettingsTabStats
 	SettingsTabPanels
+	SettingsTabMemory
 )
 
 var settingsTabLabels = []string{
@@ -46,6 +47,7 @@ var settingsTabLabels = []string{
 	"4 Storage",
 	"5 Stats",
 	"6 Panels",
+	"7 Memory",
 }
 
 // ActionOpenSettings opens the full-screen Settings dialog on a specific tab.
@@ -179,6 +181,9 @@ type Settings struct {
 	panelCursor int
 	panels      []settingsPanelEntry
 
+	// Tab 7: User & Project Memory Management.
+	mem memoryTabState
+
 	tabSpans   []termbuf.Rectangle
 	hoveredTab int
 
@@ -212,6 +217,9 @@ func (s *Settings) PointerAt(x, y int) bool {
 	}
 	if s.tab == SettingsTabTools {
 		return s.toolsPointerAt(x, y)
+	}
+	if s.tab == SettingsTabMemory {
+		return s.memoryPointerAt(x, y)
 	}
 	pt := image.Pt(x, y)
 	for _, span := range s.bodyRowSpans {
@@ -283,11 +291,12 @@ func NewSettings(com *common.Common, initialTab SettingsTab) *Settings {
 	s.input.CharLimit = 256
 
 	s.initToolsState(cfg)
+	s.initMemoryState()
 	s.panels = s.buildPanelEntries(cfg)
 
 	s.help = help.New()
 	s.help.Styles = com.Styles.Help
-	s.km.Tab = key.NewBinding(key.WithKeys("tab", "shift+tab", "1", "2", "3", "4", "5", "6"), key.WithHelp("tab/1-6", "tabs"))
+	s.km.Tab = key.NewBinding(key.WithKeys("tab", "shift+tab", "1", "2", "3", "4", "5", "6", "7"), key.WithHelp("tab/1-7", "tabs"))
 	s.km.Nav = key.NewBinding(key.WithKeys("up", "down", "k", "j"), key.WithHelp("↑/↓", "navigate"))
 	s.km.Select = key.NewBinding(key.WithKeys("enter", "space"), key.WithHelp("enter", "toggle/edit"))
 	s.km.Mode = key.NewBinding(key.WithKeys("m", "b", "w", "d"), key.WithHelp("b/w/d", "mode"))
@@ -339,11 +348,12 @@ func (s *Settings) buildPanelEntries(cfg *config.Config) []settingsPanelEntry {
 // ID implements [Dialog].
 func (*Settings) ID() string { return SettingsID }
 
-// InitialCmd starts asynchronous storage inspection and stats loading.
+// InitialCmd starts asynchronous storage inspection, stats, and memory loading.
 func (s *Settings) InitialCmd() tuiloop.Cmd {
 	s.storageLoading = true
 	s.statsLoading = true
-	return tuiloop.Batch(s.loadStorageCmd(), s.loadStatsCmd(s.statsAllProjects))
+	s.mem.loading = true
+	return tuiloop.Batch(s.loadStorageCmd(), s.loadStatsCmd(s.statsAllProjects), s.loadMemoryCmd())
 }
 
 func (s *Settings) currentDataDir() string {
@@ -411,6 +421,9 @@ func (s *Settings) loadStatsCmd(allProjects bool) tuiloop.Cmd {
 
 // ShortHelp implements [help.KeyMap].
 func (s *Settings) ShortHelp() []key.Binding {
+	if s.tab == SettingsTabMemory {
+		return []key.Binding{s.km.Tab, s.km.Nav, s.km.ToolsScope, s.km.Filter, s.km.Refresh, s.km.Close}
+	}
 	if s.tab == SettingsTabTools {
 		return []key.Binding{s.km.Tab, s.km.Nav, s.km.Select, s.km.Mode, s.km.ToolsScope, s.km.Filter, s.km.Close}
 	}
@@ -449,17 +462,27 @@ func (s *Settings) HandleMsg(msg tuiloop.Msg) Action {
 			s.statsScroll = max(0, s.statsScroll+delta)
 		case SettingsTabPanels:
 			s.panelScroll, s.panelCursor = applyWheelScroll(s.panelScroll, s.panelCursor, dir, capRows, len(s.panels))
+		case SettingsTabMemory:
+			s.handleMemoryWheel(dir)
 		}
 		return nil
+	}
+	if act, handled := s.handleMemoryMsg(msg); handled {
+		return act
 	}
 	switch m := msg.(type) {
 	case tuiloop.MouseMotionMsg:
 		s.hoveredTab = hitFullScreenTab(s.tabSpans, m.X, m.Y)
 		s.hoveredBodyRow = -1
-		if s.tab == SettingsTabTools {
+		switch s.tab {
+		case SettingsTabTools:
 			s.handleToolsHover(m.X, m.Y)
-		} else {
+		case SettingsTabMemory:
 			s.toolsHoveredRow = -1
+			s.handleMemoryHover(m.X, m.Y)
+		default:
+			s.toolsHoveredRow = -1
+			s.mem.hoveredRow = -1
 			pt := image.Pt(m.X, m.Y)
 			for _, span := range s.bodyRowSpans {
 				if !span.rect.Empty() && pt.In(span.rect) {
@@ -477,12 +500,16 @@ func (s *Settings) HandleMsg(msg tuiloop.Msg) Action {
 					s.input.Blur()
 				}
 				s.toolsFiltering = false
+				s.mem.inputMode = memoryInputNone
+				s.mem.confirmKind = memoryConfirmNone
 				s.tab = SettingsTab(idx)
 				s.errMsg = ""
 				return s.onTabActivated()
 			}
 			if s.tab == SettingsTabTools && !s.toolsFiltering {
 				s.handleToolsClick(m.X, m.Y)
+			} else if s.tab == SettingsTabMemory && !s.memoryCapturingKeys() {
+				return s.handleMemoryClick(m.X, m.Y)
 			} else if !s.editing {
 				pt := image.Pt(m.X, m.Y)
 				for _, span := range s.bodyRowSpans {
@@ -562,6 +589,9 @@ func (s *Settings) HandleMsg(msg tuiloop.Msg) Action {
 	if s.tab == SettingsTabTools && s.toolsFiltering {
 		return s.handleToolsKey(press)
 	}
+	if s.tab == SettingsTabMemory && s.memoryCapturingKeys() {
+		return s.handleMemoryKey(press)
+	}
 
 	if key.Matches(press, CloseKey) {
 		return ActionClose{}
@@ -594,6 +624,9 @@ func (s *Settings) HandleMsg(msg tuiloop.Msg) Action {
 	case "6":
 		s.tab = SettingsTabPanels
 		return s.onTabActivated()
+	case "7":
+		s.tab = SettingsTabMemory
+		return s.onTabActivated()
 	}
 
 	switch s.tab {
@@ -609,6 +642,8 @@ func (s *Settings) HandleMsg(msg tuiloop.Msg) Action {
 		return s.handleStatsKey(press)
 	case SettingsTabPanels:
 		return s.handlePanelsKey(press)
+	case SettingsTabMemory:
+		return s.handleMemoryKey(press)
 	}
 	return nil
 }
@@ -621,6 +656,15 @@ func (s *Settings) onTabActivated() Action {
 	if s.tab == SettingsTabStats && !s.statsLoading && s.statsData == nil {
 		s.statsLoading = true
 		return ActionCmd{Cmd: s.loadStatsCmd(s.statsAllProjects)}
+	}
+	if s.tab == SettingsTabMemory {
+		if !s.mem.loaded && !s.mem.loading {
+			s.mem.loading = true
+			return ActionCmd{Cmd: s.loadMemoryCmd()}
+		}
+		if cmd := s.prefetchSelectedMemoryCmd(); cmd != nil {
+			return ActionCmd{Cmd: cmd}
+		}
 	}
 	return nil
 }
@@ -974,6 +1018,8 @@ func (s *Settings) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cur
 
 	var banner string
 	switch {
+	case s.tab == SettingsTabMemory && s.memoryBannerText() != "":
+		banner = t.Dialog.SelectedItem.Render(ansi.Truncate(s.memoryBannerText(), max(10, g.innerWidth), "…"))
 	case s.confirmResetConfig:
 		banner = t.Dialog.SelectedItem.Render(ansi.Truncate("Reset global user config to defaults (existing files backed up to ~/.ai-cli/backups/)? [y/enter] Yes  [n/esc] Cancel", max(10, g.innerWidth), "…"))
 	case s.errMsg != "":
@@ -1005,6 +1051,8 @@ func (s *Settings) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cur
 		body = s.drawStatsTab(g.innerWidth, bodyHeight)
 	case SettingsTabPanels:
 		body = s.drawPanelsTab(g.innerWidth, bodyHeight, g.originX, bodyY)
+	case SettingsTabMemory:
+		body = s.drawMemoryTab(g.innerWidth, bodyHeight, g.originX, bodyY)
 	}
 	bodyBox := termstyle.NewStyle().Width(g.innerWidth).Height(bodyHeight).MaxHeight(bodyHeight).Render(body)
 

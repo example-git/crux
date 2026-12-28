@@ -248,6 +248,7 @@ func (s *Server) installHandler() {
 	p.SetUnencryptedHTTP2(true)
 	c := &controllerV1{backend: s.backend, server: s}
 	s.backend.SetClientLLMRelayFactory(c.clientLLMRelayForWorkspace)
+	s.backend.SetClientUsageFetcherFactory(c.clientUsageFetcherForWorkspace)
 	mux := http.NewServeMux()
 	route := func(pattern string, handler http.HandlerFunc) { mux.HandleFunc(pattern, s.authorizeRoute(handler)) }
 	route("GET /v1/health", c.handleGetHealth)
@@ -277,6 +278,9 @@ func (s *Server) installHandler() {
 	route("GET /v1/workspaces/{id}/storage", c.handleGetWorkspaceStorage)
 	route("POST /v1/workspaces/{id}/storage/cleanup", c.handlePostWorkspaceStorageCleanup)
 	route("GET /v1/workspaces/{id}/stats", c.handleGetWorkspaceStats)
+	route("GET /v1/workspaces/{id}/memory", c.handleGetWorkspaceMemory)
+	route("GET /v1/workspaces/{id}/memory/topic", c.handleGetWorkspaceMemoryTopic)
+	route("POST /v1/workspaces/{id}/memory", c.handlePostWorkspaceMemory)
 	route("POST /v1/workspaces/{id}/files/search", c.handlePostWorkspaceFileSearch)
 	route("POST /v1/workspaces/{id}/files/search/sessions/start", c.handlePostWorkspaceFileSearchSessionStart)
 	route("POST /v1/workspaces/{id}/files/search/sessions/begin", c.handlePostWorkspaceFileSearchSessionBegin)

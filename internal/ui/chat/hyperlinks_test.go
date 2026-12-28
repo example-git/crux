@@ -1,8 +1,10 @@
 package chat
 
 import (
+	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
@@ -48,7 +50,7 @@ func TestWrapOSC8URLs(t *testing.T) {
 	require.Equal(t, "file:///", WrapOSC8URLs("file:///"))
 
 	// Already-wrapped WrapOSC8FilePath output is not double-wrapped.
-	existing := WrapOSC8FilePath("main.go", "/Users/example/crush/main.go")
+	existing := WrapOSC8FilePath("main.go", filepath.Join(t.TempDir(), "main.go"))
 	require.Equal(t, existing, WrapOSC8URLs(existing))
 }
 
@@ -57,8 +59,15 @@ func TestWrapOSC8FilePath(t *testing.T) {
 	rel := WrapOSC8FilePath("internal/ui/model/ui.go", "internal/ui/model/ui.go")
 	require.Equal(t, "internal/ui/model/ui.go", rel)
 
-	abs := WrapOSC8FilePath("ui.go", "/Users/example/crush/internal/ui/model/ui.go")
-	require.Equal(t, ansi.SetHyperlink("file:///Users/example/crush/internal/ui/model/ui.go")+"ui.go"+ansi.ResetHyperlink(), abs)
+	absPath := filepath.Join(t.TempDir(), "internal", "ui", "model", "ui.go")
+	slashPath := filepath.ToSlash(absPath)
+	if !strings.HasPrefix(slashPath, "/") {
+		slashPath = "/" + slashPath
+	}
+	wantURI := (&url.URL{Scheme: "file", Path: slashPath}).String()
+	abs := WrapOSC8FilePath("ui.go", absPath)
+	require.Contains(t, wantURI, "file:///")
+	require.Equal(t, ansi.SetHyperlink(wantURI)+"ui.go"+ansi.ResetHyperlink(), abs)
 }
 
 func TestParseFileLinkTarget(t *testing.T) {
@@ -75,15 +84,17 @@ func TestParseFileLinkTarget(t *testing.T) {
 		want    FileLinkTarget
 		wantErr bool
 	}{
-		{name: "fragment L", raw: "file:///tmp/a.go#L42", want: FileLinkTarget{Path: "/tmp/a.go", Line: 42}},
-		{name: "fragment range", raw: "file:///tmp/a.go#L42-L58", want: FileLinkTarget{Path: "/tmp/a.go", Line: 42}},
-		{name: "fragment line col", raw: "file:///tmp/a.go#L42C10", want: FileLinkTarget{Path: "/tmp/a.go", Line: 42, Column: 10}},
-		{name: "fragment numeric col", raw: "file:///tmp/a.go#42:8", want: FileLinkTarget{Path: "/tmp/a.go", Line: 42, Column: 8}},
-		{name: "query line col", raw: "file:///tmp/a.go?line=19&col=4", want: FileLinkTarget{Path: "/tmp/a.go", Line: 19, Column: 4}},
-		{name: "path colon line", raw: "file:///tmp/a.go:77", want: FileLinkTarget{Path: "/tmp/a.go", Line: 77}},
-		{name: "path colon line col", raw: "file:///tmp/a.go:77:5", want: FileLinkTarget{Path: "/tmp/a.go", Line: 77, Column: 5}},
-		{name: "percent-encoded space", raw: "file:///tmp/my%20dir/a.go#L3", want: FileLinkTarget{Path: "/tmp/my dir/a.go", Line: 3}},
-		{name: "localhost", raw: "file://localhost/tmp/a.go#L12", want: FileLinkTarget{Path: "/tmp/a.go", Line: 12}},
+		{name: "fragment L", raw: "file:///tmp/a.go#L42", want: FileLinkTarget{Path: filepath.FromSlash("/tmp/a.go"), Line: 42}},
+		{name: "fragment range", raw: "file:///tmp/a.go#L42-L58", want: FileLinkTarget{Path: filepath.FromSlash("/tmp/a.go"), Line: 42}},
+		{name: "fragment line col", raw: "file:///tmp/a.go#L42C10", want: FileLinkTarget{Path: filepath.FromSlash("/tmp/a.go"), Line: 42, Column: 10}},
+		{name: "fragment numeric col", raw: "file:///tmp/a.go#42:8", want: FileLinkTarget{Path: filepath.FromSlash("/tmp/a.go"), Line: 42, Column: 8}},
+		{name: "query line col", raw: "file:///tmp/a.go?line=19&col=4", want: FileLinkTarget{Path: filepath.FromSlash("/tmp/a.go"), Line: 19, Column: 4}},
+		{name: "path colon line", raw: "file:///tmp/a.go:77", want: FileLinkTarget{Path: filepath.FromSlash("/tmp/a.go"), Line: 77}},
+		{name: "path colon line col", raw: "file:///tmp/a.go:77:5", want: FileLinkTarget{Path: filepath.FromSlash("/tmp/a.go"), Line: 77, Column: 5}},
+		{name: "percent-encoded space", raw: "file:///tmp/my%20dir/a.go#L3", want: FileLinkTarget{Path: filepath.FromSlash("/tmp/my dir/a.go"), Line: 3}},
+		{name: "localhost", raw: "file://localhost/tmp/a.go#L12", want: FileLinkTarget{Path: filepath.FromSlash("/tmp/a.go"), Line: 12}},
+		{name: "windows drive 3-slash", raw: "file:///C:/proj/a.go#L42", want: FileLinkTarget{Path: filepath.FromSlash("C:/proj/a.go"), Line: 42}},
+		{name: "windows drive 2-slash", raw: "file://C:/proj/a.go:77:5", want: FileLinkTarget{Path: filepath.FromSlash("C:/proj/a.go"), Line: 77, Column: 5}},
 		{name: "workspace relative", raw: "file://rel/file.go#L9", want: FileLinkTarget{Path: relFile, Line: 9}},
 		{name: "reject remote host", raw: "file://remote.example/share/file.go", wantErr: true},
 	}

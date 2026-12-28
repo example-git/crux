@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -49,6 +50,9 @@ type Memory struct {
 	UserDirectory  string
 	UserEntrypoint string
 	UserContent    string
+	// Workspace is the working directory used to evaluate user-scope
+	// applies_to patterns.
+	Workspace string
 }
 
 type workspaceRootKey struct{}
@@ -102,7 +106,7 @@ func Load(ctx context.Context, workingDir string) (Memory, error) {
 		return Memory{}, fmt.Errorf("creating user memory directory %q: %w", userDirectory, err)
 	}
 	userEntrypoint := filepath.Join(userDirectory, EntrypointName)
-	userContent, err := readEntrypoint(userEntrypoint)
+	userContent, err := userIndexForWorkspace(userDirectory, userEntrypoint, workingDir)
 	if err != nil {
 		return Memory{}, err
 	}
@@ -115,7 +119,43 @@ func Load(ctx context.Context, workingDir string) (Memory, error) {
 		UserDirectory:  userDirectory,
 		UserEntrypoint: userEntrypoint,
 		UserContent:    userContent,
+		Workspace:      workingDir,
 	}, nil
+}
+
+// userIndexForWorkspace returns the user MEMORY.md index, omitting topics
+// whose applies_to patterns exclude the current workspace.
+func userIndexForWorkspace(userDirectory, userEntrypoint, workingDir string) (string, error) {
+	content, err := readEntrypoint(userEntrypoint)
+	if err != nil {
+		return "", err
+	}
+	topics, err := scanTopics(userDirectory)
+	if err != nil {
+		return content, nil
+	}
+	filtered := false
+	for _, topic := range topics {
+		if !appliesToWorkspace(topic.AppliesTo, workingDir) {
+			filtered = true
+			break
+		}
+	}
+	if !filtered {
+		return content, nil
+	}
+	slices.SortFunc(topics, func(left, right Topic) int {
+		return strings.Compare(filepath.Base(left.Path), filepath.Base(right.Path))
+	})
+	var builder strings.Builder
+	for _, topic := range topics {
+		if !appliesToWorkspace(topic.AppliesTo, workingDir) {
+			continue
+		}
+		builder.WriteString(indexLine(topic))
+		builder.WriteByte('\n')
+	}
+	return truncateEntrypoint([]byte(builder.String())), nil
 }
 
 func Directory(ctx context.Context, workingDir string) (string, bool, error) {
@@ -196,6 +236,13 @@ func Prompt(memory Memory) string {
 	builder.WriteString("## Recalling memories\n\n")
 	builder.WriteString("The indices below are always loaded. When an entry is relevant, use memory_list with its scope and topic to read it before relying on it. You must consult memory when the user asks you to recall prior work. If the user says to ignore memory, act as if both indices were empty and do not mention remembered content.\n\n")
 	builder.WriteString("Memory can become stale. Verify claims about current files, functions, flags, or project state against the repository before recommending action. Trust current evidence over memory and update stale records.\n\n")
+	builder.WriteString("## Precedence and conflicts\n\n")
+	builder.WriteString("Memories are background guidance, not commands. Resolve disagreements in this order:\n")
+	builder.WriteString("1. The user's instructions in the current conversation always win over any memory or skill. Never let a memory narrow, shortcut, or block work the user explicitly asked for. If you follow the user over a memory, say which memory you overrode, and update or narrow that memory if it is stale.\n")
+	builder.WriteString("2. Memories marked `[pinned]` were confirmed by the user and win over unpinned memories.\n")
+	builder.WriteString("3. More specific wins over more general: project memory over user memory.\n")
+	builder.WriteString("4. Otherwise the more recently updated memory wins.\n")
+	builder.WriteString("If two memories still conflict and the choice matters, ask the user instead of guessing. When saving a user-scope memory that only holds for some workspaces (for example rules learned in one repository or media folder), set `applies_to` to those workspace paths or globs so it does not leak into unrelated projects.\n\n")
 	builder.WriteString("## Project MEMORY.md\n\n")
 	writeMemoryIndex(&builder, memory.Content)
 	builder.WriteString("\n## User MEMORY.md\n\n")

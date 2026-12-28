@@ -288,6 +288,27 @@ func TestDiscoverEmptyDir(t *testing.T) {
 	require.Empty(t, skills)
 }
 
+func TestDiscoverSkipsClaudeSyncedSkills(t *testing.T) {
+	t.Parallel()
+
+	claudeSkills := filepath.Join(t.TempDir(), ".claude", "skills")
+	localSkill := filepath.Join(claudeSkills, "my-local-skill")
+	syncedSkill := filepath.Join(claudeSkills, "synced", "org_user", "deep-research")
+	require.NoError(t, os.MkdirAll(localSkill, 0o755))
+	require.NoError(t, os.MkdirAll(syncedSkill, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(localSkill, "SKILL.md"), []byte("---\nname: my-local-skill\ndescription: Local skill.\n---\n# Local\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(syncedSkill, "SKILL.md"), []byte("---\nname: deep-research\ndescription: Cowork synced skill.\n---\n# Synced\n"), 0o644))
+
+	found, _ := DiscoverWithStates([]string{claudeSkills})
+	require.Len(t, found, 1)
+	require.Equal(t, "my-local-skill", found[0].Name)
+
+	// Explicit opt-in directly to a synced subdirectory still works.
+	explicit, _ := DiscoverWithStates([]string{syncedSkill})
+	require.Len(t, explicit, 1)
+	require.Equal(t, "deep-research", explicit[0].Name)
+}
+
 func TestDiscoverMissingPath(t *testing.T) {
 	t.Parallel()
 

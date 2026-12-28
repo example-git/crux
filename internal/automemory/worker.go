@@ -97,6 +97,21 @@ type memoryMutation struct {
 	Description string `json:"description"`
 	Type        string `json:"type"`
 	Content     string `json:"content"`
+	// Scope lets extraction target user scope; it requires CrossProjectReason.
+	Scope              string    `json:"scope,omitempty"`
+	CrossProjectReason string    `json:"cross_project_reason,omitempty"`
+	AppliesTo          *[]string `json:"applies_to,omitempty"`
+	// Files, Summary, and Suggestion describe an action="conflict" record.
+	Files      []string `json:"files,omitempty"`
+	Summary    string   `json:"summary,omitempty"`
+	Suggestion string   `json:"suggestion,omitempty"`
+
+	source         string
+	session        string
+	pinned         *bool
+	preserveSource bool
+	existing       []byte
+	existed        bool
 }
 
 func NewWorker(options WorkerOptions) (*Worker, error) {
@@ -290,7 +305,7 @@ func (w *Worker) extract(ctx context.Context, sessionID string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := w.apply(mutations); err != nil {
+	if err := w.applyExtraction(mutations, sessionID); err != nil {
 		return err
 	}
 	w.mu.Lock()
@@ -399,7 +414,8 @@ func (w *Worker) maybeDream(ctx context.Context, currentSessionID string) error 
 	if err != nil {
 		return err
 	}
-	prompt := consolidationPrompt(manifest+"\nComplete topic files for this maintenance batch:\n"+memoryContext, truncateUTF8Prefix(transcriptContext.String(), maxDreamInputBytes/2))
+	userContext := w.userMemoryContext(memoryContext)
+	prompt := consolidationPrompt(manifest+"\nComplete topic files for this maintenance batch:\n"+memoryContext+userContext, truncateUTF8Prefix(transcriptContext.String(), maxDreamInputBytes/2))
 	response, err := w.generate(ctx, "memory_consolidation", prompt, 8192)
 	if err != nil {
 		return err
@@ -411,7 +427,7 @@ func (w *Worker) maybeDream(ctx context.Context, currentSessionID string) error 
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := applyMemoryMutations(w.memory, mutations, reviewed); err != nil {
+	if _, err := applyMemoryMutationsWithOptions(w.memory, dreamMutations(mutations), applyOptions{snapshot: reviewedSnapshot(reviewed), source: SourceDream, session: currentSessionID, background: true, now: w.now}); err != nil {
 		return err
 	}
 	if err := atomicWrite(filepath.Join(w.memory.Directory, ".consolidate-next"), []byte(nextTopic), 0o600); err != nil {
@@ -428,9 +444,89 @@ func (w *Worker) manifest() (string, error) {
 	var builder strings.Builder
 	fmt.Fprintf(&builder, "Project memory slots: %d/%d occupied. Consolidate toward %d topics when near capacity.\n", len(topics), ProjectMemorySlots, ProjectMemorySlots*4/5)
 	for _, topic := range topics {
-		fmt.Fprintf(&builder, "- %s | type=%s | name=%s | description=%s\n", filepath.Base(topic.Path), topic.Type, topic.Name, topic.Description)
+		fmt.Fprintf(&builder, "- %s | type=%s | source=%s%s | name=%s | description=%s\n", filepath.Base(topic.Path), topic.Type, topicSource(topic), pinnedLabel(topic), topic.Name, topic.Description)
+	}
+	if userTopics := w.userTopics(); len(userTopics) > 0 {
+		builder.WriteString("\nUser-scope memory manifest (read-only for this maintenance; reference as user:<file>):\n")
+		for _, topic := range userTopics {
+			fmt.Fprintf(&builder, "- user:%s | type=%s | source=%s%s | name=%s | description=%s\n", filepath.Base(topic.Path), topic.Type, topicSource(topic), pinnedLabel(topic), topic.Name, topic.Description)
+		}
 	}
 	return builder.String(), nil
+}
+
+func topicSource(topic Topic) string {
+	if topic.Source == "" {
+		return SourceAgent
+	}
+	return topic.Source
+}
+
+func pinnedLabel(topic Topic) string {
+	if topic.Pinned {
+		return " | pinned"
+	}
+	return ""
+}
+
+func (w *Worker) userMemory() Memory {
+	return Memory{Directory: w.memory.UserDirectory, Entrypoint: w.memory.UserEntrypoint, Managed: true, Scope: ScopeUser}
+}
+
+// userTopics lists user-scope topics that apply to this worker's workspace.
+func (w *Worker) userTopics() []Topic {
+	if w.memory.UserDirectory == "" {
+		return nil
+	}
+	topics, err := scanTopics(w.memory.UserDirectory)
+	if err != nil {
+		return nil
+	}
+	return slices.DeleteFunc(topics, func(topic Topic) bool {
+		return !appliesToWorkspace(topic.AppliesTo, w.memory.Workspace)
+	})
+}
+
+// userMemoryContext supplies full bodies of user memories that overlap the
+// project memories under review so dreaming can report cross-scope conflicts.
+func (w *Worker) userMemoryContext(projectContext string) string {
+	var builder strings.Builder
+	for _, topic := range relevantTopics(w.userTopics(), projectContext, maxRelevantMemories) {
+		content, err := readTopic(topic)
+		if err != nil {
+			continue
+		}
+		if builder.Len() == 0 {
+			builder.WriteString("\nOverlapping user-scope memories (read-only; report contradictions as conflicts):\n")
+		}
+		fmt.Fprintf(&builder, "<memory file=%q>\n%s\n</memory>\n", userFilePrefix+filepath.Base(topic.Path), content)
+	}
+	return builder.String()
+}
+
+// dreamMutations converts any attempt to modify user-scope memory into a
+// conflict record; dreaming may only change project scope.
+func dreamMutations(mutations []memoryMutation) []memoryMutation {
+	out := make([]memoryMutation, 0, len(mutations))
+	for _, mutation := range mutations {
+		if strings.HasPrefix(mutation.File, userFilePrefix) && mutation.Action != "conflict" {
+			summary := fmt.Sprintf("Dream consolidation proposed to %s user memory %s", mutation.Action, strings.TrimPrefix(mutation.File, userFilePrefix))
+			if mutation.Description != "" {
+				summary += ": " + mutation.Description
+			}
+			out = append(out, memoryMutation{Action: "conflict", Files: []string{mutation.File}, Summary: summary, Suggestion: mutation.Action})
+			continue
+		}
+		out = append(out, mutation)
+	}
+	return out
+}
+
+func reviewedSnapshot(reviewed map[string]string) map[string]string {
+	if reviewed == nil {
+		return map[string]string{}
+	}
+	return reviewed
 }
 
 func (w *Worker) relatedMemoryContext(query string) (string, error) {
@@ -445,6 +541,13 @@ func (w *Worker) relatedMemoryContext(query string) (string, error) {
 			continue
 		}
 		fmt.Fprintf(&builder, "<memory file=%q>\n%s\n</memory>\n", filepath.Base(topic.Path), content)
+	}
+	for _, topic := range relevantTopics(w.userTopics(), query, maxRelevantMemories) {
+		content, readErr := readTopic(topic)
+		if readErr != nil {
+			continue
+		}
+		fmt.Fprintf(&builder, "<memory file=%q scope=\"user\">\n%s\n</memory>\n", filepath.Base(topic.Path), content)
 	}
 	return builder.String(), nil
 }
@@ -488,7 +591,53 @@ func (w *Worker) memoryContext(limit int) (string, map[string]string, string, er
 }
 
 func (w *Worker) apply(mutations []memoryMutation) error {
-	return applyMemoryMutations(w.memory, mutations)
+	return w.applyExtraction(mutations, "")
+}
+
+const crossProjectReasonLabel = "Why this applies across projects:"
+
+// applyExtraction routes extraction mutations. User scope requires an explicit
+// cross-project justification; otherwise the memory is kept in project scope.
+func (w *Worker) applyExtraction(mutations []memoryMutation, sessionID string) error {
+	var project, user []memoryMutation
+	for _, mutation := range mutations {
+		if mutation.Action == "conflict" || mutation.Scope != string(ScopeUser) || w.memory.UserDirectory == "" {
+			mutation.Scope = ""
+			project = append(project, mutation)
+			continue
+		}
+		reason := oneLine(mutation.CrossProjectReason, 300)
+		if reason == "" {
+			mutation.Scope = ""
+			mutation.AppliesTo = nil
+			project = append(project, mutation)
+			continue
+		}
+		if mutation.Action == "upsert" {
+			mutation.Content = withCrossProjectReason(mutation.Content, reason)
+		}
+		user = append(user, mutation)
+	}
+	opts := applyOptions{source: SourceExtraction, session: sessionID, background: true, now: w.now}
+	if len(project) > 0 {
+		if _, err := applyMemoryMutationsWithOptions(w.memory, project, opts); err != nil {
+			return err
+		}
+	}
+	if len(user) > 0 {
+		if _, err := applyMemoryMutationsWithOptions(w.userMemory(), user, opts); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func withCrossProjectReason(content, reason string) string {
+	lines := strings.Split(strings.TrimSpace(content), "\n")
+	lines = slices.DeleteFunc(lines, func(line string) bool {
+		return strings.HasPrefix(strings.TrimSpace(line), crossProjectReasonLabel)
+	})
+	return strings.TrimSpace(strings.Join(lines, "\n")) + "\n\n" + crossProjectReasonLabel + " " + reason
 }
 
 func parseMutations(response string) ([]memoryMutation, error) {
@@ -525,11 +674,11 @@ func boundedTranscript(turns []Turn) string {
 }
 
 func extractionPrompt(manifest, relatedMemories, transcript string) string {
-	return "Analyze only the recent conversation below for durable memories. Before proposing any mutation, inspect the target project scope's existing memory manifest and the supplied full content of related memories. If a related memory exists and remains relevant, upsert that same file, preserving its useful details while adding the new durable information instead of creating a duplicate. Delete an existing memory when the conversation establishes that it is no longer relevant, stale, or superseded. Create a new topic only when no related memory exists. Each project has a hard limit of 50 memory slots. Keep MEMORY.md as a compact index of short titles and relevance hooks pointing to detailed topic files. Consolidate related facts in existing topic files instead of creating one memory per fact. At capacity, update existing topics or merge related topics and delete the superseded files before adding another; never discard useful details merely to free a slot. Do not save code structure, paths, architecture, Git history, secrets, debugging recipes represented in code, or current task state. Save user preferences/role, feedback with reasons, non-derivable project decisions/motivations/deadlines, and external references. Return JSON only in this schema: {\"memories\":[{\"file\":\"semantic-name.md\",\"action\":\"upsert|delete\",\"name\":\"title\",\"description\":\"specific relevance hook\",\"type\":\"user|feedback|project|reference\",\"content\":\"durable body\"}]}. Return {\"memories\":[]} when nothing qualifies.\n\nExisting memory manifest:\n" + manifest + "\nFull content for related memories:\n" + relatedMemories + "\nRecent conversation:\n" + transcript
+	return "Analyze only the recent conversation below for durable memories. Before proposing any mutation, inspect the target project scope's existing memory manifest and the supplied full content of related memories. If a related memory exists and remains relevant, upsert that same file, preserving its useful details while adding the new durable information instead of creating a duplicate. Delete an existing memory when the conversation establishes that it is no longer relevant, stale, or superseded. Create a new topic only when no related memory exists. Each project has a hard limit of 50 memory slots. Keep MEMORY.md as a compact index of short titles and relevance hooks pointing to detailed topic files. Consolidate related facts in existing topic files instead of creating one memory per fact. At capacity, update existing topics or merge related topics and delete the superseded files before adding another; never discard useful details merely to free a slot. Do not save code structure, paths, architecture, Git history, secrets, debugging recipes represented in code, or current task state. Save user preferences/role, feedback with reasons, non-derivable project decisions/motivations/deadlines, and external references. Memories go to project scope by default. Only set \"scope\":\"user\" when the memory genuinely holds across every project the user works on, and then you must give a concrete \"cross_project_reason\"; without one it is saved to project scope. If a user-scope rule only holds for certain workspaces, add \"applies_to\" with those workspace paths or globs. Memories marked source=user or pinned were confirmed by the user: never rewrite or delete them; if the conversation contradicts one, return a conflict record instead. Return JSON only in this schema: {\"memories\":[{\"file\":\"semantic-name.md\",\"action\":\"upsert|delete\",\"name\":\"title\",\"description\":\"specific relevance hook\",\"type\":\"user|feedback|project|reference\",\"content\":\"durable body\",\"scope\":\"project|user (optional)\",\"cross_project_reason\":\"required for user scope\",\"applies_to\":[\"optional workspace globs\"]},{\"action\":\"conflict\",\"files\":[\"a.md\",\"user:b.md\"],\"summary\":\"what contradicts what\",\"suggestion\":\"keep_a|keep_b|merge|narrow\"}]}. Return {\"memories\":[]} when nothing qualifies.\n\nExisting memory manifest:\n" + manifest + "\nFull content for related memories:\n" + relatedMemories + "\nRecent conversation:\n" + transcript
 }
 
 func consolidationPrompt(memories, transcripts string) string {
-	return "Consolidate the memory files using recent cross-session signal. First inspect the current target-scope memories before proposing any mutation. Merge duplicates by updating the best existing topic, correct contradictions, remove memories that are no longer relevant, stale, or superseded, preserve useful reasons and applicability, and keep each topic focused. Each project has a hard limit of 50 memory slots. Keep MEMORY.md as a compact index of short titles and relevance hooks pointing to detailed topic files. Consolidate related facts in existing topic files instead of creating one memory per fact. At capacity, update existing topics or merge related topics and delete the superseded files before adding another; never discard useful details merely to free a slot. When near or above capacity, actively merge overlapping topics toward 40 occupied slots, preserving useful detail in the retained files. Update or delete only topics whose complete content is supplied in this batch; the manifest alone is not enough. Return no mutations if no evidence-based merge or removal is appropriate. Do not create activity logs or copy repository-derived facts. Return JSON only using the same mutation schema: {\"memories\":[{\"file\":\"semantic-name.md\",\"action\":\"upsert|delete\",\"name\":\"title\",\"description\":\"specific relevance hook\",\"type\":\"user|feedback|project|reference\",\"content\":\"durable body\"}]}. Return {\"memories\":[]} if no changes are needed.\n\nCurrent memories:\n" + memories + "\nRecent session excerpts:\n" + transcripts
+	return "Consolidate the memory files using recent cross-session signal. First inspect the current target-scope memories before proposing any mutation. Merge duplicates by updating the best existing topic, correct contradictions, remove memories that are no longer relevant, stale, or superseded, preserve useful reasons and applicability, and keep each topic focused. Each project has a hard limit of 50 memory slots. Keep MEMORY.md as a compact index of short titles and relevance hooks pointing to detailed topic files. Consolidate related facts in existing topic files instead of creating one memory per fact. At capacity, update existing topics or merge related topics and delete the superseded files before adding another; never discard useful details merely to free a slot. When near or above capacity, actively merge overlapping topics toward 40 occupied slots, preserving useful detail in the retained files. Update or delete only topics whose complete content is supplied in this batch; the manifest alone is not enough. Return no mutations if no evidence-based merge or removal is appropriate. Do not create activity logs or copy repository-derived facts. You may only change project-scope topics. Merge or remove a topic yourself only when it is an unpinned duplicate or clearly superseded within project scope. User-scope memories (user:<file>) are read-only here. Never rewrite or delete topics marked pinned or source=user. For any contradiction that involves a user-scope memory, a pinned memory, or a source=user memory, or any contradiction where the right answer is a judgement call, emit a conflict record and leave the files unchanged. Return JSON only using the same mutation schema: {\"memories\":[{\"file\":\"semantic-name.md\",\"action\":\"upsert|delete\",\"name\":\"title\",\"description\":\"specific relevance hook\",\"type\":\"user|feedback|project|reference\",\"content\":\"durable body\"},{\"action\":\"conflict\",\"files\":[\"a.md\",\"user:b.md\"],\"summary\":\"what contradicts what\",\"suggestion\":\"keep_a|keep_b|merge|narrow\"}]}. Return {\"memories\":[]} if no changes are needed.\n\nCurrent memories:\n" + memories + "\nRecent session excerpts:\n" + transcripts
 }
 
 func acquireDreamLock(path string, previous, now time.Time) (time.Time, bool, error) {

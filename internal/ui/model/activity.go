@@ -82,6 +82,11 @@ func activityStatusLabel(status proto.CodebaseIndexStatus) string {
 	if status.MemoryActivity != "" {
 		labels = append(labels, "memory "+status.MemoryActivity)
 	}
+	if status.MemoryConflicts == 1 {
+		labels = append(labels, "⚠ 1 memory conflict")
+	} else if status.MemoryConflicts > 1 {
+		labels = append(labels, fmt.Sprintf("⚠ %d memory conflicts", status.MemoryConflicts))
+	}
 	return strings.Join(labels, "  ")
 }
 

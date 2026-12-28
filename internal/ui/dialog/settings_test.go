@@ -23,6 +23,7 @@ type settingsFieldWrite struct {
 type settingsTestWorkspace struct {
 	workspace.Workspace
 	cfg          *config.Config
+	workDir      string
 	writes       []settingsFieldWrite
 	compactCalls []struct {
 		scope config.Scope
@@ -32,6 +33,10 @@ type settingsTestWorkspace struct {
 
 func (w *settingsTestWorkspace) Config() *config.Config {
 	return w.cfg
+}
+
+func (w *settingsTestWorkspace) WorkingDir() string {
+	return w.workDir
 }
 
 func (w *settingsTestWorkspace) SetConfigField(scope config.Scope, field string, value any) error {
@@ -96,7 +101,7 @@ func TestSettingsTabSwitchingAndDraw(t *testing.T) {
 	})
 
 	area := termbuf.Rect(0, 0, 120, 40)
-	for i, keyStr := range []string{"1", "2", "3", "4", "5", "6"} {
+	for i, keyStr := range []string{"1", "2", "3", "4", "5", "6", "7"} {
 		dlg.HandleMsg(tuiloop.KeyPressMsg{Code: rune(keyStr[0]), Text: keyStr})
 		require.Equal(t, SettingsTab(i), dlg.tab)
 		scr := termbuf.NewScreenBuffer(120, 40)
@@ -108,7 +113,7 @@ func TestSettingsTabSwitchingAndDraw(t *testing.T) {
 	// Clicking tab headers switches tabs and PointerAt marks tab targets.
 	scr := termbuf.NewScreenBuffer(160, 50)
 	dlg.Draw(scr, termbuf.Rect(0, 0, 160, 50))
-	require.Len(t, dlg.tabSpans, 6)
+	require.Len(t, dlg.tabSpans, 7)
 	target := dlg.tabSpans[int(SettingsTabTools)]
 	require.True(t, dlg.PointerAt(target.Min.X, target.Min.Y))
 	dlg.HandleMsg(tuiloop.MouseClickMsg{X: target.Min.X, Y: target.Min.Y, Button: termbuf.MouseLeft})

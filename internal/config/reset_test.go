@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -71,7 +72,11 @@ func TestResetGlobalUserConfigBacksUpAllDistinctFilesAndRemovesOriginals(t *test
 		p := filepath.Join(res.BackupDir, name)
 		info, err := os.Stat(p)
 		require.NoError(t, err)
-		require.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+		if runtime.GOOS == "windows" {
+			require.Equal(t, os.FileMode(0o600), info.Mode().Perm()&0o600)
+		} else {
+			require.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+		}
 		got, err := os.ReadFile(p)
 		require.NoError(t, err)
 		require.Equal(t, want, string(got))

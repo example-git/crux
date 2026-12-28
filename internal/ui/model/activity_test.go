@@ -44,6 +44,8 @@ func TestActivityStatusLabel(t *testing.T) {
 	}))
 	require.Equal(t, "index ready", activityStatusLabel(proto.CodebaseIndexStatus{State: "ready"}))
 	require.Equal(t, "index ready, refreshing 12/40", activityStatusLabel(proto.CodebaseIndexStatus{State: "indexing", Serving: true, FilesProcessed: 12, FilesTotal: 40}))
+	require.Equal(t, "⚠ 1 memory conflict", activityStatusLabel(proto.CodebaseIndexStatus{MemoryConflicts: 1}))
+	require.Equal(t, "index ready  ⚠ 3 memory conflicts", activityStatusLabel(proto.CodebaseIndexStatus{State: "ready", MemoryConflicts: 3}))
 }
 
 func TestIndexLoginRequiredInEditorFrame(t *testing.T) {

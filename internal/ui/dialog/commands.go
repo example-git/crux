@@ -576,6 +576,7 @@ func (c *Commands) defaultCommands() []*CommandItem {
 	// this menu (no key combos; the bottom bar is out of space).
 	commands = append(commands,
 		NewCommandItem(c.com.Styles, "settings", "Settings & Statistics", "alt+,", ActionOpenSettings{Tab: SettingsTabGeneral}).WithAliases("prefs", "preferences", "config"),
+		NewCommandItem(c.com.Styles, "memory", "Memory Management & Conflicts", "", ActionOpenSettings{Tab: SettingsTabMemory}).WithAliases("memories", "conflicts"),
 		NewCommandItem(c.com.Styles, "tool_policy", "Tool Whitelist & Blacklist", "", ActionOpenSettings{Tab: SettingsTabTools}).WithAliases("tools", "whitelist", "blacklist"),
 		NewCommandItem(c.com.Styles, "connections", "Server & Connections", "alt+c", ActionOpenServerConnections{Tab: ServerTabConnections}).WithAliases("remote", "connect", "connections"),
 		NewCommandItem(c.com.Styles, "switch_workspace", "Switch Workspace (Local / Remote)", "", ActionOpenServerConnections{Tab: ServerTabWorkspaces}).WithAliases("switch", "workspace"),

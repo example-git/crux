@@ -117,10 +117,18 @@ func TestToolPaletteLeanBaselineAndModeAutoInclusion(t *testing.T) {
 	starSet := sa.filterStepToolsForPalette("sess-star", fullCatalog, fullCatalog, starCfg, starOpts, Model{}, session.ModeDefault, false)
 	require.Len(t, starSet, len(fullCatalog))
 
-	// Sessions without tool_palette (subagents / mock tests) activate all permitted tools.
-	noPalette := []fantasy.AgentTool{dummyTool("view"), dummyTool("fetch"), dummyTool("custom_mock")}
-	full := sa.filterStepToolsForPalette("sess-sub", noPalette, noPalette, cfg, opts, Model{}, session.ModeDefault, false)
-	require.ElementsMatch(t, []string{"view", "fetch", "custom_mock"}, toolNames(full))
+	// Sessions without tool_palette (subagents / mock tests) activate all permitted tools
+	// even when DefaultActiveTools is configured or the model has a small context window.
+	noPalette := []fantasy.AgentTool{dummyTool("view"), dummyTool("fetch"), dummyTool("lsp_symbols"), dummyTool("bash")}
+	subOpts := &config.Options{
+		DefaultActiveTools: []string{"edit", config.ToolPaletteName},
+		BlockedTools:       []string{"bash"},
+	}
+	subCfg := &config.Config{Options: subOpts}
+	smallModel := Model{}
+	smallModel.CatalogModel.ContextWindow = 32 * 1024
+	full := sa.filterStepToolsForPalette("sess-sub", noPalette, noPalette, subCfg, subOpts, smallModel, session.ModeDefault, false)
+	require.ElementsMatch(t, []string{"view", "fetch", "lsp_symbols"}, toolNames(full))
 }
 
 func TestToolPaletteAutoEnablesMidSessionMCP(t *testing.T) {

@@ -35,6 +35,10 @@ These are always available without user configuration.
 
 ## Existing Builtin Skills
 
-| Skill         | Directory              | Description              |
-| ------------- | ---------------------- | ------------------------ |
-| `crux-config` | `builtin/crux-config/` | Crux configuration help |
+| Skill | Directory | Description |
+| --- | --- | --- |
+| `crux-config` | `builtin/crux-config/` | Crux configuration (`cruxrc` / `crux.json`, hooks, options, permissions) |
+| `crux-ui-info` | `builtin/crux-ui-info/` | UI preview server screenshot and control API |
+| `custom-agents` | `builtin/custom-agents/` | Creating and configuring custom subagent definitions |
+| `imagegen` | `builtin/imagegen/` | Native raster image generation and editing |
+| `subagent-scripting` | `builtin/subagent-scripting/` | Programmatic subagent orchestration (`subagent_script` / `crux subagent`) |

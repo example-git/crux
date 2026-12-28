@@ -365,5 +365,23 @@ func (peer *peerChannel) executeLLMCall(ctx context.Context, workspaceID string,
 				CompactionResult: result,
 			},
 		})
+	case proto.PeerLLMOpProviderUsage:
+		localID := start.LocalProviderID
+		if localID == "" {
+			localID = start.ProviderID
+		}
+		usage, err := store.FetchRelayedProviderUsage(ctx, start.ProviderID, localID, start.ExpectedDefinitionDigest, start.ExpectedAuthKind, start.ExpectedAccountID, start.ExpectedCredentialID)
+		if err != nil {
+			peer.sendLLMError(workspaceID, start.RequestID, err)
+			return
+		}
+		_ = peer.enqueue(peerChannelWrite{
+			workspaceID: workspaceID,
+			messageType: proto.PeerTypeLLMCallResult,
+			payload: proto.PeerLLMCallResult{
+				RequestID: start.RequestID,
+				Usage:     usage,
+			},
+		})
 	}
 }

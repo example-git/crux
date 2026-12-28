@@ -13,6 +13,7 @@ import (
 	"github.com/example-git/crux/internal/agent"
 	mcptools "github.com/example-git/crux/internal/agent/tools/mcp"
 	"github.com/example-git/crux/internal/app"
+	"github.com/example-git/crux/internal/automemory"
 	"github.com/example-git/crux/internal/codebaseindex"
 	"github.com/example-git/crux/internal/commands"
 	"github.com/example-git/crux/internal/config"
@@ -618,6 +619,7 @@ func (w *AppWorkspace) CodebaseIndexStatus(ctx context.Context) (proto.CodebaseI
 	}
 	result := codebaseIndexStatusProto(w.store.Config().Tools.CodebaseSearch, status)
 	result.MemoryActivity = agent.AutoMemoryActivity(coordinator)
+	result.MemoryConflicts = automemory.NewServiceForStore(w.store).ConflictCount(ctx)
 	return result, nil
 }
 
