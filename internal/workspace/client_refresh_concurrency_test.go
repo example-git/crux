@@ -75,22 +75,22 @@ func TestClientOAuthRefreshAcrossWorkspacesThroughTLS(t *testing.T) {
 					case isPut:
 						puts.Add(1)
 						if losePut.Swap(false) {
-							dropped.Store(envelope.MessageID, struct{}{})
+							dropped.Store(envelope.MessageID, true)
 						}
 					case envelope.Type == proto.PeerTypeProviderRefreshCompleted:
 						completions.Add(1)
 						if loseCompletion.Swap(false) {
-							dropped.Store(envelope.MessageID, struct{}{})
+							dropped.Store(envelope.MessageID, false)
 						}
 					}
 					return workspaceChannelProxyDecision{}
 				}
 				if mode == "lost-acknowledgements" && envelope.Type == proto.PeerTypeRunCompleted {
-					return workspaceChannelProxyDecision{drop: true}
+					return workspaceChannelProxyDecision{drop: true, close: true}
 				}
 				if envelope.Type == proto.PeerTypeAcknowledgement {
-					if _, ok := dropped.LoadAndDelete(envelope.ReplyTo); ok {
-						return workspaceChannelProxyDecision{drop: true, close: true}
+					if closeOnDrop, ok := dropped.LoadAndDelete(envelope.ReplyTo); ok {
+						return workspaceChannelProxyDecision{drop: true, close: closeOnDrop.(bool)}
 					}
 				}
 				return workspaceChannelProxyDecision{}
