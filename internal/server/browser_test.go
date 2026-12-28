@@ -18,6 +18,7 @@ import (
 func TestBrowserConfinesPathsAndSkipsSymlinks(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	root := t.TempDir()
 	child := filepath.Join(root, "child")
 	require.NoError(t, os.Mkdir(child, 0o700))
@@ -52,6 +53,7 @@ func TestBrowserConfinesPathsAndSkipsSymlinks(t *testing.T) {
 func TestBrowserUsesMostSpecificWorkspaceRoot(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	parent := t.TempDir()
 	root := filepath.Join(parent, "root")
 	require.NoError(t, os.Mkdir(root, 0o700))
@@ -84,6 +86,7 @@ func TestOpenedWorkspaceDirectoryIsRejectedAfterPathSwap(t *testing.T) {
 func TestBrowserListingIsBoundedAndSorted(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	root := t.TempDir()
 	for i := 0; i < maxBrowserEntries+10; i++ {
 		require.NoError(t, os.Mkdir(filepath.Join(root, fmt.Sprintf("dir-%04d", maxBrowserEntries+10-i)), 0o700))
@@ -102,6 +105,7 @@ func TestBrowserListingIsBoundedAndSorted(t *testing.T) {
 func TestRemoteWorkspacePathsAreRejectedBeforeBackendAccess(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	root := t.TempDir()
 	outside := t.TempDir()
 	server := NewServer(nil, "tcp", "0.0.0.0:9090")

@@ -32,6 +32,10 @@ type fakeEnv struct {
 
 func initTestConfig(t *testing.T, workingDir string) *config.ConfigStore {
 	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("AI_CLI_DIR", t.TempDir())
 	t.Setenv("CRUX_GLOBAL_CONFIG", t.TempDir())
 	t.Setenv("CRUX_GLOBAL_DATA", t.TempDir())
 	t.Setenv("CRUX_CACHE_DIR", t.TempDir())

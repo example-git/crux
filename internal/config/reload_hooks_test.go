@@ -24,8 +24,13 @@ func TestReloadFromDisk_CompilesHookMatchers(t *testing.T) {
 	// developer's real global config, which may define its own hooks.
 	isolated := t.TempDir()
 	t.Setenv("HOME", isolated)
+	t.Setenv("USERPROFILE", isolated)
+	t.Setenv("LOCALAPPDATA", filepath.Join(isolated, "AppData", "Local"))
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(isolated, ".config"))
 	t.Setenv("XDG_DATA_HOME", filepath.Join(isolated, ".local", "share"))
+	t.Setenv("CRUX_GLOBAL_CONFIG", filepath.Join(isolated, ".config", "crux"))
+	t.Setenv("CRUX_GLOBAL_DATA", filepath.Join(isolated, ".local", "share", "crux"))
+	t.Setenv("CRUX_CACHE_DIR", filepath.Join(isolated, ".cache", "crux"))
 
 	workDir := t.TempDir()
 	dataDir := t.TempDir()
@@ -74,8 +79,13 @@ func assertHookFilters(t *testing.T, store *config.ConfigStore) {
 func TestSetConfigFieldReloadPreservesHookMatcherFiltering(t *testing.T) {
 	isolated := t.TempDir()
 	t.Setenv("HOME", isolated)
+	t.Setenv("USERPROFILE", isolated)
+	t.Setenv("LOCALAPPDATA", filepath.Join(isolated, "AppData", "Local"))
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(isolated, ".config"))
 	t.Setenv("XDG_DATA_HOME", filepath.Join(isolated, ".local", "share"))
+	t.Setenv("CRUX_GLOBAL_CONFIG", filepath.Join(isolated, ".config", "crux"))
+	t.Setenv("CRUX_GLOBAL_DATA", filepath.Join(isolated, ".local", "share", "crux"))
+	t.Setenv("CRUX_CACHE_DIR", filepath.Join(isolated, ".cache", "crux"))
 
 	workDir := t.TempDir()
 	dataDir := t.TempDir()

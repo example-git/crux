@@ -30,6 +30,10 @@ func (c *notificationTestCoordinator) DeliverTaskNotification(ctx context.Contex
 func notificationTestApp(t *testing.T, deliver func(context.Context, managedtask.Notification, func(), func()) error) *App {
 	t.Helper()
 	root := t.TempDir()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("AI_CLI_DIR", filepath.Join(home, "accounts"))
 	t.Setenv("CRUX_GLOBAL_CONFIG", t.TempDir())
 	t.Setenv("CRUX_GLOBAL_DATA", t.TempDir())
 	t.Setenv("CRUX_CACHE_DIR", t.TempDir())

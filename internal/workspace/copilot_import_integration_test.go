@@ -47,6 +47,7 @@ func TestCopilotImportThroughTLS(t *testing.T) {
 				writeSource(clientHome, "synthetic-client-github")
 			}
 			t.Setenv("HOME", serverHome)
+			t.Setenv("USERPROFILE", serverHome)
 			t.Setenv("LOCALAPPDATA", serverHome)
 			configuration := `{"providers":{"initial":{"id":"initial","type":"openai-compat","api_key":"synthetic-initial","base_url":"https://initial.invalid/v1","models":[{"id":"fixture","name":"Fixture"}]},"copilot":{"owner":{"type":"core","construction":"integrated-copilot"},"models":[{"id":"fixture","name":"Fixture"}]}},"models":{"large":{"provider":"initial","model":"fixture"},"small":{"provider":"initial","model":"fixture"}}}`
 			require.NoError(t, os.WriteFile(filepath.Join(os.Getenv("CRUX_GLOBAL_CONFIG"), "crux.json"), []byte(configuration), 0o600))
@@ -157,6 +158,7 @@ func TestCopilotImportThroughTLS(t *testing.T) {
 			t.Setenv("CRUX_GLOBAL_DATA", clientData)
 			t.Setenv("CRUX_CACHE_DIR", t.TempDir())
 			t.Setenv("HOME", clientHome)
+			t.Setenv("USERPROFILE", clientHome)
 			t.Setenv("LOCALAPPDATA", clientHome)
 			require.NoError(t, os.WriteFile(filepath.Join(clientConfig, "crux.json"), []byte(configuration), 0o600))
 			store, err := config.Load(t.TempDir(), t.TempDir(), false)
@@ -180,6 +182,7 @@ func TestCopilotImportThroughTLS(t *testing.T) {
 			// Change process-global HOME only after capturing the client's runtime.
 			// A receiver/global-environment substitution must use the wrong file.
 			t.Setenv("HOME", serverHome)
+			t.Setenv("USERPROFILE", serverHome)
 			t.Setenv("LOCALAPPDATA", serverHome)
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()

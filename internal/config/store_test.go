@@ -703,7 +703,7 @@ func TestConfigStaleness_DetectsFileContentChange(t *testing.T) {
 	store.captureStalenessSnapshot([]string{configPath})
 
 	// Modify the file
-	time.Sleep(10 * time.Millisecond) // Ensure different mtime
+	time.Sleep(50 * time.Millisecond) // Ensure different mtime
 	require.NoError(t, os.WriteFile(configPath, []byte(`{"debug": true}`), 0o600))
 
 	result := store.ConfigStaleness()
@@ -750,7 +750,7 @@ func TestConfigStaleness_DetectsNewFile(t *testing.T) {
 	store.captureStalenessSnapshot([]string{configPath})
 
 	// Now create the file
-	time.Sleep(10 * time.Millisecond)
+	time.Sleep(50 * time.Millisecond)
 	require.NoError(t, os.WriteFile(configPath, []byte(`{"debug": true}`), 0o600))
 
 	result := store.ConfigStaleness()
@@ -780,7 +780,7 @@ func TestConfigStaleness_SortedOutput(t *testing.T) {
 	store.captureStalenessSnapshot([]string{pathC, pathA, pathB})
 
 	// Modify all files
-	time.Sleep(10 * time.Millisecond)
+	time.Sleep(50 * time.Millisecond)
 	for _, p := range []string{pathA, pathB, pathC} {
 		require.NoError(t, os.WriteFile(p, []byte(`{"changed": true}`), 0o600))
 	}
@@ -807,7 +807,7 @@ func TestConfigStaleness_RefreshClearsDirtyState(t *testing.T) {
 	store.captureStalenessSnapshot([]string{configPath})
 
 	// Modify the file
-	time.Sleep(10 * time.Millisecond)
+	time.Sleep(50 * time.Millisecond)
 	require.NoError(t, os.WriteFile(configPath, []byte(`{"debug": true}`), 0o600))
 
 	// Verify dirty
@@ -880,7 +880,7 @@ func TestReloadFromDisk_UsesNewConfigValues(t *testing.T) {
 			}
 		}
 	}`
-	time.Sleep(10 * time.Millisecond)
+	time.Sleep(50 * time.Millisecond)
 	require.NoError(t, os.WriteFile(configPath, []byte(updatedConfig), 0o600))
 
 	// Reload from disk
@@ -1126,7 +1126,7 @@ func TestReloadDoesNotReenterGenericConfigMutation(t *testing.T) {
 	store.CaptureStalenessSnapshot([]string{configPath})
 
 	// Modify file and reload — this should work without re-entrancy issues
-	time.Sleep(10 * time.Millisecond)
+	time.Sleep(50 * time.Millisecond)
 	require.NoError(t, os.WriteFile(configPath, []byte(`{"options": {"debug": true}}`), 0o600))
 
 	err = store.ReloadFromDisk(context.Background())

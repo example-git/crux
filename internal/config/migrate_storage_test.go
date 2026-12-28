@@ -105,6 +105,10 @@ func TestLoadMigratesLegacyProjectStorageBeforeDBLoad(t *testing.T) {
 	dataHome := filepath.Join(homeDir, "xdg-data")
 	configHome := filepath.Join(homeDir, "xdg-config")
 	t.Setenv("HOME", homeDir)
+	t.Setenv("USERPROFILE", homeDir)
+	t.Setenv("LOCALAPPDATA", dataHome)
+	t.Setenv("CRUX_GLOBAL_DATA", filepath.Join(dataHome, "crux"))
+	t.Setenv("CRUX_GLOBAL_CONFIG", filepath.Join(configHome, "crux"))
 	t.Setenv("XDG_DATA_HOME", dataHome)
 	t.Setenv("XDG_CONFIG_HOME", configHome)
 

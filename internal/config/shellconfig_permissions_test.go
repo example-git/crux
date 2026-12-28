@@ -29,10 +29,14 @@ func loadCruxShErr(t *testing.T, script string) (*config.ConfigStore, error) {
 	// under test contributes. No t.Parallel(): these tests set env vars.
 	isolated := t.TempDir()
 	t.Setenv("HOME", isolated)
+	t.Setenv("USERPROFILE", isolated)
+	t.Setenv("LOCALAPPDATA", filepath.Join(isolated, "AppData", "Local"))
+	t.Setenv("AI_CLI_DIR", filepath.Join(isolated, "accounts"))
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(isolated, ".config"))
 	t.Setenv("XDG_DATA_HOME", filepath.Join(isolated, ".local", "share"))
 	t.Setenv("CRUX_GLOBAL_CONFIG", filepath.Join(isolated, ".config", "crux"))
 	t.Setenv("CRUX_GLOBAL_DATA", filepath.Join(isolated, ".local", "share", "crux"))
+	t.Setenv("CRUX_CACHE_DIR", filepath.Join(isolated, ".cache", "crux"))
 
 	workDir := t.TempDir()
 	dataDir := t.TempDir()

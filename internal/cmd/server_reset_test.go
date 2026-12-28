@@ -20,6 +20,8 @@ func TestServerResetCommandAndConnectionsBulkRemove(t *testing.T) {
 	require.NoError(t, os.MkdirAll(cfgDir, 0o700))
 
 	t.Setenv("HOME", homeDir)
+	t.Setenv("USERPROFILE", homeDir)
+	t.Setenv("LOCALAPPDATA", filepath.Join(homeDir, "data"))
 	t.Setenv("CRUX_GLOBAL_DATA", dataDir)
 	t.Setenv("CRUX_GLOBAL_CONFIG", cfgDir)
 	t.Setenv("XDG_DATA_HOME", filepath.Join(homeDir, "data"))

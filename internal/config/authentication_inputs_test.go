@@ -169,10 +169,14 @@ func TestAuthenticationInputsPathlessAndCapturedEnvironment(t *testing.T) {
 }
 
 func TestAuthenticationInputsReadOnlySourcesAndRedactedErrors(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("requires non-root POSIX directory write permissions")
+	}
 	store, _ := authenticationInputsTestStore(t)
 	directory := filepath.Dir(store.globalDataPath)
 	require.NoError(t, os.MkdirAll(directory, 0o700))
 	require.NoError(t, os.WriteFile(store.globalDataPath, []byte("raw secret $(not-executed)"), 0o400))
+	t.Cleanup(func() { _ = os.Chmod(store.globalDataPath, 0o600) })
 	require.NoError(t, os.Chmod(directory, 0o500))
 	t.Cleanup(func() { _ = os.Chmod(directory, 0o700) })
 	_, err := store.CaptureAuthentication(t.Context())

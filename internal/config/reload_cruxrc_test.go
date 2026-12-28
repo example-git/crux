@@ -18,10 +18,14 @@ func isolateReloadEnv(t *testing.T) (workDir, dataDir string) {
 	t.Helper()
 	isolated := t.TempDir()
 	t.Setenv("HOME", isolated)
+	t.Setenv("USERPROFILE", isolated)
+	t.Setenv("LOCALAPPDATA", filepath.Join(isolated, "AppData", "Local"))
+	t.Setenv("AI_CLI_DIR", filepath.Join(isolated, "accounts"))
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(isolated, ".config"))
 	t.Setenv("XDG_DATA_HOME", filepath.Join(isolated, ".local", "share"))
 	t.Setenv("CRUX_GLOBAL_CONFIG", filepath.Join(isolated, ".config", "crux"))
 	t.Setenv("CRUX_GLOBAL_DATA", filepath.Join(isolated, ".local", "share", "crux"))
+	t.Setenv("CRUX_CACHE_DIR", filepath.Join(isolated, ".cache", "crux"))
 	return t.TempDir(), t.TempDir()
 }
 

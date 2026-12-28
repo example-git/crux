@@ -457,9 +457,15 @@ func TestConcurrentAttachDetach(t *testing.T) {
 
 func TestCreateWorkspaceRejectsUnownedReservedForwardedProvider(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", t.TempDir())
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	t.Setenv("AI_CLI_DIR", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("CRUX_GLOBAL_CONFIG", t.TempDir())
+	t.Setenv("CRUX_GLOBAL_DATA", t.TempDir())
+	t.Setenv("CRUX_CACHE_DIR", t.TempDir())
 
 	b := New(context.Background(), nil, func() {})
 	request := protoWS(t.TempDir(), t.TempDir(), uuid.New().String())
@@ -477,9 +483,15 @@ func TestCreateWorkspaceRejectsUnownedReservedForwardedProvider(t *testing.T) {
 func TestCreateWorkspaceRejectsInvalidForwardedAccountOwnerBeforePublication(t *testing.T) {
 	t.Setenv("CRUX_PROVIDER_PROFILE", string(config.ProviderProfileIntegrated))
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", t.TempDir())
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	t.Setenv("AI_CLI_DIR", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("CRUX_GLOBAL_CONFIG", t.TempDir())
+	t.Setenv("CRUX_GLOBAL_DATA", t.TempDir())
+	t.Setenv("CRUX_CACHE_DIR", t.TempDir())
 	registry, err := providerregistry.New(registrytest.Registrations()...)
 	require.NoError(t, err)
 	registration, ok := registry.Lookup("copilot")
@@ -525,9 +537,15 @@ func TestCreateWorkspaceRejectsInvalidForwardedAccountOwnerBeforePublication(t *
 func TestCreateWorkspaceAppliesForwardedStateWithoutReturningOrPersistingIt(t *testing.T) {
 	t.Setenv("CRUX_PROVIDER_PROFILE", string(config.ProviderProfileIntegrated))
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", t.TempDir())
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	t.Setenv("AI_CLI_DIR", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("CRUX_GLOBAL_CONFIG", t.TempDir())
+	t.Setenv("CRUX_GLOBAL_DATA", t.TempDir())
+	t.Setenv("CRUX_CACHE_DIR", t.TempDir())
 
 	cwd := t.TempDir()
 	dataDir := t.TempDir()
@@ -686,9 +704,15 @@ func TestWorkspaceToProtoRedactsPresetMaterialAndPreservesPublicOwner(t *testing
 // path return the same workspace ID and share the clients map.
 func TestPathDedupe_FullCreate(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", t.TempDir())
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	t.Setenv("AI_CLI_DIR", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("CRUX_GLOBAL_CONFIG", t.TempDir())
+	t.Setenv("CRUX_GLOBAL_DATA", t.TempDir())
+	t.Setenv("CRUX_CACHE_DIR", t.TempDir())
 
 	cwd := t.TempDir()
 	dataDir := t.TempDir()
@@ -720,9 +744,15 @@ func TestPathDedupe_FullCreate(t *testing.T) {
 // CreateWorkspace calls at distinct paths produce distinct workspaces.
 func TestPathDedupe_DifferentPaths_DifferentWorkspaces(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", t.TempDir())
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	t.Setenv("AI_CLI_DIR", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("CRUX_GLOBAL_CONFIG", t.TempDir())
+	t.Setenv("CRUX_GLOBAL_DATA", t.TempDir())
+	t.Setenv("CRUX_CACHE_DIR", t.TempDir())
 
 	cwdA := t.TempDir()
 	cwdB := t.TempDir()
@@ -746,9 +776,15 @@ func TestPathDedupe_DifferentPaths_DifferentWorkspaces(t *testing.T) {
 // flags.
 func TestPathDedupe_FirstWinsKeepsOriginalEnv(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", t.TempDir())
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	t.Setenv("AI_CLI_DIR", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("CRUX_GLOBAL_CONFIG", t.TempDir())
+	t.Setenv("CRUX_GLOBAL_DATA", t.TempDir())
+	t.Setenv("CRUX_CACHE_DIR", t.TempDir())
 
 	cwd := t.TempDir()
 	dataDir := t.TempDir()
@@ -785,9 +821,15 @@ func TestPathDedupe_Symlink(t *testing.T) {
 		t.Skip("symlink semantics differ on windows")
 	}
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", t.TempDir())
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	t.Setenv("AI_CLI_DIR", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("CRUX_GLOBAL_CONFIG", t.TempDir())
+	t.Setenv("CRUX_GLOBAL_DATA", t.TempDir())
+	t.Setenv("CRUX_CACHE_DIR", t.TempDir())
 
 	real := t.TempDir()
 	link := filepath.Join(t.TempDir(), "link")
@@ -809,9 +851,15 @@ func TestPathDedupe_Symlink(t *testing.T) {
 // path that does not yet exist (EvalSymlinks falls back to Abs).
 func TestPathDedupe_NonExistentPath(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", t.TempDir())
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	t.Setenv("AI_CLI_DIR", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("CRUX_GLOBAL_CONFIG", t.TempDir())
+	t.Setenv("CRUX_GLOBAL_DATA", t.TempDir())
+	t.Setenv("CRUX_CACHE_DIR", t.TempDir())
 
 	parent := t.TempDir()
 	missing := filepath.Join(parent, "does-not-exist")
@@ -831,9 +879,15 @@ func TestPathDedupe_NonExistentPath(t *testing.T) {
 // second claim.
 func TestCreateWorkspace_IdempotentSameClient(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", t.TempDir())
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	t.Setenv("AI_CLI_DIR", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("CRUX_GLOBAL_CONFIG", t.TempDir())
+	t.Setenv("CRUX_GLOBAL_DATA", t.TempDir())
+	t.Setenv("CRUX_CACHE_DIR", t.TempDir())
 
 	cwd := t.TempDir()
 	dataDir := t.TempDir()
@@ -890,9 +944,15 @@ func TestBackendWorkspaceInitializationUsesCapturedHostEnvironment(t *testing.T)
 // contains both client IDs.
 func TestPathDedupe_ParallelCreates(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", t.TempDir())
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	t.Setenv("AI_CLI_DIR", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("CRUX_GLOBAL_CONFIG", t.TempDir())
+	t.Setenv("CRUX_GLOBAL_DATA", t.TempDir())
+	t.Setenv("CRUX_CACHE_DIR", t.TempDir())
 
 	cwd := t.TempDir()
 	dataDir := t.TempDir()
@@ -994,9 +1054,15 @@ func TestPathDedupe_ParallelCreateFailureFansOutAndCleansFlight(t *testing.T) {
 
 func TestPathDedupe_ChannelMismatchWaiterDoesNotDuplicateInitialization(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", t.TempDir())
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	t.Setenv("AI_CLI_DIR", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("CRUX_GLOBAL_CONFIG", t.TempDir())
+	t.Setenv("CRUX_GLOBAL_DATA", t.TempDir())
+	t.Setenv("CRUX_CACHE_DIR", t.TempDir())
 
 	b := New(context.Background(), nil, func() {})
 	b.SetCreateGrace(time.Hour)
@@ -1057,9 +1123,15 @@ func TestPathDedupe_ChannelMismatchWaiterDoesNotDuplicateInitialization(t *testi
 
 func TestPathDedupe_RetiredWaiterDoesNotRegister(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", t.TempDir())
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	t.Setenv("AI_CLI_DIR", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("CRUX_GLOBAL_CONFIG", t.TempDir())
+	t.Setenv("CRUX_GLOBAL_DATA", t.TempDir())
+	t.Setenv("CRUX_CACHE_DIR", t.TempDir())
 
 	b := New(context.Background(), nil, func() {})
 	b.SetCreateGrace(time.Hour)
@@ -1116,9 +1188,15 @@ func TestPathDedupe_RetiredWaiterDoesNotRegister(t *testing.T) {
 
 func TestPathDedupe_RetriesAfterSharedFailure(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", t.TempDir())
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	t.Setenv("AI_CLI_DIR", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("CRUX_GLOBAL_CONFIG", t.TempDir())
+	t.Setenv("CRUX_GLOBAL_DATA", t.TempDir())
+	t.Setenv("CRUX_CACHE_DIR", t.TempDir())
 
 	b := New(context.Background(), nil, func() {})
 	b.SetCreateGrace(time.Hour)
@@ -1169,9 +1247,15 @@ func TestPathDedupe_RetriesAfterSharedFailure(t *testing.T) {
 
 func TestPathDedupe_RetiredLeaderDoesNotVetoLiveWaiter(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", t.TempDir())
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	t.Setenv("AI_CLI_DIR", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("CRUX_GLOBAL_CONFIG", t.TempDir())
+	t.Setenv("CRUX_GLOBAL_DATA", t.TempDir())
+	t.Setenv("CRUX_CACHE_DIR", t.TempDir())
 
 	b := New(context.Background(), nil, func() {})
 	b.SetCreateGrace(time.Hour)
@@ -1255,9 +1339,15 @@ func TestPathDedupe_RetiredLeaderDoesNotVetoLiveWaiter(t *testing.T) {
 // backend side.
 func TestCreateWorkspaceForResponseStartsGraceAfterCompletion(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", t.TempDir())
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	t.Setenv("AI_CLI_DIR", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("CRUX_GLOBAL_CONFIG", t.TempDir())
+	t.Setenv("CRUX_GLOBAL_DATA", t.TempDir())
+	t.Setenv("CRUX_CACHE_DIR", t.TempDir())
 
 	b := New(context.Background(), nil, func() {})
 	b.SetCreateGrace(20 * time.Millisecond)
@@ -1283,9 +1373,15 @@ func TestCreateWorkspaceForResponseStartsGraceAfterCompletion(t *testing.T) {
 
 func TestCreateWorkspaceForResponseFinalFailureArmsEarlierSuccessfulClaim(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", t.TempDir())
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	t.Setenv("AI_CLI_DIR", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("CRUX_GLOBAL_CONFIG", t.TempDir())
+	t.Setenv("CRUX_GLOBAL_DATA", t.TempDir())
+	t.Setenv("CRUX_CACHE_DIR", t.TempDir())
 
 	b := New(context.Background(), nil, func() {})
 	b.SetCreateGrace(20 * time.Millisecond)
@@ -1394,9 +1490,15 @@ func captureDebugLogs(t *testing.T) *syncBuffer {
 func xdgIsolated(t *testing.T) {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", t.TempDir())
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	t.Setenv("AI_CLI_DIR", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("CRUX_GLOBAL_CONFIG", t.TempDir())
+	t.Setenv("CRUX_GLOBAL_DATA", t.TempDir())
+	t.Setenv("CRUX_CACHE_DIR", t.TempDir())
 	t.Setenv("CRUX_GLOBAL_CONFIG", t.TempDir())
 	t.Setenv("CRUX_GLOBAL_DATA", t.TempDir())
 	t.Setenv("CRUX_CACHE_DIR", t.TempDir())
@@ -2086,9 +2188,15 @@ func TestTeardown_ShutsDownWhenIdleAndNoPending(t *testing.T) {
 // misplaces the deferred decrement would reintroduce the shutdown race.
 func TestCreateWorkspace_PendingBalancedOnSuccess(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", t.TempDir())
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	t.Setenv("AI_CLI_DIR", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("CRUX_GLOBAL_CONFIG", t.TempDir())
+	t.Setenv("CRUX_GLOBAL_DATA", t.TempDir())
+	t.Setenv("CRUX_CACHE_DIR", t.TempDir())
 
 	b, shutdownCount := newTestBackend(t)
 	// Keep the create hold alive so its grace timer can't fire and tear
@@ -2113,9 +2221,15 @@ func TestCreateWorkspace_PendingBalancedOnSuccess(t *testing.T) {
 // empty server the plain teardown declined to close).
 func TestCreateWorkspace_PendingBalancedAndReapsOnFailure(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", t.TempDir())
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	t.Setenv("AI_CLI_DIR", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("CRUX_GLOBAL_CONFIG", t.TempDir())
+	t.Setenv("CRUX_GLOBAL_DATA", t.TempDir())
+	t.Setenv("CRUX_CACHE_DIR", t.TempDir())
 
 	b, shutdownCount := newTestBackend(t)
 
@@ -2170,9 +2284,15 @@ func TestCreateWorkspace_PendingBalancedAndReapsOnFailure(t *testing.T) {
 // a workspace on a server that is about to die.
 func TestServer_CreateCancelsPendingIdleShutdown(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", t.TempDir())
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	t.Setenv("AI_CLI_DIR", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("CRUX_GLOBAL_CONFIG", t.TempDir())
+	t.Setenv("CRUX_GLOBAL_DATA", t.TempDir())
+	t.Setenv("CRUX_CACHE_DIR", t.TempDir())
 
 	b, shutdownCount := newTestBackend(t)
 	b.SetIdleShutdownDelay(10 * time.Second) // long enough not to fire mid-test
@@ -2395,9 +2515,15 @@ func TestRetireClient_ReleasesEveryClaim(t *testing.T) {
 // only way to guarantee it cannot leave a workspace nobody can name.
 func TestRetireClient_RefusesLaterCreates(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", t.TempDir())
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	t.Setenv("AI_CLI_DIR", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("CRUX_GLOBAL_CONFIG", t.TempDir())
+	t.Setenv("CRUX_GLOBAL_DATA", t.TempDir())
+	t.Setenv("CRUX_CACHE_DIR", t.TempDir())
 
 	b := New(context.Background(), nil, func() {})
 	t.Cleanup(func() { drainBackend(t, b) })
@@ -2417,9 +2543,15 @@ func TestRetireClient_RefusesLaterCreates(t *testing.T) {
 // than registering a claim for a client that has already gone.
 func TestRetireClient_DuringPendingCreate(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", t.TempDir())
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	t.Setenv("AI_CLI_DIR", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("CRUX_GLOBAL_CONFIG", t.TempDir())
+	t.Setenv("CRUX_GLOBAL_DATA", t.TempDir())
+	t.Setenv("CRUX_CACHE_DIR", t.TempDir())
 
 	b := New(context.Background(), nil, func() {})
 	t.Cleanup(func() { drainBackend(t, b) })

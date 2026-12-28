@@ -1226,12 +1226,19 @@ func TestCopilotACPCancelsActivePrompt(t *testing.T) {
 	require.NoError(t, encoder.Encode(map[string]any{"jsonrpc": "2.0", "id": 2, "method": "session/new", "params": map[string]any{"cwd": workingDir, "mcpServers": []any{}}}))
 	require.NoError(t, decoder.Decode(&response))
 	sessionID := response["result"].(map[string]any)["sessionId"].(string)
-	require.NoError(t, encoder.Encode(map[string]any{"jsonrpc": "2.0", "id": 3, "method": "session/prompt", "params": map[string]any{"sessionId": sessionID, "prompt": []any{map[string]any{"type": "text", "text": "hello"}}}}))
-	require.NoError(t, encoder.Encode(map[string]any{"jsonrpc": "2.0", "method": "session/cancel", "params": map[string]any{"sessionId": sessionID}}))
+	sendErr := make(chan error, 1)
+	go func() {
+		if err := encoder.Encode(map[string]any{"jsonrpc": "2.0", "id": 3, "method": "session/prompt", "params": map[string]any{"sessionId": sessionID, "prompt": []any{map[string]any{"type": "text", "text": "hello"}}}}); err != nil {
+			sendErr <- err
+			return
+		}
+		sendErr <- encoder.Encode(map[string]any{"jsonrpc": "2.0", "method": "session/cancel", "params": map[string]any{"sessionId": sessionID}})
+	}()
 	for response["id"] != float64(3) {
 		response = nil
 		require.NoError(t, decoder.Decode(&response))
 	}
+	require.NoError(t, <-sendErr)
 	require.Equal(t, "cancelled", response["result"].(map[string]any)["stopReason"])
 	require.NoError(t, inputWriter.Close())
 	require.NoError(t, <-done)

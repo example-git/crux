@@ -30,9 +30,14 @@ func TestBackend_WorkspaceSkillsIsolation(t *testing.T) {
 	// (global skills, XDG dirs, etc.) must be empty/deterministic.
 	hostHome := t.TempDir()
 	t.Setenv("HOME", hostHome)
+	t.Setenv("USERPROFILE", hostHome)
+	t.Setenv("LOCALAPPDATA", filepath.Join(hostHome, "AppData", "Local"))
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(hostHome, ".config"))
 	t.Setenv("XDG_DATA_HOME", filepath.Join(hostHome, ".local", "share"))
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(hostHome, ".cache"))
+	t.Setenv("CRUX_GLOBAL_CONFIG", filepath.Join(hostHome, ".config", "crux"))
+	t.Setenv("CRUX_GLOBAL_DATA", filepath.Join(hostHome, ".local", "share", "crux"))
+	t.Setenv("CRUX_CACHE_DIR", filepath.Join(hostHome, ".cache", "crux"))
 	t.Setenv("CRUX_SKILLS_DIR", t.TempDir())
 
 	// Each workspace gets its own working directory containing a
@@ -125,9 +130,14 @@ func TestBackend_WorkspaceSkillsIsolation(t *testing.T) {
 func TestBackendSkillCatalogReloadsWithoutAgent(t *testing.T) {
 	hostHome := t.TempDir()
 	t.Setenv("HOME", hostHome)
+	t.Setenv("USERPROFILE", hostHome)
+	t.Setenv("LOCALAPPDATA", filepath.Join(hostHome, "AppData", "Local"))
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(hostHome, ".config"))
 	t.Setenv("XDG_DATA_HOME", filepath.Join(hostHome, ".local", "share"))
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(hostHome, ".cache"))
+	t.Setenv("CRUX_GLOBAL_CONFIG", filepath.Join(hostHome, ".config", "crux"))
+	t.Setenv("CRUX_GLOBAL_DATA", filepath.Join(hostHome, ".local", "share", "crux"))
+	t.Setenv("CRUX_CACHE_DIR", filepath.Join(hostHome, ".cache", "crux"))
 	t.Setenv("CRUX_SKILLS_DIR", t.TempDir())
 
 	workingDir := t.TempDir()
