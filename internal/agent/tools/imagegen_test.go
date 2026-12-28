@@ -308,7 +308,7 @@ func TestImagegenToolQueuesOneJobForMultipleOutputs(t *testing.T) {
 	first, err := os.ReadFile(filepath.Join(outputDirectory, "image_1.png"))
 	require.NoError(t, err)
 	require.Equal(t, []byte("existing-1"), first)
-	third, err := os.ReadFile(filepath.Join(outputDirectory, "image_3.jpg"))
+	third, err := os.ReadFile(filepath.Join(outputDirectory, "image_3.png"))
 	require.NoError(t, err)
 	require.Equal(t, []byte("existing-3"), third)
 	select {
