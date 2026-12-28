@@ -33,20 +33,20 @@ func TestFormatImagegenResultReportsPartialVariantSuccess(t *testing.T) {
 		Success:   true,
 		Mode:      imagegen.ModeGenerate,
 		Requested: 3,
-		Outputs:   []string{"/workspace/image_1.jpg", "/workspace/image_3.jpg"},
+		Outputs:   []string{"/workspace/image_1.png", "/workspace/image_3.png"},
 		Failures:  []imagegen.ImageVariantFailure{{Variant: 2, Error: "generation rejected"}},
-		AuthMode:  "flow",
-		Model:     "Nano Banana Pro",
+		AuthMode:  "openai_api_key",
+		Model:     "gpt-image-1",
 	})
 	require.NoError(t, err)
 
 	formatted, ok := FormatImagegenResult(string(data))
 	require.True(t, ok)
 	require.Contains(t, formatted, "Generated 2 of 3 image variants")
-	require.Contains(t, formatted, "/workspace/image_1.jpg")
-	require.Contains(t, formatted, "/workspace/image_3.jpg")
+	require.Contains(t, formatted, "/workspace/image_1.png")
+	require.Contains(t, formatted, "/workspace/image_3.png")
 	require.Contains(t, formatted, "Variant 2: generation rejected")
-	require.Contains(t, formatted, "Account: Google Flow")
+	require.Contains(t, formatted, "Account: OpenAI API")
 	require.NotContains(t, formatted, "Image generation failed")
 }
 
