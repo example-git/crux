@@ -194,7 +194,7 @@ diverge sharply.
   Go reranking. No Crush counterpart.
 - **Image generation & editing (`internal/imagegen/`, `imagegen` tool):**
   Background job manager supporting declarative image-provider plugins, Codex,
-  OpenAI API key, and Google Flow backends with TOCTOU-safe input/output
+  and OpenAI API key backends with TOCTOU-safe input/output
   binding. No Crush counterpart.
 - **Browser-authenticated fetch (`internal/cookieutil/`, `fetch_browser.go`):**
   Interactive consent-gated Chromium/Firefox cookie import with Cloudflare

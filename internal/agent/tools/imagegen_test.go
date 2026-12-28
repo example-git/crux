@@ -262,14 +262,14 @@ func TestImagegenToolQueuesOneJobForMultipleOutputs(t *testing.T) {
 	workingDirectory := t.TempDir()
 	outputDirectory := filepath.Join(workingDirectory, "variants")
 	require.NoError(t, os.MkdirAll(outputDirectory, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(outputDirectory, "image_1.jpg"), []byte("existing-1"), 0o644))
-	require.NoError(t, os.WriteFile(filepath.Join(outputDirectory, "image_3.jpg"), []byte("existing-3"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(outputDirectory, "image_1.png"), []byte("existing-1"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(outputDirectory, "image_3.png"), []byte("existing-3"), 0o644))
 	resolvedOutputDirectory, err := canonicalToolPath(workingDirectory, outputDirectory)
 	require.NoError(t, err)
 	count := 3
 	input, err := json.Marshal(ImagegenParams{
 		Mode:            imagegen.ModeGenerate,
-		Backend:         imagegen.BackendFlow,
+		Backend:         imagegen.BackendAuto,
 		Prompt:          "Three paper fox variants",
 		OutputDirectory: outputDirectory,
 		N:               &count,
@@ -287,17 +287,17 @@ func TestImagegenToolQueuesOneJobForMultipleOutputs(t *testing.T) {
 	var metadata ImagegenResponseMetadata
 	require.NoError(t, json.Unmarshal([]byte(response.Metadata), &metadata))
 	require.Equal(t, []string{
-		filepath.Join(resolvedOutputDirectory, "image_2.jpg"),
-		filepath.Join(resolvedOutputDirectory, "image_4.jpg"),
-		filepath.Join(resolvedOutputDirectory, "image_5.jpg"),
+		filepath.Join(resolvedOutputDirectory, "image_2.png"),
+		filepath.Join(resolvedOutputDirectory, "image_4.png"),
+		filepath.Join(resolvedOutputDirectory, "image_5.png"),
 	}, metadata.Outputs)
 	request := <-executed
-	require.Equal(t, imagegen.BackendFlow, request.Backend)
+	require.Equal(t, imagegen.BackendAuto, request.Backend)
 	require.Equal(t, count, request.Count)
 	require.Equal(t, metadata.Outputs, request.OutputPaths)
 	permissionParams, ok := permissions.lastRequest.Params.(ImagegenPermissionsParams)
 	require.True(t, ok)
-	require.Equal(t, imagegen.BackendFlow, permissionParams.Backend)
+	require.Equal(t, imagegen.BackendAuto, permissionParams.Backend)
 	require.Equal(t, permissionParams.Outputs, request.OutputPaths)
 	result, err := manager.Output(t.Context(), metadata.TaskID, true, time.Second)
 	require.NoError(t, err)
@@ -305,7 +305,7 @@ func TestImagegenToolQueuesOneJobForMultipleOutputs(t *testing.T) {
 	for _, output := range metadata.Outputs {
 		require.FileExists(t, output)
 	}
-	first, err := os.ReadFile(filepath.Join(outputDirectory, "image_1.jpg"))
+	first, err := os.ReadFile(filepath.Join(outputDirectory, "image_1.png"))
 	require.NoError(t, err)
 	require.Equal(t, []byte("existing-1"), first)
 	third, err := os.ReadFile(filepath.Join(outputDirectory, "image_3.jpg"))

@@ -306,8 +306,8 @@ func TestJobManagerCompletesWithSuccessfulVariantsWhenOneFails(t *testing.T) {
 					{B64JSON: base64.StdEncoding.EncodeToString([]byte("third")), Variant: 3},
 				},
 				Failures: []ImageVariantFailure{{Variant: 1, Error: "generation rejected"}},
-				AuthMode: AuthFlow,
-				Model:    "Nano Banana Pro",
+				AuthMode: AuthCodex,
+				Model:    "gpt-image-2",
 			}, nil
 		},
 		MaxConcurrent: 1,
@@ -318,13 +318,13 @@ func TestJobManagerCompletesWithSuccessfulVariantsWhenOneFails(t *testing.T) {
 
 	directory := t.TempDir()
 	outputs := []string{
-		filepath.Join(directory, "image_1.jpg"),
-		filepath.Join(directory, "image_2.jpg"),
-		filepath.Join(directory, "image_3.jpg"),
+		filepath.Join(directory, "image_1.png"),
+		filepath.Join(directory, "image_2.png"),
+		filepath.Join(directory, "image_3.png"),
 	}
 	view, err := manager.Enqueue(JobRequest{
 		Mode:        ModeGenerate,
-		Backend:     BackendFlow,
+		Backend:     BackendAuto,
 		Prompt:      "three variants",
 		Count:       3,
 		OutputPaths: outputs,
@@ -346,7 +346,7 @@ func TestJobManagerCompletesWithSuccessfulVariantsWhenOneFails(t *testing.T) {
 	require.Equal(t, 3, result.Requested)
 	require.Equal(t, outputs[1:], result.Outputs)
 	require.Equal(t, []ImageVariantFailure{{Variant: 1, Error: "generation rejected"}}, result.Failures)
-	require.Equal(t, "flow", result.AuthMode)
+	require.Equal(t, "codex", result.AuthMode)
 }
 
 func TestJobManagerRecoveryMarksActiveJobLostAndPersistsNotification(t *testing.T) {
@@ -363,7 +363,7 @@ func TestJobManagerRecoveryMarksActiveJobLostAndPersistsNotification(t *testing.
 		OutputRef:   "file:" + output,
 		Image: &managedtask.ImageRecord{
 			Mode:        ModeGenerate,
-			Backend:     string(BackendFlow),
+			Backend:     string(BackendAuto),
 			Prompt:      "recovered",
 			Count:       1,
 			OutputPaths: []string{output},
@@ -379,14 +379,14 @@ func TestJobManagerRecoveryMarksActiveJobLostAndPersistsNotification(t *testing.
 	job, ok := manager.Get("i12345678")
 	require.True(t, ok)
 	info := job.Info()
-	require.Equal(t, BackendFlow, job.Request.Backend)
+	require.Equal(t, BackendAuto, job.Request.Backend)
 	require.Equal(t, managedtask.StatusLost, info.State.Status)
 	require.Contains(t, info.State.LostReason, "restarted")
 
 	recovered, err := store.Get("i12345678")
 	require.NoError(t, err)
 	require.NotNil(t, recovered.Notification)
-	require.Equal(t, string(BackendFlow), recovered.Image.Backend)
+	require.Equal(t, string(BackendAuto), recovered.Image.Backend)
 	require.Equal(t, managedtask.StatusLost, recovered.Notification.Status)
 	require.Equal(t, "parent", recovered.Notification.ParentSessionID)
 	require.Contains(t, recovered.Notification.FinalOutput, `"success":false`)

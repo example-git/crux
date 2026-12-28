@@ -1121,13 +1121,20 @@ func TestClaudeStreamJSONInterruptsActiveTurn(t *testing.T) {
 	var response map[string]any
 	require.NoError(t, decoder.Decode(&response))
 	require.Equal(t, "system", response["type"])
-	require.NoError(t, encoder.Encode(map[string]any{"type": "user", "uuid": "u1", "message": map[string]any{"role": "user", "content": "hello"}, "parent_tool_use_id": nil}))
-	require.NoError(t, encoder.Encode(map[string]any{"type": "control_request", "request_id": "r1", "request": map[string]any{"subtype": "interrupt", "cancel_queued": true}}))
+	sendErr := make(chan error, 1)
+	go func() {
+		if err := encoder.Encode(map[string]any{"type": "user", "uuid": "u1", "message": map[string]any{"role": "user", "content": "hello"}, "parent_tool_use_id": nil}); err != nil {
+			sendErr <- err
+			return
+		}
+		sendErr <- encoder.Encode(map[string]any{"type": "control_request", "request_id": "r1", "request": map[string]any{"subtype": "interrupt", "cancel_queued": true}})
+	}()
 	require.NoError(t, decoder.Decode(&response))
 	require.Equal(t, "control_response", response["type"])
 	require.NoError(t, decoder.Decode(&response))
 	require.Equal(t, "result", response["type"])
 	require.Equal(t, "error_during_execution", response["subtype"])
+	require.NoError(t, <-sendErr)
 	require.NoError(t, inputWriter.Close())
 	require.NoError(t, <-done)
 }

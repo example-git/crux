@@ -204,7 +204,7 @@ func TestConditionalAccountCommitCompletionDeadline(t *testing.T) {
 		if err == nil && observed != before.file {
 			// Simulate a slow synchronous validator. Commit cannot interrupt it,
 			// but must not publish a successful snapshot after its deadline.
-			time.Sleep(accountCommitCompletionTimeout + 10*time.Millisecond)
+			time.Sleep(accountCommitCompletionTimeout + 100*time.Millisecond)
 		}
 		return err
 	}

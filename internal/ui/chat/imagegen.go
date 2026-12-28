@@ -151,8 +151,6 @@ func FormatImagegenResult(value string) (string, bool) {
 			settings = append(settings, "Account: Codex")
 		case "openai_api_key":
 			settings = append(settings, "Account: OpenAI API")
-		case "flow":
-			settings = append(settings, "Account: Google Flow")
 		}
 		if len(settings) > 0 {
 			lines = append(lines, strings.Join(settings, " · "))

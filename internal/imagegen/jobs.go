@@ -73,12 +73,8 @@ type JobResult struct {
 	Error     string                     `json:"error,omitempty"`
 }
 
-func NumberedOutputName(backend Backend, index int) string {
-	extension := ".png"
-	if backend == BackendFlow {
-		extension = ".jpg"
-	}
-	return fmt.Sprintf("image_%d%s", index, extension)
+func NumberedOutputName(_ Backend, index int) string {
+	return fmt.Sprintf("image_%d.png", index)
 }
 
 type JobManagerOptions struct {
@@ -1072,8 +1068,6 @@ func authModeName(mode AuthMode) string {
 	switch mode {
 	case AuthAPIKey:
 		return "openai_api_key"
-	case AuthFlow:
-		return "flow"
 	default:
 		return "codex"
 	}

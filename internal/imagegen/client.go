@@ -65,14 +65,12 @@ type AuthMode int
 const (
 	AuthCodex AuthMode = iota
 	AuthAPIKey
-	AuthFlow
 )
 
 type Backend string
 
 const (
 	BackendAuto Backend = "auto"
-	BackendFlow Backend = "flow"
 )
 
 // Background controls output transparency behavior.
@@ -164,11 +162,8 @@ type APIError struct {
 
 func (e *APIError) Error() string {
 	source := "Codex account"
-	switch e.AuthMode {
-	case AuthAPIKey:
+	if e.AuthMode == AuthAPIKey {
 		source = "OpenAI API key"
-	case AuthFlow:
-		source = "Google Flow browser session"
 	}
 	return fmt.Sprintf("image API error (%s): status %d: %s", source, e.StatusCode, e.Body)
 }
@@ -177,12 +172,6 @@ func (e *APIError) Error() string {
 type Client struct {
 	HTTPClient   *http.Client
 	authResolver func(context.Context) (resolvedAuth, error)
-
-	flowMu                 sync.Mutex
-	flow                   *flowSession
-	flowCookieJars         func(context.Context) ([]http.CookieJar, error)
-	flowEndpoints          *flowEndpoints
-	flowUploadRegistryPath string
 
 	// MaxResponseBytes bounds a response body. Zero uses the 512 MiB default,
 	// which accommodates up to ten documented high-resolution variants while
@@ -199,9 +188,6 @@ func NewClient() *Client {
 func (c *Client) Generate(ctx context.Context, req GenerateRequest) (*Response, error) {
 	if err := ValidateGenerateRequest(req); err != nil {
 		return nil, err
-	}
-	if req.Backend == BackendFlow {
-		return c.generateFlow(ctx, req.Prompt, req.Model, req.Size, req.N, nil)
 	}
 	auth, err := c.resolveCredential(ctx)
 	if err != nil {
@@ -233,9 +219,6 @@ func (c *Client) Generate(ctx context.Context, req GenerateRequest) (*Response, 
 func (c *Client) Edit(ctx context.Context, req EditRequest) (*Response, error) {
 	if err := ValidateEditRequest(req); err != nil {
 		return nil, err
-	}
-	if req.Backend == BackendFlow {
-		return c.generateFlow(ctx, req.Prompt, req.Model, req.Size, req.N, req.Images)
 	}
 	auth, err := c.resolveCredential(ctx)
 	if err != nil {
@@ -616,10 +599,7 @@ func ValidateGenerateRequest(req GenerateRequest) error {
 	if err := validateBackend(req.Backend); err != nil {
 		return err
 	}
-	if err := validateRequest(req.Backend, req.Prompt, req.N, req.Quality, req.Size, req.Background); err != nil {
-		return err
-	}
-	return validateFlowOptions(req.Backend, req.Model, req.Quality, req.Background)
+	return validateRequest(req.Prompt, req.N, req.Quality, req.Size, req.Background)
 }
 
 // ValidateEditRequest rejects request values and image inputs that are known
@@ -628,10 +608,7 @@ func ValidateEditRequest(req EditRequest) error {
 	if err := validateBackend(req.Backend); err != nil {
 		return err
 	}
-	if err := validateRequest(req.Backend, req.Prompt, req.N, req.Quality, req.Size, req.Background); err != nil {
-		return err
-	}
-	if err := validateFlowOptions(req.Backend, req.Model, req.Quality, req.Background); err != nil {
+	if err := validateRequest(req.Prompt, req.N, req.Quality, req.Size, req.Background); err != nil {
 		return err
 	}
 	if len(req.Images) == 0 {
@@ -647,30 +624,14 @@ func ValidateEditRequest(req EditRequest) error {
 
 func validateBackend(backend Backend) error {
 	switch backend {
-	case "", BackendAuto, BackendFlow:
+	case "", BackendAuto:
 		return nil
 	default:
-		return fmt.Errorf("unsupported image backend %q (use auto or flow)", backend)
+		return fmt.Errorf("unsupported image backend %q (use auto)", backend)
 	}
 }
 
-func validateFlowOptions(backend Backend, model string, quality Quality, background Background) error {
-	if backend != BackendFlow {
-		return nil
-	}
-	if _, err := selectFlowModel(model); err != nil {
-		return err
-	}
-	if quality != "" && quality != QualityAuto {
-		return fmt.Errorf("Google Flow does not support explicit quality %q; use auto or omit it", quality)
-	}
-	if background != "" && background != BackgroundAuto {
-		return fmt.Errorf("Google Flow does not support explicit background %q; use auto or omit it", background)
-	}
-	return nil
-}
-
-func validateRequest(backend Backend, prompt string, n int, quality Quality, size string, background Background) error {
+func validateRequest(prompt string, n int, quality Quality, size string, background Background) error {
 	if strings.TrimSpace(prompt) == "" {
 		return errors.New("prompt must not be empty")
 	}
@@ -687,15 +648,7 @@ func validateRequest(backend Backend, prompt string, n int, quality Quality, siz
 	default:
 		return fmt.Errorf("unsupported background %q (use transparent, opaque, or auto)", background)
 	}
-	if backend == BackendFlow {
-		return validateFlowSize(size)
-	}
 	return validateSize(size)
-}
-
-func validateFlowSize(size string) error {
-	_, err := flowAspectRatio(size)
-	return err
 }
 
 func validateSize(size string) error {

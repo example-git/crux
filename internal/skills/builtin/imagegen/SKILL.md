@@ -13,18 +13,16 @@ The native tool owns authentication, API calls, output bounds, cancellation, per
 
 - Call `imagegen` with `mode: generate` when there are no image inputs.
 - Call `imagegen` with `mode: edit` and one or more ordered `images` for edit targets or visual references.
-- Omit `backend` or use `auto` for configured Codex/OpenAI selection. Use `backend: flow` for Google Flow's unofficial direct still-image path; it never falls back to Gemini Chat, Agent mode, video, or another backend.
+- Omit `backend` or use `auto` for configured Codex/OpenAI or installed image-provider plugin selection.
 - Exactly one of `output` or `output_directory` is required.
-- `output` requires `n: 1`. Use `output_directory` for multiple variants; Google Flow uses the next available `image_N.jpg` filenames and other backends use `image_N.png`.
+- `output` requires `n: 1`. Use `output_directory` for multiple variants (`image_N.png`).
 - The call queues the job and returns a task ID immediately.
-- Up to four image jobs run concurrently. Google Flow jobs execute one at a time process-wide; additional accepted jobs remain pending.
+- Up to four image jobs run concurrently.
 - Completion or failure is delivered automatically to the originating agent. If only some variants succeed, the job completes with the saved paths and reports each failed variant. Use the returned result to report the final paths and any failures to the user.
 - Use `task_output` to inspect a job only when the automatic notification is insufficient. Use `task_stop` to cancel it.
 - Explicit `output` collisions are rejected unless `force` is true. Multiple jobs may share one `output_directory`; each job reserves distinct full output paths and skips occupied or currently locked numbered filenames. Set `force` only when the user explicitly consented to replacing exact paths.
 
 With `backend: auto`, the native tool reuses configured provider accounts. It prefers the configured Codex account and otherwise uses the configured OpenAI API account. Default models are `gpt-image-2` for Codex authentication and `gpt-image-1` for OpenAI API authentication. If neither account is available, tell the user to sign in with Codex or configure an OpenAI API account. Never ask the user to paste an API key in chat.
-
-With `backend: flow`, Crux automatically imports a Google session from supported local Chromium-family or Firefox profiles on macOS, Linux, and Windows, discovers an available Flow project and image models, and uses Flow's direct non-Agent still-image operation. Use `nano-banana-pro` (default) or `nano-banana-2`. When Pro is unavailable before generation, or every Pro variant fails at the generation RPC before producing an image, Crux retries the complete zero-output attempt once with Nano Banana 2 when that model is available. Partial Pro success and challenge, upload, response-validation, download, or cancellation failures never trigger fallback. Each variant is one independent direct image request, and Nano Banana 2 is never retried through another model. Edit inputs are uploaded once per Flow project and content hash, then securely reused only after Flow confirms the retained media remains available. Imported cookies and challenge tokens remain only in memory and are not written to configuration, accounts, task records, or the upload registry. If no usable session is found, tell the user to sign in to Google Flow in a supported browser and retry. Never ask the user to paste browser cookies in chat.
 
 ## When to use
 
@@ -116,8 +114,6 @@ Edit:
 ## Model and quality guidance
 
 - Use the backend-specific default model unless the user requests another model.
-- Google Flow supports `nano-banana-pro` (default) and `nano-banana-2` when the selected account exposes their exact model usage. A zero-output Pro attempt falls back once to Nano Banana 2 only under the generation-specific conditions above. Omit `quality` and `background`, or use `auto`; explicit values fail because the direct operation does not execute them.
-- For Google Flow, `size: auto` omits the aspect control. Explicit dimensions must reduce exactly to 1:1, 4:3, 3:4, 16:9, or 9:16 and select that aspect ratio; they do not guarantee exact output pixels.
 - Use `quality: low` for fast Codex/OpenAI drafts, thumbnails, and quick iteration.
 - Use `medium`, `high`, or `auto` for final assets, dense text, diagrams, identity-sensitive edits, or high-resolution outputs.
 - Square images are usually fastest. `1024x1024` is a practical draft size.
@@ -126,7 +122,7 @@ Edit:
 
 ## Transparent backgrounds
 
-For Codex/OpenAI, try `background: transparent` first. Google Flow rejects explicit background modes; request a flat chroma-key background in the prompt instead. If the selected endpoint does not honor transparency, use the chroma-key workflow in `references/image-api.md` or explain the tradeoff before accepting an imperfect result.
+Try `background: transparent` first. If the selected endpoint does not honor transparency, use the chroma-key workflow in `references/image-api.md` or explain the tradeoff before accepting an imperfect result.
 
 ## References
 

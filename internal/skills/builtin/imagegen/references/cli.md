@@ -12,16 +12,16 @@ The tool queues work in Crux's native image pool and returns a task ID immediate
 ## Parameters
 
 - `mode` (required): `generate` or `edit`
-- `backend`: `auto` or `flow`; omitted means `auto`
+- `backend`: `auto` or an installed image-provider plugin ID; omitted means `auto`
 - `prompt` (required): the image prompt
 - `images`: edit-only ordered input paths, up to 16
-- `model`: optional override; `auto` defaults to `gpt-image-2` for Codex or `gpt-image-1` for OpenAI, while `flow` defaults to `nano-banana-pro` and falls back once to `nano-banana-2` under the zero-output Pro conditions below
+- `model`: optional override; `auto` defaults to `gpt-image-2` for Codex or `gpt-image-1` for OpenAI
 - `n`: number of outputs from 1 through 10; defaults to 1
 - `quality`: `low`, `medium`, `high`, or `auto`
 - `size`: `WIDTHxHEIGHT` or `auto`
 - `background`: `transparent`, `opaque`, or `auto`
 - `output`: one output file; valid only when `n` is 1
-- `output_directory`: shared output directory using the next available numbered filenames; Google Flow uses `image_N.jpg` and other backends use `image_N.png`
+- `output_directory`: shared output directory using the next available numbered filenames (`image_N.png`)
 - `force`: replace the exact resolved outputs when true
 
 Exactly one of `output` and `output_directory` is required. Multiple jobs may use the same `output_directory`; without `force`, each job skips occupied or currently locked full output paths. Never set `force` without the user's explicit consent to replace exact paths.
@@ -34,19 +34,6 @@ prompt: A cozy alpine cabin at dawn
 size: 1024x1024
 output: output/imagegen/alpine-cabin.png
 ```
-
-## Google Flow example
-
-```yaml
-mode: generate
-backend: flow
-model: nano-banana-pro
-prompt: A cozy alpine cabin at dawn
-size: 1024x1024
-output: output/imagegen/flow-alpine-cabin.jpg
-```
-
-Google Flow imports a usable local browser session automatically and retains it only in memory for the current Crux process. It uses Google Flow's direct non-Agent still-image operation and never falls back to Chat, Agent mode, video, or another backend. When Pro is unavailable before generation, or every Pro variant fails at the generation RPC before producing an image, Crux retries the complete zero-output attempt once with Nano Banana 2 when available. Partial Pro success and challenge, upload, response-validation, download, or cancellation failures do not trigger fallback, and Nano Banana 2 is not retried through another model. `size: auto` omits the aspect control; explicit dimensions must reduce to 1:1, 4:3, 3:4, 16:9, or 9:16. Jobs execute one at a time process-wide. Omit `quality` and `background`, or use `auto`.
 
 ## Edit example
 
@@ -94,5 +81,3 @@ Use `n` only for variants of the same prompt. Queue one native call per prompt a
 - Input and output paths are canonicalized and permission checked.
 - Input count, input bytes, response bytes, decoded image bytes, and output count are bounded.
 - With `backend: auto`, if no supported account is available, ask the user to sign in with Codex or configure an OpenAI API account. Never ask for the key value in chat.
-- With `backend: flow`, if no usable browser session is found, ask the user to sign in to Google Flow in a supported local browser and retry. Never ask for cookie values in chat.
-- `flow` is an unofficial endpoint and never falls back to Codex/OpenAI.
