@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/example-git/crux/docs/provider-plugins"
+	providerplugins "github.com/example-git/crux/docs/provider-plugins"
 )
 
 // BuiltinPrefix is the path prefix for builtin skill files. It is used by
