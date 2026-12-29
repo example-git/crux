@@ -189,6 +189,9 @@
         "default_reasoning_effort": {
           "type": "string"
         },
+        "use_responses_lite": {
+          "type": "boolean"
+        },
         "supports_attachments": {
           "type": "boolean"
         },
