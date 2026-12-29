@@ -160,6 +160,9 @@ func loadOpenSightWeights(dir, tagFilter string, limit int) []openSightWeight {
 		computeOpenSightEffective(&w, now)
 		items = append(items, w)
 	}
+	if rows.Err() != nil {
+		return nil
+	}
 	sort.Slice(items, func(i, j int) bool {
 		if items[i].Pinned != items[j].Pinned {
 			return items[i].Pinned
@@ -309,6 +312,9 @@ func openSightRelevant(ctx context.Context, query string, limit int) string {
 			text = text[:openSightMaxTopicBytes] + "\n[... truncated]"
 		}
 		fmt.Fprintf(&b, "<opensight_topic title=%q tag=%q path=%q>\n%s\n</opensight_topic>\n", title, tag, path, text)
+	}
+	if rows.Err() != nil {
+		return ""
 	}
 	return b.String()
 }
