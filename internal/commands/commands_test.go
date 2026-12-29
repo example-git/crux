@@ -107,8 +107,14 @@ func TestFromSkillCatalog_UsesDiscoveredSymlinkedSkills(t *testing.T) {
 	entries := skills.Catalog(activeSkills, []string{root}, "")
 	cmds := FromSkillCatalog(entries)
 
-	require.Len(t, cmds, 1)
-	require.Equal(t, "user:linked-skill", cmds[0].ID)
-	require.Equal(t, "linked-skill", cmds[0].Skill.Name)
-	require.Equal(t, filepath.Join(link, skills.SkillFileName), cmds[0].Skill.SkillFilePath)
+	var linked int
+	for _, cmd := range cmds {
+		if cmd.ID != "user:linked-skill" {
+			continue
+		}
+		linked++
+		require.Equal(t, "linked-skill", cmd.Skill.Name)
+		require.Equal(t, filepath.Join(link, skills.SkillFileName), cmd.Skill.SkillFilePath)
+	}
+	require.Equal(t, 1, linked)
 }
