@@ -122,11 +122,11 @@ type wireCandidate struct {
 }
 
 type wireUsage struct {
-	PromptTokenCount        int64 `json:"promptTokenCount"`
-	CandidatesTokenCount    int64 `json:"candidatesTokenCount"`
-	TotalTokenCount         int64 `json:"totalTokenCount"`
-	ThoughtsTokenCount      int64 `json:"thoughtsTokenCount"`
-	CachedContentTokenCount int64 `json:"cachedContentTokenCount"`
+	PromptTokenCount        int64  `json:"promptTokenCount"`
+	CandidatesTokenCount    int64  `json:"candidatesTokenCount"`
+	TotalTokenCount         int64  `json:"totalTokenCount"`
+	ThoughtsTokenCount      int64  `json:"thoughtsTokenCount"`
+	CachedContentTokenCount *int64 `json:"cachedContentTokenCount,omitempty"`
 }
 
 type wireError struct {

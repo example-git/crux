@@ -29,6 +29,7 @@ func TestClientCodexContinuationBelongsToAcceptedGeneration(t *testing.T) {
 		frame      map[string]any
 		connection int32
 		sessionID  string
+		lite       string
 	}
 	var mu sync.Mutex
 	var requests []request
@@ -47,7 +48,7 @@ func TestClientCodexContinuationBelongsToAcceptedGeneration(t *testing.T) {
 				return
 			}
 			mu.Lock()
-			requests = append(requests, request{frame: frame, connection: connection, sessionID: r.Header.Get("session_id")})
+			requests = append(requests, request{frame: frame, connection: connection, sessionID: r.Header.Get("session_id"), lite: r.Header.Get("x-openai-internal-codex-responses-lite")})
 			id := fmt.Sprintf("resp_%d", len(requests))
 			mu.Unlock()
 			item := map[string]any{"type": "message", "role": "assistant", "content": []map[string]any{{"type": "output_text", "text": "answer"}}}
@@ -70,7 +71,7 @@ func TestClientCodexContinuationBelongsToAcceptedGeneration(t *testing.T) {
 	selected := config.SelectedModel{Provider: "codex", Model: "fixture"}
 	proposal := config.RemoteRuntimeProposal{
 		Version: config.RemoteRuntimeVersion, Revision: 1,
-		Providers:   []config.RemoteProviderDefinition{{NativeIdentity: &config.NativeIdentity{UserAgent: "captured_codex/1.0.0 (client-os client-version; client-arch) client-terminal", Version: "1.0.0", Originator: "captured_codex"}, Config: config.ProviderConfig{ID: "codex", Type: catalog.TypeOpenAICompat, BaseURL: "wss://fixture.invalid/responses", Owner: &config.ProviderOwnerReference{Type: config.ProviderOwnerCore, Construction: providerregistry.ConstructionCodex}, Models: []catalog.Model{{ID: "fixture", Name: "Fixture"}}}}},
+		Providers:   []config.RemoteProviderDefinition{{NativeIdentity: &config.NativeIdentity{UserAgent: "captured_codex/1.0.0 (client-os client-version; client-arch) client-terminal", Version: "1.0.0", Originator: "captured_codex"}, Config: config.ProviderConfig{ID: "codex", Type: catalog.TypeOpenAICompat, BaseURL: "wss://fixture.invalid/responses", Owner: &config.ProviderOwnerReference{Type: config.ProviderOwnerCore, Construction: providerregistry.ConstructionCodex}, Models: []catalog.Model{{ID: "fixture", Name: "Fixture", UseResponsesLite: new(true)}}}}},
 		Models:      map[config.SelectedModelType]config.SelectedModel{config.SelectedModelTypeLarge: selected, config.SelectedModelTypeSmall: selected},
 		Credentials: []config.RemoteCredentialBinding{{Owner: registration.Owner(), Generation: 1, Account: &accounts.Entry{ID: "same-account", AccessToken: "synthetic-access", RefreshToken: "synthetic-refresh", ExpiresAt: time.Now().Add(time.Hour).UnixMilli(), Raw: json.RawMessage(`{"account_id":"synthetic-account-id"}`)}}},
 	}
@@ -91,7 +92,7 @@ func TestClientCodexContinuationBelongsToAcceptedGeneration(t *testing.T) {
 		// Exercise the real coordinator constructor and adapter on loopback WS.
 		// The compiler-admitted authority remains WSS; this fixture does not
 		// claim to test remote transport admission or certificate validation.
-		provider, err := coord.buildCodexProvider(snapshot, registration, strings.Replace(host.URL, "http://", "ws://", 1), providerConfig.APIKey, nil, func() error { return nil })
+		provider, err := coord.buildCodexProvider(snapshot, registration, strings.Replace(host.URL, "http://", "ws://", 1), providerConfig.APIKey, nil, func() error { return nil }, providerConfig.Models)
 		require.NoError(t, err)
 		model, err := provider.LanguageModel(t.Context(), "fixture")
 		require.NoError(t, err)
@@ -145,6 +146,8 @@ func TestClientCodexContinuationBelongsToAcceptedGeneration(t *testing.T) {
 		require.NotEqual(t, requests[2].frame["prompt_cache_key"], requests[index].frame["prompt_cache_key"])
 	}
 	for _, request := range requests {
+		require.Equal(t, "true", request.lite)
+		require.Equal(t, false, request.frame["parallel_tool_calls"])
 		metadata, ok := request.frame["client_metadata"].(map[string]any)
 		require.True(t, ok)
 		require.Equal(t, request.sessionID, metadata["session_id"])

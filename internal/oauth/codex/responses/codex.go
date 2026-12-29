@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -20,6 +21,9 @@ import (
 
 // Name is the name of the Codex provider adapter.
 const Name = "codex"
+
+// TurnIDHeader is a local correlation key, never forwarded to the provider.
+const TurnIDHeader = "x-crux-codex-turn-id"
 
 type provider struct {
 	options options
@@ -34,6 +38,7 @@ type options struct {
 	originator     string
 	version        string
 	headers        map[string]string
+	responsesLite  map[string]bool
 	sessionStore   *SessionStore
 	runtimeScope   string
 	ownerValidator func() error
@@ -68,6 +73,11 @@ func New(opts ...Option) (fantasy.Provider, error) {
 	}
 	options.requestBudget = requestBudget
 	return &provider{options: options}, nil
+}
+
+// WithResponsesLite captures per-model protocol choices from the owning catalog.
+func WithResponsesLite(models map[string]bool) Option {
+	return func(o *options) { o.responsesLite = maps.Clone(models) }
 }
 
 // WithURL sets the WebSocket endpoint URL.
@@ -197,9 +207,11 @@ func (p *provider) Name() string { return p.options.name }
 
 // LanguageModel implements fantasy.Provider.
 func (p *provider) LanguageModel(_ context.Context, modelID string) (fantasy.LanguageModel, error) {
+	lite, known := p.options.responsesLite[modelID]
 	return &languageModel{
-		modelID:  modelID,
-		provider: p.options.name,
+		modelID:       modelID,
+		protocolKnown: known,
+		provider:      p.options.name,
 		client: &client{
 			url:            p.options.url,
 			token:          p.options.token,
@@ -208,6 +220,7 @@ func (p *provider) LanguageModel(_ context.Context, modelID string) (fantasy.Lan
 			originator:     cmp.Or(p.options.originator, "codex_cli_rs"),
 			version:        p.options.version,
 			headers:        p.options.headers,
+			responsesLite:  lite,
 			sessionStore:   p.options.sessionStore,
 			runtimeScope:   p.options.runtimeScope,
 			ownerValidator: p.options.ownerValidator,
@@ -224,9 +237,10 @@ func (p *provider) LanguageModel(_ context.Context, modelID string) (fantasy.Lan
 }
 
 type languageModel struct {
-	modelID  string
-	provider string
-	client   *client
+	protocolKnown bool
+	modelID       string
+	provider      string
+	client        *client
 }
 
 type CompactionImplementation string
@@ -279,7 +293,12 @@ func (g *languageModel) prepareRequest(call fantasy.Call) (*requestFrame, []fant
 	}
 
 	instructions, dynamicContext, input, warnings := toInputWithDynamic(g.modelID, call.Prompt)
-	astraLayout := usesAstraInstructionLayout(g.modelID)
+	lite := g.client != nil && g.client.responsesLite
+	// Older catalogs only supported the original Astra instruction layout.
+	astraLayout := lite || (!g.protocolKnown && g.modelID == "gpt-6-astra")
+	if lite {
+		applyFunctionNamespace(input)
+	}
 	if astraLayout && instructions != "" {
 		input = append([]inputItem{baseInstructionsItem(instructions)}, input...)
 		instructions = ""
@@ -289,11 +308,14 @@ func (g *languageModel) prepareRequest(call fantasy.Call) (*requestFrame, []fant
 
 	frame := &requestFrame{
 		Type:              "response.create",
+		TurnID:            call.Headers[TurnIDHeader],
 		Model:             g.modelID,
 		Instructions:      instructions,
 		Input:             input,
 		DynamicContext:    dynamicContext,
-		ParallelToolCalls: true,
+		ParallelToolCalls: !lite,
+		ResponsesLite:     lite,
+		InstructionItems:  astraLayout,
 		Stream:            true,
 		Text:              &wireTextFormat{},
 		RequestKind:       "turn",
@@ -647,6 +669,10 @@ func (g *languageModel) Stream(ctx context.Context, call fantasy.Call) (fantasy.
 					return
 				}
 				switch item.Type {
+				case "message":
+					if textActive && !endText() {
+						return
+					}
 				case "function_call":
 					if textActive && !endText() {
 						return
@@ -712,6 +738,8 @@ func (g *languageModel) Stream(ctx context.Context, call fantasy.Call) (fantasy.
 					slog.Debug("Codex usage received",
 						"provider_input_tokens", u.InputTokens,
 						"cached_input_tokens", usage.CacheReadTokens,
+						"cache_read_reported", u.InputTokensDetails != nil && u.InputTokensDetails.CachedTokens != nil,
+						"cache_write_reported", u.InputTokensDetails != nil && u.InputTokensDetails.CacheWriteTokens != nil,
 						"noncached_input_tokens", usage.InputTokens,
 						"output_tokens", u.OutputTokens,
 						"reasoning_tokens", usage.ReasoningTokens,

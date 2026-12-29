@@ -1,6 +1,7 @@
 package responses
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -54,6 +55,7 @@ type client struct {
 	originator     string
 	version        string
 	headers        map[string]string
+	responsesLite  bool
 	sessionStore   *SessionStore
 	runtimeScope   string
 	ownerValidator func() error
@@ -68,7 +70,10 @@ type client struct {
 	requestBudget  requestBudget
 }
 
+const turnStateHeader = "x-codex-turn-state"
+
 type executionProfile struct {
+	turnState      *string
 	connectTimeout time.Duration
 	requestTimeout time.Duration
 	readTimeout    time.Duration
@@ -188,6 +193,16 @@ func (c *client) dialWithProfile(ctx context.Context, token, accountID, compatib
 	for k, v := range c.headers {
 		header.Set(k, v)
 	}
+	header.Del(turnStateHeader)
+	if profile.turnState != nil && *profile.turnState != "" {
+		header.Set(turnStateHeader, *profile.turnState)
+	}
+	const liteHeader = "x-openai-internal-codex-responses-lite"
+	if c.responsesLite {
+		header.Set(liteHeader, "true")
+	} else {
+		header.Del(liteHeader)
+	}
 	header.Set("x-codex-beta-features", appendHeaderValue(header.Get("x-codex-beta-features"), remoteCompactionV2BetaFeature))
 
 	dialer := websocket.Dialer{HandshakeTimeout: profile.effectiveConnectTimeout()}
@@ -224,6 +239,9 @@ func (c *client) dialWithProfile(ctx context.Context, token, accountID, compatib
 			return nil, providerErr
 		}
 		return nil, fantasy.WrapTransportError(err)
+	}
+	if profile.turnState != nil && *profile.turnState == "" {
+		*profile.turnState = responseHeaders.Get(turnStateHeader)
 	}
 	conn.SetReadLimit(profile.effectiveMaxEventBytes())
 	return conn, nil
@@ -392,6 +410,19 @@ func (c *client) startReadPump(ctx context.Context, conn *websocket.Conn, traceI
 		for {
 			messageType, data, err := conn.ReadMessage()
 			cruxlog.TraceWebSocketFrame(ctx, traceID, "inbound", c.url, messageType, data, err)
+			// Connection telemetry can arrive between turns. It is neither stale
+			// output nor the first response event for retry purposes.
+			if err == nil && (bytes.Contains(data, []byte("responsesapi.websocket_timing")) || bytes.Contains(data, []byte("codex.rate_limits"))) {
+				var envelope struct {
+					Type string `json:"type"`
+				}
+				if json.Unmarshal(data, &envelope) == nil {
+					switch envelope.Type {
+					case "responsesapi.websocket_timing", "codex.rate_limits":
+						continue
+					}
+				}
+			}
 			select {
 			case results <- websocketReadResult{data: data, err: err}:
 			case <-stop:
@@ -422,15 +453,17 @@ func lockSessionState(ctx context.Context, state *sessionState) error {
 
 func (c *client) transportIdentity() string {
 	data, _ := json.Marshal(struct {
-		UserAgent  string            `json:"user_agent"`
-		Originator string            `json:"originator"`
-		Version    string            `json:"version"`
-		Headers    map[string]string `json:"headers"`
+		UserAgent     string            `json:"user_agent"`
+		Originator    string            `json:"originator"`
+		Version       string            `json:"version"`
+		Headers       map[string]string `json:"headers"`
+		ResponsesLite bool              `json:"responses_lite"`
 	}{
-		UserAgent:  c.userAgent,
-		Originator: c.originator,
-		Version:    c.version,
-		Headers:    c.headers,
+		UserAgent:     c.userAgent,
+		Originator:    c.originator,
+		Version:       c.version,
+		Headers:       c.headers,
+		ResponsesLite: c.responsesLite,
 	})
 	return stableHash(string(data))
 }
@@ -440,7 +473,11 @@ func (c *client) stream(ctx context.Context, logical *requestFrame, provider, co
 }
 
 func (c *client) streamWithProfile(ctx context.Context, logical *requestFrame, provider, conversationID, purpose string, profile executionProfile) func(yield func(*eventFrame, error) bool) {
-	return func(yield func(*eventFrame, error) bool) {
+	return func(emit func(*eventFrame, error) bool) {
+		resumed := false
+		yield := func(event *eventFrame, err error) bool {
+			return emit(event, protectCodexPostEventError(err, resumed))
+		}
 		if profile.requestTimeout > 0 {
 			var cancel context.CancelFunc
 			ctx, cancel = context.WithTimeout(ctx, profile.requestTimeout)
@@ -459,12 +496,6 @@ func (c *client) streamWithProfile(ctx context.Context, logical *requestFrame, p
 		}
 		logical.ClientMetadata = requestClientMetadata(compatibilityID, logical.RequestKind)
 		requestBudget := c.effectiveRequestBudget()
-		bounded, budgetStats, err := fitCodexRequest(logical, requestBudget)
-		if err != nil {
-			yield(nil, err)
-			return
-		}
-		logical = bounded
 
 		reusable := c.sessionStore != nil && conversationID != ""
 		state := &sessionState{}
@@ -484,11 +515,34 @@ func (c *client) streamWithProfile(ctx context.Context, logical *requestFrame, p
 			state.closeLocked()
 		}
 
+		// Routing belongs to one authored turn, including reconnects within it.
+		var turnState string
+		if logical.TurnID != "" && state.turnID == logical.TurnID {
+			turnState = state.turnState
+		}
+		profile.turnState = &turnState
 		forceFull := false
 		messageTooBigRetryUsed := false
 		connectionRecoveryAttempts := 0
 		attempt := 0
+		var budgetStats requestBudgetStats
+		var budgetedTurnState string
 		for {
+			if turnState != "" {
+				logical.ClientMetadata[turnStateHeader] = turnState
+			}
+			if budgetStats.finalBytes == 0 || logical.ClientMetadata[turnStateHeader] != budgetedTurnState {
+				limit := requestBudget.requestBytes
+				if messageTooBigRetryUsed {
+					limit = requestBudget.retryRequestBytes
+				}
+				bounded, stats, err := fitCodexRequestTo(logical, requestBudget, limit)
+				if err != nil {
+					yield(nil, err)
+					return
+				}
+				logical, budgetStats, budgetedTurnState = bounded, stats, turnState
+			}
 			wire, incremental, fallbackReason := state.wireRequestLocked(logical)
 			if forceFull {
 				state.clearChainLocked()
@@ -570,6 +624,7 @@ func (c *client) streamWithProfile(ctx context.Context, logical *requestFrame, p
 				slog.Debug("Codex request prepared",
 					"session", shortHash(conversationID),
 					"connection_reused", connectionReused,
+					"responses_lite", logical.ResponsesLite,
 					"incremental", incremental,
 					"fallback_reason", fallbackReason,
 					"logical_items", len(logical.Input),
@@ -653,6 +708,21 @@ func (c *client) streamWithProfile(ctx context.Context, logical *requestFrame, p
 
 			receivedEvent := false
 			var completedOutput []json.RawMessage
+			var checkpoint responseCheckpoint
+			recoverLimit := func(err error) bool {
+				if !fantasy.IsConnectionLimitError(err) || logical.RequestKind != "turn" {
+					return false
+				}
+				items, ok := checkpoint.completedItems(completedOutput)
+				if !ok {
+					return false
+				}
+				logical.Input = append(logical.Input, items...)
+				budgetStats = requestBudgetStats{}
+				resumed = true
+				slog.Debug("Codex reconnecting at completed output boundary", "items", len(items))
+				return true
+			}
 			retry := false
 			for {
 				if err := ctx.Err(); err != nil {
@@ -709,7 +779,7 @@ func (c *client) streamWithProfile(ctx context.Context, logical *requestFrame, p
 						return
 					}
 					if retryErr := classifyCodexCloseError(err); retryErr != nil {
-						if !receivedEvent && isCodexConnectionRecoveryError(retryErr) {
+						if (!receivedEvent && isCodexConnectionRecoveryError(retryErr)) || recoverLimit(retryErr) {
 							connectionRecoveryAttempts++
 							if waitErr := waitForConnectionRecovery(ctx, connectionRecoveryAttempts); waitErr != nil {
 								yield(nil, waitErr)
@@ -799,9 +869,25 @@ func (c *client) streamWithProfile(ctx context.Context, logical *requestFrame, p
 					yield(nil, fmt.Errorf("codex: WebSocket event missing type"))
 					return
 				}
+				switch event.Type {
+				case "response.metadata":
+					if turnState == "" {
+						turnState = metadataTurnState(data)
+					}
+					continue
+				case "codex.response.metadata", "response.created", "response.in_progress", "response.queued",
+					"response.content_part.added", "response.content_part.done", "response.output_text.done", "response.reasoning_summary_text.done":
+					continue
+				case "response.output_item.added":
+					// Empty item announcements carry no deltas or executable tool calls.
+					var item outputItem
+					if json.Unmarshal(event.Item, &item) == nil && (item.Type == "message" || item.Type == "reasoning") && len(item.Content) == 0 && item.EncryptedContent == "" {
+						continue
+					}
+				}
 				if providerErr := codexTerminalProviderError(&event, data); providerErr != nil {
 					providertransport.MapError(profile.errors, providerErr)
-					if !receivedEvent && isCodexConnectionRecoveryError(providerErr) {
+					if (!receivedEvent && isCodexConnectionRecoveryError(providerErr)) || recoverLimit(providerErr) {
 						close(done)
 						state.closeLocked()
 						connectionRecoveryAttempts++
@@ -827,8 +913,9 @@ func (c *client) streamWithProfile(ctx context.Context, logical *requestFrame, p
 						retry = true
 						break
 					}
-					event.mappedError = protectCodexPostEventError(providerErr, receivedEvent)
+					event.mappedError = protectCodexPostEventError(providerErr, receivedEvent || resumed)
 				}
+				checkpoint.observe(&event)
 				receivedEvent = true
 				if event.Type == "response.output_item.done" && len(event.Item) > 0 {
 					completedOutput = append(completedOutput, append(json.RawMessage(nil), event.Item...))
@@ -840,11 +927,14 @@ func (c *client) streamWithProfile(ctx context.Context, logical *requestFrame, p
 						yield(nil, fmt.Errorf("codex: completed response missing payload"))
 						return
 					}
-					if len(event.Response.Output) == 0 && len(completedOutput) > 0 {
+					// Match the completed items delivered to the agent, including
+					// opaque reasoning omitted from the terminal envelope.
+					if len(completedOutput) > 0 && (logical.RequestKind != "compaction" || len(event.Response.Output) == 0) {
 						response := *event.Response
 						response.Output = completedOutput
 						event.Response = &response
 					}
+					state.turnID, state.turnState = logical.TurnID, turnState
 					if event.Response.Error != nil || !state.commitLocked(logical, event.Response) {
 						state.clearChainLocked()
 					}

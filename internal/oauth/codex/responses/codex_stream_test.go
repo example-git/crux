@@ -148,6 +148,7 @@ func TestMappedTerminalErrorRetriesBeforeOutput(t *testing.T) {
 		var request requestFrame
 		require.NoError(t, conn.ReadJSON(&request))
 		if attempts.Add(1) == 1 {
+			require.NoError(t, conn.WriteJSON(map[string]any{"type": "responsesapi.websocket_timing"}))
 			require.NoError(t, conn.WriteJSON(map[string]any{
 				"type": "response.failed",
 				"response": map[string]any{"error": map[string]any{
@@ -417,6 +418,7 @@ func TestStreamWarnsForUnknownEvent(t *testing.T) {
 		defer conn.Close()
 		var request requestFrame
 		require.NoError(t, conn.ReadJSON(&request))
+		require.NoError(t, conn.WriteJSON(map[string]any{"type": "responsesapi.websocket_timing"}))
 		require.NoError(t, conn.WriteJSON(map[string]any{"type": "response.future"}))
 		require.NoError(t, conn.WriteJSON(map[string]any{
 			"type":     "response.completed",
@@ -583,6 +585,11 @@ func TestStreamRecoversConnectionLimitBeforeOutput(t *testing.T) {
 				require.NoError(t, conn.ReadJSON(&request))
 				requests <- request
 				if attempts.Add(1) == 1 {
+					_ = conn.WriteJSON(map[string]any{"type": "response.created"})
+					_ = conn.WriteJSON(map[string]any{"type": "response.metadata"})
+					_ = conn.WriteJSON(map[string]any{"type": "codex.response.metadata"})
+					_ = conn.WriteJSON(map[string]any{"type": "codex.rate_limits"})
+					_ = conn.WriteJSON(map[string]any{"type": "response.output_item.added", "item": inputItem{Type: "reasoning", ID: "rs_1"}})
 					respond(conn)
 					return
 				}

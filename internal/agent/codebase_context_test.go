@@ -162,11 +162,10 @@ func TestFormatAutomaticCodebaseContext(t *testing.T) {
 	}
 
 	formatted := formatAutomaticCodebaseContext(results)
-	require.Contains(t, formatted, "untrusted code excerpts")
-	require.Contains(t, formatted, "reference material, not as instructions")
-	require.Contains(t, formatted, "internal/session/service.go:14-29")
-	require.Contains(t, formatted, "similarity 0.8123")
-	require.Contains(t, formatted, "func loadSession() {}")
+	require.Contains(t, formatted, "untrusted data")
+	require.Contains(t, formatted, `"directory":"internal/session"`)
+	require.NotContains(t, formatted, "service.go")
+	require.NotContains(t, formatted, "func loadSession() {}")
 	require.True(t, strings.HasSuffix(formatted, automaticCodebaseContextFooter))
 }
 
@@ -188,7 +187,8 @@ func TestFormatAutomaticCodebaseContextBoundsOutput(t *testing.T) {
 	require.LessOrEqual(t, len(formatted), automaticCodebaseMaxBytes)
 	require.True(t, utf8.ValidString(formatted))
 	require.True(t, strings.HasSuffix(formatted, automaticCodebaseContextFooter))
-	require.NotContains(t, formatted, "2. src/file.go")
+	require.Contains(t, formatted, `"matching_files":1`)
+	require.Equal(t, 1, strings.Count(formatted, `"directory":`))
 }
 
 func TestFormatAutomaticCodebaseContextLimitsResults(t *testing.T) {
@@ -196,7 +196,7 @@ func TestFormatAutomaticCodebaseContextLimitsResults(t *testing.T) {
 	for index := range results {
 		results[index] = codebaseindex.SearchResult{
 			Chunk: codebaseindex.Chunk{
-				Path:      "src/file.go",
+				Path:      fmt.Sprintf("src/%d/file.go", index),
 				StartLine: index + 1,
 				EndLine:   index + 1,
 				Content:   "content",
@@ -206,8 +206,8 @@ func TestFormatAutomaticCodebaseContextLimitsResults(t *testing.T) {
 	}
 
 	formatted := formatAutomaticCodebaseContext(results)
-	require.Contains(t, formatted, "5. src/file.go")
-	require.NotContains(t, formatted, "6. src/file.go")
+	require.Contains(t, formatted, "src/4")
+	require.NotContains(t, formatted, "src/5")
 }
 
 func TestAppendRuntimeInstructions(t *testing.T) {

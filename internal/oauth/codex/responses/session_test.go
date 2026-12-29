@@ -16,6 +16,59 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestResponsesLiteCatalogAndContinuation(t *testing.T) {
+	p, err := New(WithResponsesLite(map[string]bool{"future": true, "gpt-6-astra": false}))
+	require.NoError(t, err)
+	call := fantasy.Call{
+		Prompt: fantasy.Prompt{fantasy.NewInstructions(fantasy.StaticInstruction(fantasy.InstructionKindTooling, "base")).Message(fantasy.InstructionPolicyCodex), fantasy.NewUserMessage("first")},
+		Tools:  []fantasy.Tool{fantasy.FunctionTool{Name: "view"}},
+	}
+	prepare := func(id string) *requestFrame {
+		model, err := p.LanguageModel(t.Context(), id)
+		require.NoError(t, err)
+		frame, _, err := model.(*languageModel).prepareRequest(call)
+		require.NoError(t, err)
+		return frame
+	}
+	for _, id := range []string{"gpt-6-astra", "unlisted"} {
+		legacy := fullWireRequest(prepare(id))
+		require.Equal(t, "base", legacy.Instructions)
+		require.True(t, legacy.ParallelToolCalls)
+		require.Len(t, legacy.Tools, 1)
+	}
+	logical := prepare("future")
+	logical.DynamicContext = "date"
+	wire := fullWireRequest(logical)
+	require.Empty(t, wire.Instructions)
+	require.Empty(t, wire.Tools)
+	require.False(t, wire.ParallelToolCalls)
+	require.Equal(t, "all_turns", wire.Reasoning.Context)
+	require.Len(t, wire.Input, 4)
+	prefix := wire.Input[0]
+	require.Equal(t, "additional_tools", prefix.Type)
+	require.Equal(t, "developer", prefix.Role)
+	require.True(t, strings.HasPrefix(prefix.ID, "at_"))
+	require.Equal(t, "functions", prefix.Tools[0].Name)
+	require.Equal(t, "view", prefix.Tools[0].Tools[0].Name)
+	require.True(t, isBaseInstructionsItem(wire.Input[1]))
+	require.Equal(t, environmentItem(true, "date"), wire.Input[2])
+	state := &sessionState{}
+	result := json.RawMessage(`{"type":"function_call","name":"view","namespace":"functions","call_id":"call_1","arguments":"{}"}`)
+	require.True(t, state.commitLocked(logical, &wireResponse{ID: "resp", Output: []json.RawMessage{result}}))
+	next := cloneRequestFrame(logical)
+	next.Input = append(next.Input, inputItem{Type: "function_call", Name: "view", CallID: "call_1", Arguments: "{}"}, inputItem{Type: "function_call_output", CallID: "call_1", Output: new("done")})
+	applyFunctionNamespace(next.Input)
+	delta, incremental, reason := state.wireRequestLocked(next)
+	require.True(t, incremental, reason)
+	require.Empty(t, delta.Tools)
+	require.Len(t, delta.Input, 1)
+	require.Equal(t, "function_call_output", delta.Input[0].Type)
+	next.Tools[0].Name = "edit"
+	replay, incremental, _ := state.wireRequestLocked(next)
+	require.False(t, incremental)
+	require.NotEqual(t, prefix.ID, replay.Input[0].ID)
+}
+
 func TestSessionStateUsesDeltaOnlyForExactContinuation(t *testing.T) {
 	initial := testRequestFrame(testMessageItem("user", "first"))
 	state := &sessionState{}
@@ -32,6 +85,27 @@ func TestSessionStateUsesDeltaOnlyForExactContinuation(t *testing.T) {
 	require.Empty(t, reason)
 	require.Equal(t, "resp_1", wire.PreviousResponseID)
 	require.Equal(t, []inputItem{testMessageItem("user", "second")}, wire.Input)
+}
+
+func TestSessionReasoningReplayEquivalence(t *testing.T) {
+	for _, summary := range []string{"", `, "summary": [ {"text": "a & b"} ]`} {
+		state := &sessionState{}
+		first := testMessageItem("user", "first")
+		output := json.RawMessage(`{"type":"reasoning","id":"rs_1","encrypted_content":"opaque"` + summary + `}`)
+		require.True(t, state.commitLocked(testRequestFrame(first), &wireResponse{ID: "resp", Output: []json.RawMessage{output}}))
+		replay := inputItem{Type: "reasoning", ID: "rs_1", EncryptedContent: "opaque", Summary: json.RawMessage(`[]`)}
+		if summary != "" {
+			replay.Summary = json.RawMessage(`[{"text":"a \u0026 b"}]`)
+		}
+		next := testRequestFrame(first, replay, testMessageItem("user", "next"))
+		wire, incremental, reason := state.wireRequestLocked(next)
+		require.True(t, incremental, reason)
+		require.Len(t, wire.Input, 1)
+		next.Input[1].Summary = json.RawMessage(`[{"text":"changed"}]`)
+		_, incremental, reason = state.wireRequestLocked(next)
+		require.False(t, incremental)
+		require.Equal(t, "history_not_append_only", reason)
+	}
 }
 
 func TestSessionStateChainsOnlyWhenImageHistoryIsUnchanged(t *testing.T) {
@@ -119,6 +193,7 @@ func TestSessionStatePreservesAstraInstructionPrefixAcrossContinuation(t *testin
 	firstUser := testMessageItem("user", "first")
 	initial := testRequestFrame(base, firstUser)
 	initial.Model = "gpt-6-astra"
+	initial.InstructionItems = true
 	initial.Instructions = ""
 	initial.Reasoning.Context = "all_turns"
 	initial.DynamicContext = "Today's date: 9/5/2026"
@@ -128,7 +203,7 @@ func TestSessionStatePreservesAstraInstructionPrefixAcrossContinuation(t *testin
 	require.Equal(t, "no_previous_response", reason)
 	require.Len(t, full.Input, 3)
 	require.True(t, isBaseInstructionsItem(full.Input[0]))
-	require.Equal(t, dynamicEnvironmentItemForModel(initial.Model, initial.DynamicContext), full.Input[1])
+	require.Equal(t, environmentItem(true, initial.DynamicContext), full.Input[1])
 	require.Equal(t, firstUser, full.Input[2])
 
 	state := &sessionState{}
@@ -141,6 +216,7 @@ func TestSessionStatePreservesAstraInstructionPrefixAcrossContinuation(t *testin
 		testMessageItem("user", "second"),
 	)
 	continuation.Model = initial.Model
+	continuation.InstructionItems = true
 	continuation.Instructions = ""
 	continuation.Reasoning.Context = "all_turns"
 	continuation.DynamicContext = initial.DynamicContext
@@ -156,7 +232,7 @@ func TestSessionStatePreservesAstraInstructionPrefixAcrossContinuation(t *testin
 	require.True(t, incremental)
 	require.Empty(t, reason)
 	require.Equal(t, []inputItem{
-		dynamicEnvironmentItemForModel(continuation.Model, continuation.DynamicContext),
+		environmentItem(true, continuation.DynamicContext),
 		testMessageItem("user", "second"),
 	}, wire.Input)
 }

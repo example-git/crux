@@ -759,8 +759,17 @@ func normalizeConflictFiles(files []string, storedIn Scope) []string {
 	return out
 }
 
+const (
+	indexNameBytes        = 80
+	indexDescriptionBytes = 100
+)
+
+func feedbackIndexGuidance() string {
+	return fmt.Sprintf("When creating, updating or merging feedback, state the required or prohibited action directly in the name (at most %d UTF-8 bytes). Use the description (at most %d UTF-8 bytes) for scope, qualifications and exceptions. The index entry alone must make the rule clear. Put reasons, details and examples in the body.", indexNameBytes, indexDescriptionBytes)
+}
+
 func indexLine(topic Topic) string {
-	line := fmt.Sprintf("- [%s](%s) - %s", oneLine(topic.Name, 80), filepath.Base(topic.Path), oneLine(topic.Description, 100))
+	line := fmt.Sprintf("- [%s](%s) - %s", oneLine(topic.Name, indexNameBytes), filepath.Base(topic.Path), oneLine(topic.Description, indexDescriptionBytes))
 	if topic.Pinned {
 		line += " [pinned]"
 	}

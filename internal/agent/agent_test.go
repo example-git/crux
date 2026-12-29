@@ -1749,12 +1749,15 @@ func TestTurnLocalRetrievalPreservesSystemPromptAndHistoryPrefix(t *testing.T) {
 			require.NotContains(t, promptRoleText(captured[1], fantasy.MessageRoleSystem), "turn2 code")
 			// Turn 1's user message prefix must stay identical when replayed on Turn 2.
 			// (Turn 1 may carry a transient empty-todo reminder ahead of its user message.)
-			require.Equal(t, captured[0][len(captured[0])-1], captured[1][1])
-			// Turn 2's user message carries Turn 2's retrieval context.
+			first := captured[0][len(captured[0])-1]
+			require.Contains(t, captured[1], first)
+			require.NotContains(t, promptRoleText(fantasy.Prompt{first}, fantasy.MessageRoleUser), "turn1 code")
+			require.Contains(t, promptRoleText(captured[1], fantasy.MessageRoleUser), "turn1 code")
+			require.Contains(t, promptRoleText(captured[1][len(captured[1])-2:len(captured[1])-1], fantasy.MessageRoleUser), "turn2 code")
 			lastUser := captured[1][len(captured[1])-1]
 			require.Equal(t, fantasy.MessageRoleUser, lastUser.Role)
 			turn2UserText := promptRoleText(fantasy.Prompt{lastUser}, fantasy.MessageRoleUser)
-			require.Contains(t, turn2UserText, "turn2 code")
+			require.NotContains(t, turn2UserText, "turn2 code")
 			require.Contains(t, turn2UserText, "turn2 mem")
 			require.Contains(t, turn2UserText, "Second question")
 		})

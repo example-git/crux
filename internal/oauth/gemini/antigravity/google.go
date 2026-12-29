@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"net/http"
 	"reflect"
@@ -939,16 +940,21 @@ func mapUsage(usage *wireUsage) fantasy.Usage {
 	if usage == nil {
 		return fantasy.Usage{}
 	}
+	var cached int64
+	if usage.CachedContentTokenCount != nil {
+		cached = *usage.CachedContentTokenCount
+	}
+	slog.Debug("Antigravity usage received", "cache_read_reported", usage.CachedContentTokenCount != nil, "cache_read_tokens", cached)
 	outputTokens := usage.CandidatesTokenCount + usage.ThoughtsTokenCount
 	totalTokens := usage.TotalTokenCount
 	if totalTokens == 0 {
 		totalTokens = usage.PromptTokenCount + outputTokens
 	}
 	return fantasy.Usage{
-		InputTokens:     max(usage.PromptTokenCount-usage.CachedContentTokenCount, 0),
+		InputTokens:     max(usage.PromptTokenCount-cached, 0),
 		OutputTokens:    outputTokens,
 		TotalTokens:     totalTokens,
 		ReasoningTokens: usage.ThoughtsTokenCount,
-		CacheReadTokens: usage.CachedContentTokenCount,
+		CacheReadTokens: cached,
 	}
 }

@@ -25,10 +25,10 @@ func Setup(logFile string, debug bool, ws ...io.Writer) func() error {
 	initOnce.Do(func() {
 		logRotator := &lumberjack.Logger{
 			Filename:   logFile,
-			MaxSize:    10,    // Max size in MB
-			MaxBackups: 0,     // Number of backups
-			MaxAge:     30,    // Days
-			Compress:   false, // Enable compression
+			MaxSize:    10, // MiB
+			MaxBackups: 20,
+			MaxAge:     30, // Days
+			Compress:   true,
 		}
 
 		level := slog.LevelInfo

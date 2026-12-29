@@ -100,6 +100,7 @@ type Model struct {
 	CanReason              bool         `json:"can_reason"`
 	ReasoningLevels        []string     `json:"reasoning_levels,omitempty"`
 	DefaultReasoningEffort string       `json:"default_reasoning_effort,omitempty"`
+	UseResponsesLite       *bool        `json:"use_responses_lite,omitempty"`
 	SupportsImages         bool         `json:"supports_attachments"`
 	Options                ModelOptions `json:"options,omitzero"`
 }

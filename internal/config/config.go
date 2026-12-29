@@ -261,6 +261,7 @@ func (c *ProviderConfig) ToProvider() catalog.Provider {
 			CanReason:              model.CanReason,
 			ReasoningLevels:        model.ReasoningLevels,
 			DefaultReasoningEffort: model.DefaultReasoningEffort,
+			UseResponsesLite:       clonePointer(model.UseResponsesLite),
 			SupportsImages:         model.SupportsImages,
 		}
 	}

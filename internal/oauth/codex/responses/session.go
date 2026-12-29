@@ -1,9 +1,11 @@
 package responses
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"log/slog"
 	"reflect"
 	"slices"
 	"sync"
@@ -32,6 +34,8 @@ type sessionState struct {
 	token      string
 	accountID  string
 	lastUsed   time.Time
+	turnID     string
+	turnState  string
 	chain      *responseChain
 }
 
@@ -77,7 +81,9 @@ func (s *SessionStore) state(key transportStateKey) *sessionState {
 		if !state.mu.TryLock() {
 			continue
 		}
-		expired := now.Sub(state.lastUsed) > sessionStoreIdleTTL
+		// A suggestion can arrive before the conversation request on resume.
+		sameSession := existingKey.conversation == key.conversation && existingKey.runtimeScope == key.runtimeScope
+		expired := !sameSession && now.Sub(state.lastUsed) > sessionStoreIdleTTL
 		identityReplaced := existingKey != key && existingKey.sameConversationPurpose(key)
 		if expired || identityReplaced {
 			state.closeLocked()
@@ -161,6 +167,7 @@ func (s *sessionState) closeLocked() {
 	s.traceID = ""
 	s.token = ""
 	s.accountID = ""
+	s.turnID, s.turnState = "", ""
 	s.chain = nil
 }
 
@@ -199,13 +206,17 @@ func (s *sessionState) wireRequestLocked(logical *requestFrame) (*requestFrame, 
 		return wire, false, "request_properties_changed"
 	}
 	if !hasInputPrefix(logical.Input, s.chain.sourceRepresented) {
+		if slog.Default().Enabled(context.Background(), slog.LevelDebug) {
+			index, field := firstHistoryDifference(logical.Input, s.chain.sourceRepresented)
+			slog.Debug("Codex continuation mismatch", "index", index, "field", field, "expected_items", len(s.chain.sourceRepresented), "actual_items", len(logical.Input))
+		}
 		s.clearChainLocked()
 		return wire, false, "history_not_append_only"
 	}
 	wire.PreviousResponseID = s.chain.responseID
 	wire.Input = cloneInputItems(logical.Input[len(s.chain.sourceRepresented):])
 	if logical.DynamicContext != "" && logical.DynamicContext != s.chain.dynamicContext {
-		wire.Input = append([]inputItem{dynamicEnvironmentItemForModel(logical.Model, logical.DynamicContext)}, wire.Input...)
+		wire.Input = append([]inputItem{environmentItem(logical.InstructionItems, logical.DynamicContext)}, wire.Input...)
 	}
 	return wire, true, ""
 }
@@ -219,6 +230,9 @@ func (s *sessionState) commitLocked(logical *requestFrame, response *wireRespons
 	if !ok {
 		s.clearChainLocked()
 		return false
+	}
+	if logical.ResponsesLite {
+		applyFunctionNamespace(output)
 	}
 	representedInput := logical.Input
 	includeOutput := true
@@ -248,14 +262,20 @@ func fullWireRequest(logical *requestFrame) *requestFrame {
 	wire := cloneRequestFrame(logical)
 	wire.PreviousResponseID = ""
 	if logical.DynamicContext != "" {
-		dynamic := dynamicEnvironmentItemForModel(logical.Model, logical.DynamicContext)
+		dynamic := environmentItem(logical.InstructionItems, logical.DynamicContext)
 		index := 0
-		if usesAstraInstructionLayout(logical.Model) && len(wire.Input) > 0 && isBaseInstructionsItem(wire.Input[0]) {
+		if logical.InstructionItems && len(wire.Input) > 0 && isBaseInstructionsItem(wire.Input[0]) {
 			index = 1
 		}
 		wire.Input = append(wire.Input, inputItem{})
 		copy(wire.Input[index+1:], wire.Input[index:])
 		wire.Input[index] = dynamic
+	}
+	// Tools remain logical request properties for continuation checks. Only a
+	// full replay sends their developer prefix; a delta inherits it.
+	if logical.ResponsesLite && len(wire.Tools) > 0 {
+		wire.Input = append([]inputItem{additionalToolsItem(wire.Tools)}, wire.Input...)
+		wire.Tools = nil
 	}
 	return wire
 }
@@ -272,6 +292,22 @@ func hasInputPrefix(input, prefix []inputItem) bool {
 	return reflect.DeepEqual(input[:len(prefix)], prefix)
 }
 
+// Report only schema names and positions, never content or provider identifiers.
+func firstHistoryDifference(input, prefix []inputItem) (int, string) {
+	for i := range min(len(input), len(prefix)) {
+		if reflect.DeepEqual(input[i], prefix[i]) {
+			continue
+		}
+		a, b := reflect.ValueOf(input[i]), reflect.ValueOf(prefix[i])
+		for j := range a.NumField() {
+			if !reflect.DeepEqual(a.Field(j).Interface(), b.Field(j).Interface()) {
+				return i, a.Type().Field(j).Name
+			}
+		}
+	}
+	return len(input), "length"
+}
+
 func responseInputItems(rawItems []json.RawMessage) ([]inputItem, bool) {
 	items := make([]inputItem, 0, len(rawItems))
 	for _, raw := range rawItems {
@@ -282,7 +318,13 @@ func responseInputItems(rawItems []json.RawMessage) ([]inputItem, bool) {
 		switch item.Type {
 		case "message":
 			item.ID = ""
-		case "reasoning", "function_call", "compaction":
+		case "reasoning":
+			// Replay omits empty content, including an explicit [] on the stream.
+			if len(item.Content) == 0 {
+				item.Content = nil
+			}
+			item.Summary = replaySummary(item.Summary)
+		case "function_call", "compaction":
 		default:
 			return nil, false
 		}
@@ -313,6 +355,10 @@ func cloneInputItems(items []inputItem) []inputItem {
 	for i, item := range items {
 		clone[i] = item
 		clone[i].Content = append([]messageContent(nil), item.Content...)
+		clone[i].Tools = slices.Clone(item.Tools)
+		for j := range clone[i].Tools {
+			clone[i].Tools[j].Tools = cloneWireTools(item.Tools[j].Tools)
+		}
 		clone[i].Summary = append(json.RawMessage(nil), item.Summary...)
 		if item.InternalChatMessageMetadataPassthrough != nil {
 			metadata := *item.InternalChatMessageMetadataPassthrough

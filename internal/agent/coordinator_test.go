@@ -172,6 +172,22 @@ func (m *mockSessionAgent) GenerateMemory(context.Context, string, string, int64
 
 func (m *mockSessionAgent) SuggestPrompt(context.Context, string) (string, error) { return "", nil }
 
+func TestModelRequestMaxTokens(t *testing.T) {
+	t.Parallel()
+	model := Model{InstructionPolicy: fantasy.InstructionPolicyCodex}
+	model.CatalogModel.DefaultMaxTokens = 128000
+	require.Zero(t, modelRequestMaxTokens(model))
+	model.ModelCfg.MaxTokens = 128000
+	require.Zero(t, modelRequestMaxTokens(model))
+	model.ModelCfg.MaxTokens = 4096
+	require.Equal(t, int64(4096), modelRequestMaxTokens(model))
+
+	model.InstructionPolicy = fantasy.InstructionPolicyGeneric
+	require.Equal(t, int64(4096), modelRequestMaxTokens(model))
+	model.ModelCfg.MaxTokens = 0
+	require.Equal(t, int64(128000), modelRequestMaxTokens(model))
+}
+
 func TestInstructionPolicyUsesProviderConstruction(t *testing.T) {
 	t.Parallel()
 

@@ -226,10 +226,7 @@ func (c *coordinator) bindSessionRuntime(ctx context.Context, call *SessionAgent
 		if err != nil {
 			return fantasy.StepModelSettings{}, err
 		}
-		maxTokens := model.CatalogModel.DefaultMaxTokens
-		if model.ModelCfg.MaxTokens != 0 {
-			maxTokens = model.ModelCfg.MaxTokens
-		}
+		maxTokens := modelRequestMaxTokens(model)
 		var outputLimit *int64
 		if maxTokens > 0 {
 			outputLimit = &maxTokens

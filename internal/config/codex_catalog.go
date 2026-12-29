@@ -43,14 +43,15 @@ func codexCatalogTarget(snapshot RuntimeSnapshot, pc ProviderConfig) string {
 }
 
 type codexCatalogRow struct {
-	ID         string   `json:"slug"`
-	Name       string   `json:"display_name"`
-	Visibility string   `json:"visibility"`
-	Context    int64    `json:"context_window"`
-	Output     int64    `json:"max_output_tokens"`
-	Inputs     []string `json:"input_modalities"`
-	Default    string   `json:"default_reasoning_level"`
-	Levels     []struct {
+	ID               string   `json:"slug"`
+	Name             string   `json:"display_name"`
+	Visibility       string   `json:"visibility"`
+	Context          int64    `json:"context_window"`
+	Output           int64    `json:"max_output_tokens"`
+	Inputs           []string `json:"input_modalities"`
+	Default          string   `json:"default_reasoning_level"`
+	UseResponsesLite *bool    `json:"use_responses_lite"`
+	Levels           []struct {
 		Effort string `json:"effort"`
 	} `json:"supported_reasoning_levels"`
 }
@@ -104,6 +105,7 @@ func discoverCodexCatalog(ctx context.Context, target string, pc ProviderConfig)
 		}
 		model.CanReason = len(model.ReasoningLevels) > 0
 		model.DefaultReasoningEffort = row.Default
+		model.UseResponsesLite = clonePointer(row.UseResponsesLite)
 		models = append(models, model)
 	}
 	return models

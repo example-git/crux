@@ -142,6 +142,7 @@ const (
 
 // Message represents a message in a prompt.
 type Message struct {
+	TurnAnchor      string          `json:"-"` // Local identity for request-only context insertion.
 	Role            MessageRole     `json:"role"`
 	Content         []MessagePart   `json:"content"`
 	ProviderOptions ProviderOptions `json:"provider_options"`

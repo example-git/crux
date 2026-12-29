@@ -18,6 +18,16 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestTrafficRedactsCodexTurnState(t *testing.T) {
+	headers := formatHeaders(http.Header{"X-Codex-Turn-State": {"private-route"}})
+	require.Equal(t, []string{"[REDACTED]"}, headers["X-Codex-Turn-State"])
+	for _, size := range []int{0, trafficMaxPayloadBytes} {
+		data := `{"client_metadata":{"x-codex-turn-state":"private-route"},"input":"` + strings.Repeat("a", size) + `"}`
+		body, _ := encodeNetworkBody([]byte(data), "application/json")
+		require.NotContains(t, body, "private-route")
+	}
+}
+
 func TestSetupTrafficDisabled(t *testing.T) {
 	dataDir := filepath.Join(t.TempDir(), "unused")
 	parent := context.WithValue(t.Context(), trafficContextKey{}, &networkTrace{})

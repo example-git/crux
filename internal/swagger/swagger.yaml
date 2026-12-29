@@ -181,6 +181,8 @@ definitions:
         type: array
       supports_attachments:
         type: boolean
+      use_responses_lite:
+        type: boolean
     type: object
   catalog.ModelOptions:
     properties:

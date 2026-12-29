@@ -18,22 +18,27 @@ type TokenSource = responses.TokenSource
 // AccountIDSource supplies the ChatGPT account id paired with the OAuth token.
 type AccountIDSource = responses.AccountIDSource
 
+type Runtime struct {
+	Scope         string
+	ResponsesLite map[string]bool
+}
+
 // NewProvider builds the Codex fantasy provider: a native Responses-over-
 // WebSocket adapter pointed at the ChatGPT Codex endpoint, presenting the
 // Codex CLI identity and authenticating with the given OAuth token source.
-func NewProvider(baseURL string, token TokenSource, accountID AccountIDSource, headers map[string]string, sessionStore *responses.SessionStore, operation, compactionOperation *providertransport.Operation, images *manifest.ImagePolicy, validate providertransport.OwnerValidator, runtimeScope ...string) (fantasy.Provider, error) {
-	return newProvider(baseURL, token, accountID, headers, sessionStore, operation, compactionOperation, images, validate, nil, runtimeScope...)
+func NewProvider(baseURL string, token TokenSource, accountID AccountIDSource, headers map[string]string, sessionStore *responses.SessionStore, operation, compactionOperation *providertransport.Operation, images *manifest.ImagePolicy, validate providertransport.OwnerValidator, runtime ...Runtime) (fantasy.Provider, error) {
+	return newProvider(baseURL, token, accountID, headers, sessionStore, operation, compactionOperation, images, validate, nil, runtime...)
 }
 
 // NewProviderWithIdentity uses the owning runtime's resolved literal identity.
-func NewProviderWithIdentity(baseURL string, token TokenSource, accountID AccountIDSource, headers map[string]string, sessionStore *responses.SessionStore, operation, compactionOperation *providertransport.Operation, images *manifest.ImagePolicy, validate providertransport.OwnerValidator, identity useragent.NativeIdentity, runtimeScope ...string) (fantasy.Provider, error) {
+func NewProviderWithIdentity(baseURL string, token TokenSource, accountID AccountIDSource, headers map[string]string, sessionStore *responses.SessionStore, operation, compactionOperation *providertransport.Operation, images *manifest.ImagePolicy, validate providertransport.OwnerValidator, identity useragent.NativeIdentity, runtime ...Runtime) (fantasy.Provider, error) {
 	if err := identity.ValidateCodex(); err != nil {
 		return nil, err
 	}
-	return newProvider(baseURL, token, accountID, headers, sessionStore, operation, compactionOperation, images, validate, &identity, runtimeScope...)
+	return newProvider(baseURL, token, accountID, headers, sessionStore, operation, compactionOperation, images, validate, &identity, runtime...)
 }
 
-func newProvider(baseURL string, token TokenSource, accountID AccountIDSource, headers map[string]string, sessionStore *responses.SessionStore, operation, compactionOperation *providertransport.Operation, images *manifest.ImagePolicy, validate providertransport.OwnerValidator, identity *useragent.NativeIdentity, runtimeScope ...string) (fantasy.Provider, error) {
+func newProvider(baseURL string, token TokenSource, accountID AccountIDSource, headers map[string]string, sessionStore *responses.SessionStore, operation, compactionOperation *providertransport.Operation, images *manifest.ImagePolicy, validate providertransport.OwnerValidator, identity *useragent.NativeIdentity, runtime ...Runtime) (fantasy.Provider, error) {
 	if validate == nil {
 		return nil, fmt.Errorf("Codex provider owner validator is unavailable")
 	}
@@ -58,11 +63,11 @@ func newProvider(baseURL string, token TokenSource, accountID AccountIDSource, h
 		responses.WithOwnerValidator(validate),
 		responses.WithImagePolicy(images),
 	}
-	if len(runtimeScope) > 1 {
-		return nil, fmt.Errorf("Codex provider accepts one runtime scope")
+	if len(runtime) > 1 {
+		return nil, fmt.Errorf("Codex provider accepts one runtime")
 	}
-	if len(runtimeScope) == 1 {
-		opts = append(opts, responses.WithRuntimeScope(runtimeScope[0]))
+	if len(runtime) == 1 {
+		opts = append(opts, responses.WithRuntimeScope(runtime[0].Scope), responses.WithResponsesLite(runtime[0].ResponsesLite))
 	}
 	if operation != nil {
 		opts = append(opts,

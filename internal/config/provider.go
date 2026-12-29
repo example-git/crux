@@ -850,6 +850,7 @@ func cloneProvider(provider catalog.Provider) catalog.Provider {
 	provider.Models = slices.Clone(provider.Models)
 	for i := range provider.Models {
 		provider.Models[i].ReasoningLevels = slices.Clone(provider.Models[i].ReasoningLevels)
+		provider.Models[i].UseResponsesLite = clonePointer(provider.Models[i].UseResponsesLite)
 		provider.Models[i].Options.Temperature = clonePointer(provider.Models[i].Options.Temperature)
 		provider.Models[i].Options.TopP = clonePointer(provider.Models[i].Options.TopP)
 		provider.Models[i].Options.TopK = clonePointer(provider.Models[i].Options.TopK)

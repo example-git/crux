@@ -129,7 +129,7 @@ func (peer *peerChannel) recordRemoteUsage(store *config.ConfigStore, workspaceI
 		SessionID:        req.SessionID,
 		Provider:         provider,
 		Model:            req.ModelID,
-		PromptTokens:     usage.InputTokens,
+		PromptTokens:     max(usage.InputTokens, total-usage.OutputTokens),
 		CompletionTokens: usage.OutputTokens,
 		TotalTokens:      total,
 		Cost:             cost,

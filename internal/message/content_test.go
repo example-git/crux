@@ -146,6 +146,29 @@ func TestToAIMessage_UserPartsPreserveMixedOrderAndExplicitEmpty(t *testing.T) {
 	require.Empty(t, empty[0].Content)
 }
 
+func TestToAIMessage_AssistantReplayOrder(t *testing.T) {
+	envelope, err := NewProviderMetadataValue(responses.Name, 1, ProviderMetadataScopeReasoning, &responses.ReasoningMetadata{
+		ItemID: "rs_1", EncryptedContent: "opaque",
+	})
+	require.NoError(t, err)
+	reasoning := ReasoningContent{ProviderMetadata: ProviderMetadata{envelope}}
+	text := TextContent{Text: "answer"}
+	for _, parts := range [][]ContentPart{{reasoning, text}, {text, reasoning}} {
+		msg := Message{Role: Assistant, Parts: parts}
+		replay := msg.ToAIMessage()[0].Content
+		require.Len(t, replay, 2)
+		for i, part := range parts {
+			switch part.(type) {
+			case ReasoningContent:
+				require.IsType(t, fantasy.ReasoningPart{}, replay[i])
+				require.Contains(t, replay[i].(fantasy.ReasoningPart).ProviderOptions, responses.Name)
+			case TextContent:
+				require.Equal(t, fantasy.TextPart{Text: "answer"}, replay[i])
+			}
+		}
+	}
+}
+
 func TestToAIMessage_CodexReasoningMetadata(t *testing.T) {
 	t.Parallel()
 

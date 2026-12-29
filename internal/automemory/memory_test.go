@@ -103,6 +103,10 @@ func TestPromptDescribesIndexAndTopicWorkflow(t *testing.T) {
 	require.Contains(t, result, "linking to detailed topic files")
 	require.NotContains(t, result, "use the view tool")
 	require.Contains(t, result, "Trust current evidence over memory")
+	for _, prompt := range []string{result, extractionPrompt("", "", ""), consolidationPrompt("", "")} {
+		require.Contains(t, prompt, "required or prohibited action directly in the name (at most 80 UTF-8 bytes)")
+		require.Contains(t, prompt, "description (at most 100 UTF-8 bytes) for scope, qualifications and exceptions")
+	}
 }
 
 func TestSanitizePathBoundsLongComponents(t *testing.T) {

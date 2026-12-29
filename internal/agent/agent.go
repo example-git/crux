@@ -105,6 +105,7 @@ type SessionAgentCall struct {
 	AssistantItemID           string
 	Prompt                    string
 	CodebaseInstructions      string
+	codebaseScope             [32]byte
 	MemoryInstructions        string
 	TurnInstructions          string
 	InstructionIsolation      bool
@@ -222,6 +223,8 @@ type SessionAgent interface {
 }
 
 type Model struct {
+	antigravity          bool
+	worldOwner           [32]byte
 	PathTranslation      pathTranslationResolver
 	PathTranslationState func(context.Context, *pathtranslate.Translator)
 	isSubAgent           bool
@@ -297,6 +300,7 @@ type InstalledRuntime struct {
 }
 
 type sessionAgent struct {
+	world               worldStore
 	beginAuxiliary      func(context.Context) (context.Context, func(), error)
 	mcpRuntime          *mcp.Manager
 	largeModel          *csync.Value[Model]
@@ -575,6 +579,7 @@ func (a *sessionAgent) beginSessionMutation(sessionID string) (func(), error) {
 	var once sync.Once
 	return func() {
 		once.Do(func() {
+			a.world.forget(sessionID)
 			mu.Unlock()
 			a.mutationMu.Lock()
 			delete(a.mutations, sessionID)
@@ -1125,8 +1130,10 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 		largeModel.InstructionPolicy == fantasy.InstructionPolicyCodex)
 	systemCodebaseInstructions := call.CodebaseInstructions
 	systemMemoryInstructions := call.MemoryInstructions
-	if useTurnLocalRetrieval {
+	if !call.Internal && largeModel.usesWorldState() {
 		systemCodebaseInstructions = ""
+	}
+	if useTurnLocalRetrieval {
 		systemMemoryInstructions = ""
 	}
 	systemInstructions := appendRuntimeInstructions(
@@ -1191,7 +1198,6 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 		call.turnContext = anthropicUserTurnContext(msgs, len(currentSession.Todos) == 0, a.isSubAgent)
 	}
 	if useTurnLocalRetrieval && currentSession.Instructions.Mode != "replace" {
-		call.turnContext.CodebaseContext = strings.TrimSpace(call.CodebaseInstructions)
 		call.turnContext.RelevantMemories = strings.TrimSpace(call.MemoryInstructions)
 	}
 
@@ -1260,12 +1266,15 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 		}
 	}
 
+	var turnID string
 	if call.Internal {
 		if call.OnAdmitted != nil {
 			call.OnAdmitted(nil)
 		}
 	} else {
-		_, err = a.createUserMessage(ctx, call)
+		var authored message.Message
+		authored, err = a.createUserMessage(ctx, call)
+		turnID = authored.ID
 		if err != nil {
 			return nil, err
 		}
@@ -1339,6 +1348,7 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 	cwForPrune := effectiveSummarizationWindow(int64(largeModel.CatalogModel.ContextWindow), runtime.SummarizationContextCap)
 	prunedMsgs, _ := compaction.Prune(msgs, compaction.PrunePolicyForWindow(cwForPrune, 0))
 	history, files := a.preparePrompt(prunedMsgs, preparePromptOptions{
+		AnchorTurns:         !call.Internal,
 		SupportsImages:      largeModel.CatalogModel.SupportsImages,
 		IncludeTodoReminder: largeModel.AnthropicEfficiency == nil && a.shouldIncludeTodoReminder(call.SessionID, len(currentSession.Todos) == 0),
 		Attachments:         call.Attachments,
@@ -1381,6 +1391,8 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 	} else if call.turnContext.TodoReminder != "" {
 		history = append(history, fantasy.NewUserMessage(call.turnContext.TodoReminder))
 	}
+	initialTurnID := turnID
+	var delivery *worldPlan
 	restarting := false
 	blockedResponseDenials := 0
 	stopHookAttempts := 0
@@ -1395,7 +1407,9 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 			fold, canceledRunIDs := a.drainQueueForStep(call.SessionID)
 			a.publishCanceledQueueDrops(canceledRunIDs)
 			for index, queued := range fold {
-				if _, createErr := a.createUserMessage(turnCtx, queued); createErr != nil {
+				authored, createErr := a.createUserMessage(turnCtx, queued)
+				turnID, call.CodebaseInstructions, call.codebaseScope = authored.ID, queued.CodebaseInstructions, queued.codebaseScope
+				if createErr != nil {
 					a.publishCanceledQueueDrops(fold[index+1:])
 					return nil, createErr
 				}
@@ -1408,7 +1422,7 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 			if err != nil {
 				return nil, err
 			}
-			history, _ = a.preparePrompt(msgs, preparePromptOptions{SupportsImages: largeModel.CatalogModel.SupportsImages})
+			history, _ = a.preparePrompt(msgs, preparePromptOptions{AnchorTurns: !call.Internal, SupportsImages: largeModel.CatalogModel.SupportsImages})
 			streamPrompt = pendingNudgePrompt
 			pendingNudgePrompt = ""
 			streamParts = nil
@@ -1421,12 +1435,16 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 		sessMu.Lock()
 		ac.interrupt = interrupt
 		sessMu.Unlock()
+		streamHeaders := sessionHeaders(call.SessionID, "conversation")
+		if modelUsesCodexRuntime(largeModel) && turnID != "" {
+			streamHeaders[codexresponses.TurnIDHeader] = session.HashID(turnID)
+		}
 		result, err = agent.Stream(genCtx, fantasy.AgentStreamCall{
 			Prompt:           streamPrompt,
 			UserParts:        streamParts,
 			Files:            files,
 			Messages:         history,
-			Headers:          sessionHeaders(call.SessionID, "conversation"),
+			Headers:          streamHeaders,
 			ProviderOptions:  call.ProviderOptions,
 			MaxRetries:       modelMaxRetries(largeModel),
 			MaxOutputTokens:  maxOutputTokens,
@@ -1492,6 +1510,9 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 				callContext = context.WithValue(callContext, sessionInstalledRuntimeKey{}, runtime)
 				prepared.Model = wrapModel(largeModel)
 				prepared.Messages = cloneFantasyMessages(options.Messages)
+				if !restarting && initialTurnID != "" {
+					anchorCurrentTurn(prepared.Messages, initialTurnID)
+				}
 				if largeModel.AnthropicEfficiency == nil {
 					for i := range prepared.Messages {
 						prepared.Messages[i].ProviderOptions = nil
@@ -1516,12 +1537,6 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 				if !modelUsesCodexRuntime(largeModel) {
 					stepTools = capToolResults(stepTools, toolSpillDir(dataDir), toolResultLimit(int64(largeModel.CatalogModel.ContextWindow)))
 				}
-				if !a.isSubAgent && liveOpts != nil && liveOpts.CacheWarmIntervalSeconds > 0 {
-					warmEvery := time.Duration(liveOpts.CacheWarmIntervalSeconds) * time.Second
-					warmer := newCacheWarmer(largeModel, options.Messages, stepTools, call.ProviderOptions, sessionHeaders(call.SessionID, "conversation"), warmEvery)
-					stepTools = wrapToolsWithCacheWarmer(stepTools, warmer)
-				}
-				prepared.Tools = translateTools(codexBoundedTools(stepTools, largeModel))
 				callContext, err = preparePathTranslation(callContext, largeModel)
 				if err != nil {
 					return callContext, prepared, err
@@ -1537,6 +1552,10 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 						return callContext, prepared, createErr
 					}
 					queuedMessages := userMessage.ToAIMessage()
+					turnID, call.CodebaseInstructions, call.codebaseScope = userMessage.ID, queued.CodebaseInstructions, queued.codebaseScope
+					if len(queuedMessages) > 0 {
+						queuedMessages[0].TurnAnchor = turnID
+					}
 					prepared.RetainMessages = append(prepared.RetainMessages, cloneFantasyMessages(queuedMessages)...)
 					prepared.Messages = append(prepared.Messages, queuedMessages...)
 				}
@@ -1554,10 +1573,16 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 						return callContext, prepared, fmt.Errorf("failed to rebuild system prompt: %w", buildErr)
 					}
 				}
+				if call.codebaseScope != ([32]byte{}) && call.codebaseScope != codebaseScope(liveCfg) {
+					call.CodebaseInstructions = ""
+				}
 				stepCodebaseInstructions := call.CodebaseInstructions
 				stepMemoryInstructions := call.MemoryInstructions
-				if useTurnLocalRetrieval {
+				useWorld := !call.Internal && largeModel.usesWorldState()
+				if useWorld {
 					stepCodebaseInstructions = ""
+				}
+				if useTurnLocalRetrieval {
 					stepMemoryInstructions = ""
 				}
 				stepInstructions = appendRuntimeInstructions(
@@ -1573,7 +1598,26 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 					stepInstructions = stepInstructions.Append(fantasy.DynamicInstruction(fantasy.InstructionKindLifecycle, blockedResponseInstruction))
 				}
 				systemInstructions = stepInstructions
+				delivery = nil
+				if useWorld && !call.InstructionIsolation && currentSession.Instructions.Mode != "replace" {
+					var state worldSnapshot
+					stepInstructions, state = collectWorld(stepInstructions, call.CodebaseInstructions, stepTools)
+					key := worldKeyFor(currentSession, largeModel, activePathTranslator.Fingerprint(), liveCfg)
+					delivery = a.world.plan(key, prepared.Messages, turnID, state)
+					prepared.Messages = delivery.render(prepared.Messages, largeModel)
+				} else if !call.Internal {
+					if call.InstructionIsolation || currentSession.Instructions.Mode == "replace" {
+						a.world.forget(call.SessionID)
+					}
+					clearTurnAnchors(prepared.Messages)
+				}
 				prepared.Messages = replaceSystemInstructions(prepared.Messages, stepInstructions, largeModel.InstructionPolicy)
+				if !a.isSubAgent && liveOpts != nil && liveOpts.CacheWarmIntervalSeconds > 0 {
+					warmEvery := time.Duration(liveOpts.CacheWarmIntervalSeconds) * time.Second
+					warmer := newCacheWarmer(largeModel, prepared.Messages, stepTools, call.ProviderOptions, sessionHeaders(call.SessionID, "conversation"), warmEvery)
+					stepTools = wrapToolsWithCacheWarmer(stepTools, warmer)
+				}
+				prepared.Tools = translateTools(codexBoundedTools(stepTools, largeModel))
 				for range blockedResponseDenials {
 					prepared.Messages = append(prepared.Messages, fantasy.NewUserMessage(blockedResponseReprimand))
 				}
@@ -1722,7 +1766,11 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 			OnStepFinish: func(stepResult fantasy.StepResult) error {
 				blockedResponseDenials = 0
 				for _, w := range stepResult.Warnings {
-					slog.Warn("Provider warning", "type", w.Type, "message", w.Message)
+					if w.Setting != "" {
+						slog.Warn("Provider warning", "type", w.Type, "setting", w.Setting, "message", w.Message)
+					} else {
+						slog.Warn("Provider warning", "type", w.Type, "message", w.Message)
+					}
 					if call.OnProviderWarning != nil {
 						call.OnProviderWarning(w)
 					}
@@ -1780,7 +1828,15 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 					return sessionErr
 				}
 				currentSession = updatedSession
-				return a.messages.Update(genCtx, *currentAssistant)
+				if err := a.messages.Update(genCtx, *currentAssistant); err != nil {
+					return err
+				}
+				if delivery != nil && genCtx.Err() == nil && finishReason != message.FinishReasonUnknown && updatedSession.SummaryMessageID == delivery.key.checkpoint {
+					slog.Debug("World state step recorded", "provider", largeModel.ModelCfg.Provider, "model", largeModel.ModelCfg.Model, "estimated", estimated, "prompt_tokens", updatedSession.PromptTokens, "output_tokens", usage.OutputTokens, "cache_read_tokens", usage.CacheReadTokens, "cache_write_tokens", usage.CacheCreationTokens)
+					a.world.commit(delivery)
+					delivery = nil
+				}
+				return nil
 			},
 			StopWhen: []fantasy.StopCondition{
 				func(_ []fantasy.StepResult) bool {
@@ -1834,6 +1890,13 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (result *
 			err = context.Canceled
 		}
 		interrupt(nil)
+		if delivery != nil {
+			a.world.discard(delivery)
+			if resetter, ok := largeModel.Model.(interface{ ResetConversationChain(string) }); ok {
+				resetter.ResetConversationChain(session.HashID(call.SessionID))
+			}
+			delivery = nil
+		}
 		if errors.Is(err, errBlockedResponse) {
 			if currentAssistant != nil {
 				if deleteErr := a.messages.Delete(turnCtx, currentAssistant.ID); deleteErr != nil {
@@ -2584,6 +2647,7 @@ func (a *sessionAgent) summarizeWithRuntime(ctx context.Context, sessionID strin
 		return err
 	}
 	placeholderCommitted = true
+	a.world.forget(sessionID)
 	if remoteResult != nil {
 		remoteResult.Finalize()
 		return nil
@@ -2837,6 +2901,7 @@ func (a *sessionAgent) shouldIncludeTodoReminder(sessionID string, todosEmpty bo
 }
 
 type preparePromptOptions struct {
+	AnchorTurns         bool
 	SupportsImages      bool
 	IncludeTodoReminder bool
 	Attachments         []message.Attachment
@@ -2939,6 +3004,9 @@ func (a *sessionAgent) preparePrompt(msgs []message.Message, options prepareProm
 			continue
 		}
 		aiMsgs := msg.ToAIMessage()
+		if options.AnchorTurns && msg.Role == message.User && !msg.IsSummaryMessage && len(aiMsgs) > 0 {
+			aiMsgs[0].TurnAnchor = msg.ID
+		}
 		if !options.SupportsImages {
 			for i := range aiMsgs {
 				if aiMsgs[i].Role == fantasy.MessageRoleUser {
@@ -3510,6 +3578,19 @@ func shouldAutoCompact(contextWindow, contextTokens, retainedTokenBudget int64, 
 	return remaining <= threshold && !disabled, threshold
 }
 
+func modelRequestMaxTokens(model Model) int64 {
+	limit := model.CatalogModel.DefaultMaxTokens
+	// Model selection persists the catalog default. Codex manages that limit
+	// server-side, but non-default overrides must still surface a warning.
+	if model.ModelCfg.MaxTokens != 0 && model.ModelCfg.MaxTokens != limit {
+		return model.ModelCfg.MaxTokens
+	}
+	if modelUsesCodexRuntime(model) {
+		return 0
+	}
+	return limit
+}
+
 func modelUsesCodexRuntime(model Model) bool {
 	return model.InstructionPolicy == fantasy.InstructionPolicyCodex
 }
@@ -3571,7 +3652,11 @@ func updateSessionTokenCounters(model Model, session *session.Session, usage fan
 	if usage.OutputTokens != 0 {
 		session.CompletionTokens = usage.OutputTokens
 	}
-	if promptTokens := usage.InputTokens + usage.CacheReadTokens; promptTokens != 0 {
+	promptTokens := usage.InputTokens + usage.CacheReadTokens
+	if model.InstructionPolicy == fantasy.InstructionPolicyAnthropic || model.AnthropicEfficiency != nil {
+		promptTokens += usage.CacheCreationTokens
+	}
+	if promptTokens != 0 {
 		session.PromptTokens = promptTokens
 	}
 }

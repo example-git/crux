@@ -17,6 +17,7 @@ type SearchOptions struct {
 	Limit      int
 	MinScore   float64
 	PathPrefix string
+	PathsOnly  bool // Navigation hints need paths and scores, not source text.
 }
 
 type SearchResult struct {

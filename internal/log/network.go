@@ -1018,6 +1018,9 @@ func encodeNetworkBody(data []byte, contentType string) (string, string) {
 	if len(data) == 0 {
 		return "", ""
 	}
+	if len(data) > trafficMaxPayloadBytes && bytes.Contains(bytes.ToLower(data), []byte("x-codex-turn-state")) {
+		data = redactNetworkBody(data, contentType)
+	}
 	truncated := len(data) > trafficMaxPayloadBytes
 	data = redact.Bytes(data)
 	if len(data) > trafficMaxPayloadBytes {
@@ -1088,7 +1091,7 @@ func redactNetworkJSON(value any) bool {
 func sensitiveBodyName(name string) bool {
 	normalized := strings.NewReplacer("-", "", "_", "", ".", "").Replace(strings.ToLower(name))
 	switch normalized {
-	case "authorization", "apikey", "token", "accesstoken", "refreshtoken", "idtoken", "clientsecret", "password", "credential", "credentials", "cookie", "setcookie":
+	case "xcodexturnstate", "authorization", "apikey", "token", "accesstoken", "refreshtoken", "idtoken", "clientsecret", "password", "credential", "credentials", "cookie", "setcookie":
 		return true
 	default:
 		return false
@@ -1120,7 +1123,7 @@ func sanitizeURLString(raw string) string {
 
 func sensitiveName(name string) bool {
 	name = strings.ToLower(name)
-	return strings.Contains(name, "authorization") || strings.Contains(name, "api-key") || strings.Contains(name, "api_key") || strings.Contains(name, "apikey") || strings.Contains(name, "token") || strings.Contains(name, "secret") || strings.Contains(name, "password") || strings.Contains(name, "credential") || strings.Contains(name, "cookie")
+	return name == "x-codex-turn-state" || strings.Contains(name, "authorization") || strings.Contains(name, "api-key") || strings.Contains(name, "api_key") || strings.Contains(name, "apikey") || strings.Contains(name, "token") || strings.Contains(name, "secret") || strings.Contains(name, "password") || strings.Contains(name, "credential") || strings.Contains(name, "cookie")
 }
 
 func NewWebSocketTraceID() string {

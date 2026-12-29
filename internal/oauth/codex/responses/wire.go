@@ -57,6 +57,9 @@ type inputItem struct {
 	Content                                []messageContent             `json:"content,omitempty"`
 	InternalChatMessageMetadataPassthrough *internalChatMessageMetadata `json:"internal_chat_message_metadata_passthrough,omitempty"`
 
+	Tools     []wireNamespace `json:"tools,omitempty"`
+	Namespace string          `json:"namespace,omitempty"`
+
 	// function_call
 	ID        string `json:"id,omitempty"`
 	CallID    string `json:"call_id,omitempty"`
@@ -82,6 +85,13 @@ type internalChatMessageMetadata struct {
 	ContentItemKinds []string `json:"content_item_kinds,omitempty"`
 }
 
+type wireNamespace struct {
+	Type        string     `json:"type"`
+	Name        string     `json:"name"`
+	Description string     `json:"description"`
+	Tools       []wireTool `json:"tools"`
+}
+
 // wireTool is the flat tool shape Codex expects.
 type wireTool struct {
 	Type        string         `json:"type"`
@@ -93,6 +103,7 @@ type wireTool struct {
 
 // requestFrame is the outgoing response.create frame.
 type requestFrame struct {
+	TurnID             string            `json:"-"`
 	Type               string            `json:"type"`
 	Model              string            `json:"model"`
 	Instructions       string            `json:"instructions,omitempty"`
@@ -109,6 +120,8 @@ type requestFrame struct {
 	ServiceTier        string            `json:"service_tier,omitempty"`
 	Store              bool              `json:"store"`
 	ClientMetadata     map[string]string `json:"client_metadata,omitempty"`
+	ResponsesLite      bool              `json:"-"`
+	InstructionItems   bool              `json:"-"`
 	DynamicContext     string            `json:"-"`
 	RequestKind        string            `json:"-"`
 }
@@ -166,8 +179,8 @@ type wireUsage struct {
 	OutputTokens       int64 `json:"output_tokens"`
 	TotalTokens        int64 `json:"total_tokens,omitempty"`
 	InputTokensDetails *struct {
-		CachedTokens     int64 `json:"cached_tokens"`
-		CacheWriteTokens int64 `json:"cache_write_tokens,omitempty"`
+		CachedTokens     *int64 `json:"cached_tokens,omitempty"`
+		CacheWriteTokens *int64 `json:"cache_write_tokens,omitempty"`
 	} `json:"input_tokens_details,omitempty"`
 	OutputTokensDetails *struct {
 		ReasoningTokens int64 `json:"reasoning_tokens"`
@@ -307,15 +320,11 @@ func toInputWithDynamic(modelID string, prompt fantasy.Prompt) (instructions, dy
 						meta, _ = v.(*ReasoningMetadata)
 					}
 					if meta != nil && meta.EncryptedContent != "" {
-						summary := meta.Summary
-						if len(summary) == 0 {
-							summary = json.RawMessage(`[]`)
-						}
 						items = append(items, inputItem{
 							Type:             "reasoning",
 							ID:               meta.ItemID,
 							EncryptedContent: meta.EncryptedContent,
-							Summary:          summary,
+							Summary:          replaySummary(meta.Summary),
 						})
 					}
 				case fantasy.ContentTypeToolCall:
@@ -497,8 +506,33 @@ func toolOutputLimitBytes(modelID string) int {
 	return limit
 }
 
-func usesAstraInstructionLayout(modelID string) bool {
-	return modelID == "gpt-6-astra"
+// Match the JSON encoding used when reasoning metadata passes through storage.
+func replaySummary(summary json.RawMessage) json.RawMessage {
+	if len(summary) == 0 {
+		return json.RawMessage(`[]`)
+	}
+	encoded, err := json.Marshal(summary)
+	if err != nil {
+		return summary
+	}
+	return encoded
+}
+
+const functionNamespace = "functions"
+
+func applyFunctionNamespace(items []inputItem) {
+	for i := range items {
+		if items[i].Type == "function_call" && items[i].Namespace == "" {
+			items[i].Namespace = functionNamespace
+		}
+	}
+}
+
+func additionalToolsItem(tools []wireTool) inputItem {
+	namespaces := []wireNamespace{{Type: "namespace", Name: functionNamespace, Tools: tools}}
+	data, _ := json.Marshal(namespaces)
+	digest := sha256.Sum256(data)
+	return inputItem{Type: "additional_tools", Role: "developer", ID: "at_" + hex.EncodeToString(digest[:16]), Tools: namespaces}
 }
 
 func baseInstructionsItem(text string) inputItem {
@@ -515,10 +549,10 @@ func baseInstructionsItem(text string) inputItem {
 }
 
 func dynamicEnvironmentItem(snapshot string) inputItem {
-	return dynamicEnvironmentItemForModel("", snapshot)
+	return environmentItem(false, snapshot)
 }
 
-func dynamicEnvironmentItemForModel(modelID, snapshot string) inputItem {
+func environmentItem(annotate bool, snapshot string) inputItem {
 	const prefix = "<environment_context>\nThis context replaces the previous dynamic environment snapshot.\n"
 	const suffix = "\n</environment_context>"
 	text := prefix + snapshot + suffix
@@ -532,7 +566,7 @@ func dynamicEnvironmentItemForModel(modelID, snapshot string) inputItem {
 		Role:    "user",
 		Content: []messageContent{{Type: "input_text", Text: text}},
 	}
-	if usesAstraInstructionLayout(modelID) {
+	if annotate {
 		item.InternalChatMessageMetadataPassthrough = &internalChatMessageMetadata{
 			ContentItemKinds: []string{"environments.environment_context"},
 		}

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"maps"
 	"math"
 	"net/http"
@@ -1383,12 +1384,13 @@ func (a languageModel) Generate(ctx context.Context, call fantasy.Call) (*fantas
 		}
 	}
 
+	slog.Debug("Anthropic usage received", "cache_read_reported", response.Usage.JSON.CacheReadInputTokens.Valid(), "cache_write_reported", response.Usage.JSON.CacheCreationInputTokens.Valid())
 	return &fantasy.Response{
 		Content: content,
 		Usage: fantasy.Usage{
 			InputTokens:         response.Usage.InputTokens,
 			OutputTokens:        response.Usage.OutputTokens,
-			TotalTokens:         response.Usage.InputTokens + response.Usage.OutputTokens,
+			TotalTokens:         response.Usage.InputTokens + response.Usage.CacheCreationInputTokens + response.Usage.CacheReadInputTokens + response.Usage.OutputTokens,
 			CacheCreationTokens: response.Usage.CacheCreationInputTokens,
 			CacheReadTokens:     response.Usage.CacheReadInputTokens,
 		},
@@ -1684,6 +1686,7 @@ func (a languageModel) Stream(ctx context.Context, call fantasy.Call) (fantasy.S
 			return
 		}
 
+		slog.Debug("Anthropic usage received", "cache_read_reported", acc.Usage.JSON.CacheReadInputTokens.Valid(), "cache_write_reported", acc.Usage.JSON.CacheCreationInputTokens.Valid())
 		yield(fantasy.StreamPart{
 			Type:         fantasy.StreamPartTypeFinish,
 			ID:           acc.ID,
@@ -1691,7 +1694,7 @@ func (a languageModel) Stream(ctx context.Context, call fantasy.Call) (fantasy.S
 			Usage: fantasy.Usage{
 				InputTokens:         acc.Usage.InputTokens,
 				OutputTokens:        acc.Usage.OutputTokens,
-				TotalTokens:         acc.Usage.InputTokens + acc.Usage.OutputTokens,
+				TotalTokens:         acc.Usage.InputTokens + acc.Usage.CacheCreationInputTokens + acc.Usage.CacheReadInputTokens + acc.Usage.OutputTokens,
 				CacheCreationTokens: acc.Usage.CacheCreationInputTokens,
 				CacheReadTokens:     acc.Usage.CacheReadInputTokens,
 			},

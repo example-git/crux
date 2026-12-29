@@ -700,17 +700,21 @@ func (m *Message) ToAIMessage() []fantasy.Message {
 		})
 	case Assistant:
 		var parts []fantasy.MessagePart
-		text := strings.TrimSpace(m.Content().Text)
-		if text != "" {
-			parts = append(parts, fantasy.TextPart{Text: text})
-		}
-		reasoning := m.ReasoningContent()
-		if reasoning.Thinking != "" || len(reasoning.ProviderMetadata) > 0 {
-			reasoningPart := fantasy.ReasoningPart{
-				Text:            reasoning.Thinking,
-				ProviderOptions: reasoning.ProviderMetadata.FantasyOptions(ProviderMetadataScopeReasoning),
+		// Continuation compares replayed items against their original stream order.
+		for _, part := range m.Parts {
+			switch content := part.(type) {
+			case TextContent:
+				if text := strings.TrimSpace(content.Text); text != "" {
+					parts = append(parts, fantasy.TextPart{Text: text})
+				}
+			case ReasoningContent:
+				if content.Thinking != "" || len(content.ProviderMetadata) > 0 {
+					parts = append(parts, fantasy.ReasoningPart{
+						Text:            content.Thinking,
+						ProviderOptions: content.ProviderMetadata.FantasyOptions(ProviderMetadataScopeReasoning),
+					})
+				}
 			}
-			parts = append(parts, reasoningPart)
 		}
 		for _, call := range m.ToolCalls() {
 			providerOptions := call.ProviderMetadata.FantasyOptions(ProviderMetadataScopeToolCall)

@@ -713,14 +713,7 @@ func (c *coordinator) run(ctx context.Context, accept *AcceptedRun, internal boo
 	c.memoryWorker.Interrupt()
 
 	instructionIsolation := InstructionIsolationFromContext(ctx)
-	codebaseContext := c.startAutomaticCodebaseContext(ctx, prompt)
-	if instructionIsolation && codebaseContext != nil {
-		codebaseContext.cancel()
-		codebaseContext = nil
-	}
-	if codebaseContext != nil {
-		defer codebaseContext.cancel()
-	}
+	var codebaseContext *automaticCodebaseContextRequest
 
 	// MCP servers connect asynchronously (see mcp.For(c.cfg).Initialize).
 	//
@@ -745,6 +738,12 @@ func (c *coordinator) run(ctx context.Context, accept *AcceptedRun, internal boo
 		current, err := c.sessions.Get(ctx, sessionID)
 		if err != nil {
 			return nil, err
+		}
+		if !instructionIsolation && current.Instructions.Mode != "replace" {
+			codebaseContext = c.startAutomaticCodebaseContext(ctx, prompt)
+			if codebaseContext != nil {
+				defer codebaseContext.cancel()
+			}
 		}
 		if len(current.Models) == 0 && current.MessageCount == 0 && current.Model == "" && current.Provider == "" {
 			encoded, err := json.Marshal(c.cfg.RuntimeSnapshot().AgentModelState())
@@ -812,6 +811,9 @@ func (c *coordinator) run(ctx context.Context, accept *AcceptedRun, internal boo
 	call.AssistantItemID = AssistantItemIDFromContext(ctx)
 	call.Prompt = prompt
 	call.CodebaseInstructions = codebaseInstructions
+	if codebaseContext != nil {
+		call.codebaseScope = codebaseContext.scope
+	}
 	call.MemoryInstructions = memoryInstructions
 	call.TurnInstructions = TurnInstructionsFromContext(ctx)
 	call.InstructionIsolation = instructionIsolation
@@ -1837,6 +1839,14 @@ func (c *coordinator) buildAdmittedModel(ctx context.Context, selected config.Se
 			}
 		}
 	}
+	accountID := relayBinding.AccountID
+	if registered && !relayed {
+		if entry, _, _ := snapshot.CapturedConstructionAccount(registration.Owner()); entry != nil {
+			accountID = entry.ID
+		} else if entry, ok := snapshot.EphemeralAccount(registration.Owner()); ok && entry != nil {
+			accountID = entry.ID
+		}
+	}
 	model := Model{
 		isSubAgent:          isSubAgent,
 		runtimeOptions:      options,
@@ -1846,6 +1856,8 @@ func (c *coordinator) buildAdmittedModel(ctx context.Context, selected config.Se
 		FlatRate:            providerCfg.FlatRate,
 		SystemPromptPrefix:  providerCfg.SystemPromptPrefix,
 		InstructionPolicy:   instructionPolicyForConstruction(registration.Construction),
+		antigravity:         registered && registration.Construction == providerregistry.ConstructionGeminiAntigravity,
+		worldOwner:          worldFingerprint(c.cfg.WorkingDir(), providerCfg.BaseURL, providerCfg.Owner, providerCfg.Plugin, providerCfg.Preset, registration.Construction, registration.Owner(), relayed, accountID, relayBinding.CredentialID, snapshot.ProviderOwnerPrincipal(selected.Provider)),
 		Compaction:          compaction,
 		Compactor:           compactor,
 		CompactionRetry:     compactionRetry,
@@ -2116,7 +2128,7 @@ func (c *coordinator) buildOpenaiCompatProvider(debug bool, baseURL, apiKey stri
 // buildCodexProvider creates the Codex provider: a native Responses-over-
 // WebSocket adapter for the ChatGPT Codex endpoint, authenticating with an
 // OAuth Bearer token and presenting the Codex CLI identity.
-func (c *coordinator) buildCodexProvider(snapshot config.RuntimeSnapshot, registration providerregistry.Registration, baseURL, apiKey string, headers map[string]string, validate providertransport.OwnerValidator) (fantasy.Provider, error) {
+func (c *coordinator) buildCodexProvider(snapshot config.RuntimeSnapshot, registration providerregistry.Registration, baseURL, apiKey string, headers map[string]string, validate providertransport.OwnerValidator, models []catalog.Model) (fantasy.Provider, error) {
 	capturedEntry, captured, err := snapshot.CapturedConstructionAccount(registration.Owner())
 	if err != nil {
 		return nil, err
@@ -2158,19 +2170,24 @@ func (c *coordinator) buildCodexProvider(snapshot config.RuntimeSnapshot, regist
 			}
 		}
 	}
-	runtimeScope := ""
+	runtime := codex.Runtime{ResponsesLite: make(map[string]bool)}
+	for _, model := range models {
+		if model.UseResponsesLite != nil {
+			runtime.ResponsesLite[model.ID] = *model.UseResponsesLite
+		}
+	}
 	if authority := snapshot.RemoteAuthority(); authority != nil {
 		data, _ := json.Marshal(authority)
-		runtimeScope = hashContinuationIdentity(string(data))
+		runtime.Scope = hashContinuationIdentity(string(data))
 	}
 	if snapshot.IsClientOwned() {
 		identity, err := snapshot.ClientNativeIdentity(registration.ProviderID)
 		if err != nil {
 			return nil, err
 		}
-		return codex.NewProviderWithIdentity(baseURL, func() string { return apiKey }, accountID, headers, c.codexSessions, registration.Operation, compactionOperation, registration.Images, validate, identity, runtimeScope)
+		return codex.NewProviderWithIdentity(baseURL, func() string { return apiKey }, accountID, headers, c.codexSessions, registration.Operation, compactionOperation, registration.Images, validate, identity, runtime)
 	}
-	return codex.NewProvider(baseURL, func() string { return apiKey }, accountID, headers, c.codexSessions, registration.Operation, compactionOperation, registration.Images, validate, runtimeScope)
+	return codex.NewProvider(baseURL, func() string { return apiKey }, accountID, headers, c.codexSessions, registration.Operation, compactionOperation, registration.Images, validate, runtime)
 }
 
 // buildGeminiAntigravityProvider creates the Antigravity provider: a native
@@ -2440,7 +2457,7 @@ func (c *coordinator) buildProviderWithOptions(snapshot config.RuntimeSnapshot, 
 					return nil, fmt.Errorf("provider %s: %w", providerCfg.ID, err)
 				}
 			}
-			return c.buildCodexProvider(snapshot, registration, baseURL, apiKey, headers, validateOwner)
+			return c.buildCodexProvider(snapshot, registration, baseURL, apiKey, headers, validateOwner, providerCfg.Models)
 		case providerregistry.ConstructionCopilot:
 			return c.buildOpenaiCompatProvider(debug, baseURL, apiKey, headers, providerCfg.ExtraBody, registration.Construction, registration.Operation, isSubAgent, validateOwner)
 		case providerregistry.ConstructionAnthropicMessages:
@@ -3085,10 +3102,7 @@ func (c *coordinator) runSubAgent(ctx context.Context, params subAgentParams) (f
 		return fantasy.ToolResponse{}, errors.New("sub-agent runtime snapshot is unavailable")
 	}
 	model := runtime.LargeModel
-	maxTokens := model.CatalogModel.DefaultMaxTokens
-	if model.ModelCfg.MaxTokens != 0 {
-		maxTokens = model.ModelCfg.MaxTokens
-	}
+	maxTokens := modelRequestMaxTokens(model)
 	providerCfg, ok := cfg.Providers.Get(model.ModelCfg.Provider)
 	if !ok {
 		return fantasy.ToolResponse{}, errModelProviderNotConfigured

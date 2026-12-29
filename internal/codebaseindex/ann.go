@@ -833,6 +833,9 @@ func repairStoreSegmentIndex(ctx context.Context, catalog storeCatalog, segmentN
 
 func (s *segmentStore) search(ctx context.Context, query []float32, options SearchOptions) ([]SearchResult, error) {
 	candidateLimit := max(options.Limit*20, 200)
+	if options.PathsOnly {
+		candidateLimit = max(options.Limit, 200)
+	}
 	selected := s.selectedSegments(options.PathPrefix)
 	if len(selected) == 0 {
 		return nil, nil
@@ -852,7 +855,7 @@ func (s *segmentStore) search(ctx context.Context, query []float32, options Sear
 		if err != nil {
 			return nil, err
 		}
-		if len(results) >= options.Limit || candidateLimit >= maxCandidates {
+		if options.PathsOnly || len(results) >= options.Limit || candidateLimit >= maxCandidates {
 			if len(results) > options.Limit {
 				results = results[:options.Limit]
 			}
@@ -1048,13 +1051,16 @@ func (s *segmentStore) loadSegmentResults(ctx context.Context, decoder *zstd.Dec
 		if pathPrefix != "" && !strings.HasPrefix(normalizeIndexPath(path), pathPrefix) {
 			continue
 		}
-		compressedContent := make([]byte, record.ContentLength)
-		if _, err := dataFile.ReadAt(compressedContent, record.ContentOffset); err != nil {
-			return nil, fmt.Errorf("read standalone candidate content: %w", err)
-		}
-		content, err := decoder.DecodeAll(compressedContent, make([]byte, 0, record.RawContentLength))
-		if err != nil {
-			return nil, fmt.Errorf("decode standalone candidate content: %w", err)
+		var content []byte
+		if !options.PathsOnly {
+			compressedContent := make([]byte, record.ContentLength)
+			if _, err := dataFile.ReadAt(compressedContent, record.ContentOffset); err != nil {
+				return nil, fmt.Errorf("read standalone candidate content: %w", err)
+			}
+			content, err = decoder.DecodeAll(compressedContent, make([]byte, 0, record.RawContentLength))
+			if err != nil {
+				return nil, fmt.Errorf("decode standalone candidate content: %w", err)
+			}
 		}
 		vectorBytes := make([]byte, s.catalog.Dimension*4)
 		if _, err := vectorsFile.ReadAt(vectorBytes, int64(candidate.index*s.catalog.Dimension*4)); err != nil {

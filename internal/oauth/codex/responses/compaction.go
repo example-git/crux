@@ -156,13 +156,21 @@ func usageFromWire(usage *wireUsage) fantasy.Usage {
 	cachedTokens := int64(0)
 	cacheWriteTokens := int64(0)
 	if usage.InputTokensDetails != nil {
-		cachedTokens = max(usage.InputTokensDetails.CachedTokens, 0)
-		cacheWriteTokens = max(usage.InputTokensDetails.CacheWriteTokens, 0)
+		if read := usage.InputTokensDetails.CachedTokens; read != nil {
+			cachedTokens = max(*read, 0)
+		}
+		if write := usage.InputTokensDetails.CacheWriteTokens; write != nil {
+			cacheWriteTokens = max(*write, 0)
+		}
+	}
+	input := usage.InputTokens
+	if usage.TotalTokens > 0 {
+		input = max(usage.TotalTokens-usage.OutputTokens, 0)
 	}
 	result := fantasy.Usage{
-		InputTokens:         max(usage.InputTokens-cachedTokens, 0),
+		InputTokens:         max(input-cachedTokens, 0),
 		OutputTokens:        usage.OutputTokens,
-		TotalTokens:         usage.InputTokens + usage.OutputTokens,
+		TotalTokens:         input + usage.OutputTokens,
 		CacheReadTokens:     cachedTokens,
 		CacheCreationTokens: cacheWriteTokens,
 	}

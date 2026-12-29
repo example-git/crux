@@ -5438,6 +5438,9 @@ const docTemplate = `{
                 },
                 "supports_attachments": {
                     "type": "boolean"
+                },
+                "use_responses_lite": {
+                    "type": "boolean"
                 }
             }
         },
