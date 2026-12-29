@@ -1,6 +1,7 @@
 package automemory
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -141,7 +142,7 @@ func loadOpenSightWeights(dir, tagFilter string, limit int) []openSightWeight {
 		query += " WHERE master_tag = ?"
 		args = append(args, tagFilter)
 	}
-	rows, err := db.Query(query, args...)
+	rows, err := db.QueryContext(context.Background(), query, args...)
 	if err != nil {
 		return nil
 	}
@@ -246,7 +247,7 @@ func openSightGeneralBlock() string {
 
 // openSightRelevant recalls up to limit relevant topic deep-dives from ~/.opensight/search.db
 // for the current user prompt, returning "" quietly if OpenSight is absent or has no match.
-func openSightRelevant(query string, limit int) string {
+func openSightRelevant(ctx context.Context, query string, limit int) string {
 	dir := openSightDir()
 	if dir == "" || limit <= 0 {
 		return ""
@@ -287,7 +288,7 @@ func openSightRelevant(query string, limit int) string {
 	sqlStr += ` ORDER BY bm25(docs_fts) LIMIT ?`
 	args = append(args, limit)
 
-	rows, err := db.Query(sqlStr, args...)
+	rows, err := db.QueryContext(ctx, sqlStr, args...)
 	if err != nil {
 		return ""
 	}

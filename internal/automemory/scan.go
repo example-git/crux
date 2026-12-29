@@ -87,7 +87,7 @@ func Relevant(ctx context.Context, workingDir, query string, now time.Time) (str
 		}
 		fmt.Fprintf(&builder, "<memory path=%q saved=%q>\n%s\n</memory>\n", topic.Path, ageLabel(age), content)
 	}
-	if osRelevant := openSightRelevant(query, 2); osRelevant != "" {
+	if osRelevant := openSightRelevant(ctx, query, 2); osRelevant != "" {
 		if builder.Len() == 0 {
 			builder.WriteString("<relevant_memories>\n")
 		}
