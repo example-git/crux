@@ -177,6 +177,7 @@ Each model declares:
 - zero-or-positive input/output and cached pricing per million tokens;
 - explicit input and output modalities;
 - optional reasoning levels/default and numeric budget bounds;
+- optional `use_responses_lite` for Codex models. An explicit live catalog value (`true` or `false`) takes precedence; omission preserves the bundle declaration;
 - optional JSON `default_options` interpreted only by declared runtime controls/transports;
 - optional namespaced `extensions`.
 

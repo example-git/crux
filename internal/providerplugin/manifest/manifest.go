@@ -87,6 +87,7 @@ type Model struct {
 	CostPer1MOutCached float64                    `json:"cost_per_1m_out_cached,omitempty" jsonschema:"minimum=0"`
 	ContextWindow      int64                      `json:"context_window" jsonschema:"required,minimum=1"`
 	DefaultMaxTokens   int64                      `json:"default_max_tokens" jsonschema:"required,minimum=1"`
+	UseResponsesLite   *bool                      `json:"use_responses_lite,omitempty"`
 	Reasoning          *Reasoning                 `json:"reasoning,omitempty"`
 	Modalities         Modalities                 `json:"modalities" jsonschema:"required"`
 	DefaultOptions     map[string]any             `json:"default_options,omitempty"`

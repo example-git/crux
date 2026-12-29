@@ -93,8 +93,7 @@ func ReadContent(active []*Skill, skillPaths []string, workingDir string, skillI
 	}
 
 	if skill.Builtin {
-		embeddedPath := "builtin/" + strings.TrimPrefix(skill.SkillFilePath, BuiltinPrefix)
-		content, err := BuiltinFS().ReadFile(embeddedPath)
+		content, err := ReadBuiltinFile(strings.TrimPrefix(skill.SkillFilePath, BuiltinPrefix))
 		if err != nil {
 			return nil, SkillReadResult{}, fmt.Errorf("read builtin skill %q: %w", skillID, err)
 		}

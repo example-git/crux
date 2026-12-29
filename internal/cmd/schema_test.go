@@ -1,7 +1,10 @@
 package cmd
 
 import (
+	"bytes"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -11,6 +14,22 @@ import (
 	"github.com/invopop/jsonschema"
 	"github.com/stretchr/testify/require"
 )
+
+func TestCheckedInRuntimeAndConfigurationSchemas(t *testing.T) {
+	t.Parallel()
+	configuration, err := configurationSchemaJSON(nil)
+	require.NoError(t, err)
+	remote, err := remoteRuntimeSchemaJSON()
+	require.NoError(t, err)
+	for name, generated := range map[string][]byte{
+		"schema.json":                          append(configuration, '\n'),
+		"remote-workspace-runtime.schema.json": remote,
+	} {
+		checkedIn, err := os.ReadFile(filepath.Join("..", "..", name))
+		require.NoError(t, err)
+		require.Equal(t, generated, bytes.ReplaceAll(checkedIn, []byte("\r\n"), []byte("\n")), "%s is stale; run task schema", name)
+	}
+}
 
 func TestSchemaNoBrokenRefs(t *testing.T) {
 	t.Parallel()

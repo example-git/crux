@@ -5,6 +5,9 @@ import (
 	"io/fs"
 	"log/slog"
 	"path/filepath"
+	"strings"
+
+	"github.com/example-git/crux/docs/provider-plugins"
 )
 
 // BuiltinPrefix is the path prefix for builtin skill files. It is used by
@@ -14,9 +17,13 @@ const BuiltinPrefix = "crux://skills/"
 //go:embed builtin/*
 var builtinFS embed.FS
 
-// BuiltinFS returns the embedded filesystem containing builtin skills.
-func BuiltinFS() embed.FS {
-	return builtinFS
+// ReadBuiltinFile resolves a path relative to BuiltinPrefix, including references
+// embedded from the published guide rather than copied into the skill tree.
+func ReadBuiltinFile(name string) ([]byte, error) {
+	if ref, ok := strings.CutPrefix(name, "provider-plugins/references/"); ok {
+		return providerplugins.ReadFile(ref)
+	}
+	return builtinFS.ReadFile("builtin/" + name)
 }
 
 // DiscoverBuiltin finds all valid skills embedded in the binary.

@@ -1449,6 +1449,9 @@
           "type": "integer",
           "minimum": 1
         },
+        "use_responses_lite": {
+          "type": "boolean"
+        },
         "reasoning": {
           "$ref": "#/$defs/Reasoning"
         },

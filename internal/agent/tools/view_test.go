@@ -305,7 +305,20 @@ func TestReadBuiltinFile(t *testing.T) {
 		}, nil)
 		require.NoError(t, err)
 		require.NotEmpty(t, resp.Content)
-		require.Contains(t, resp.Content, "Crux Configuration")
+		require.Contains(t, resp.Content, "name: crux-config")
+		require.Contains(t, resp.Content, "crux.json")
+	})
+
+	t.Run("reads provider plugin reference", func(t *testing.T) {
+		t.Parallel()
+
+		tracker := skills.NewTracker([]*skills.Skill{{Name: "provider-plugins"}})
+		resp, err := readBuiltinFile(ViewParams{
+			FilePath: "crux://skills/provider-plugins/references/examples/minimal.plugin/manifest.json",
+		}, tracker)
+		require.NoError(t, err)
+		require.False(t, resp.IsError)
+		require.Contains(t, resp.Content, `"manifest_version": 1`)
 	})
 
 	t.Run("rejects inactive skill", func(t *testing.T) {

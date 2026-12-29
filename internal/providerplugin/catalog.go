@@ -154,6 +154,10 @@ func catalogModel(model manifest.Model) catalog.Model {
 		DefaultMaxTokens:   model.DefaultMaxTokens,
 		SupportsImages:     slices.Contains(model.Modalities.Input, "image"),
 	}
+	if model.UseResponsesLite != nil {
+		lite := *model.UseResponsesLite
+		result.UseResponsesLite = &lite
+	}
 	if model.Reasoning != nil {
 		result.CanReason = true
 		result.ReasoningLevels = slices.Clone(model.Reasoning.Levels)

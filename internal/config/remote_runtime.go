@@ -69,9 +69,9 @@ func (s *ConfigStore) RegisterRemoteRuntimeSecrets() {
 
 const (
 	RemoteRuntimeVersion = 1
-	// v25 also transports the distinct optional memory consolidation model.
-	// Older receivers silently drop it, so negotiation rejects them.
-	RemoteRuntimeCompiler     = "crux-declarative-runtime-v25"
+	// v26 includes use_responses_lite in model definitions. Reject older
+	// receivers before sending a runtime they cannot decode consistently.
+	RemoteRuntimeCompiler     = "crux-declarative-runtime-v26"
 	MaxRemoteRuntimeBytes     = 96 << 20
 	MaxRemoteRuntimeBundles   = 64
 	MaxRemoteRuntimeProviders = 64

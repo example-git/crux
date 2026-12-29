@@ -52,7 +52,8 @@ type Memory struct {
 	UserContent    string
 	// Workspace is the working directory used to evaluate user-scope
 	// applies_to patterns.
-	Workspace string
+	Workspace    string
+	openSightDir string
 }
 
 type workspaceRootKey struct{}
@@ -111,7 +112,12 @@ func Load(ctx context.Context, workingDir string) (Memory, error) {
 		return Memory{}, err
 	}
 
+	var localProfileDir string
+	if ctx.Value(workspaceRootKey{}) == nil {
+		localProfileDir = openSightDir()
+	}
 	return Memory{
+		openSightDir:   localProfileDir,
 		Directory:      directory,
 		Entrypoint:     entrypoint,
 		Content:        content,
@@ -248,9 +254,7 @@ func Prompt(memory Memory) string {
 	writeMemoryIndex(&builder, memory.Content)
 	builder.WriteString("\n## User MEMORY.md\n\n")
 	writeMemoryIndex(&builder, memory.UserContent)
-	if osBlock := openSightGeneralBlock(); osBlock != "" {
-		builder.WriteString(osBlock)
-	}
+	builder.WriteString(openSightGeneralBlock(memory.openSightDir))
 	builder.WriteString("</persistent_memory>")
 	return builder.String()
 }

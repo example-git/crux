@@ -10,6 +10,19 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestCatalogResponsesLiteDeclaration(t *testing.T) {
+	value := readExampleManifestNamed(t, "responses-oauth.plugin")
+	for _, enabled := range []bool{false, true} {
+		value.Models[0].UseResponsesLite = &enabled
+		provider, err := catalogProvider(value)
+		require.NoError(t, err)
+		flag := provider.Models[0].UseResponsesLite
+		require.Equal(t, &enabled, flag)
+		require.NotSame(t, &enabled, flag)
+		require.Nil(t, provider.Models[1].UseResponsesLite)
+	}
+}
+
 func TestCatalogProviderPreservesManifestOrderAndDefaults(t *testing.T) {
 	value := readExampleManifestNamed(t, "responses-oauth.plugin")
 

@@ -446,6 +446,31 @@ func TestDiscoverBuiltin(t *testing.T) {
 		require.NotEqual(t, "crux-hooks", s.Name)
 	}
 
+	var foundProviderPlugins bool
+	for _, s := range discovered {
+		if s.Name == "provider-plugins" {
+			foundProviderPlugins = true
+			require.True(t, s.Builtin)
+			require.True(t, s.UserInvocable)
+			require.Equal(t, "crux://skills/provider-plugins/SKILL.md", s.SkillFilePath)
+			for _, ref := range []string{
+				"README.md",
+				"examples/deepseek-preset.plugin/manifest.json",
+				"examples/deepseek-preset.plugin/branding.json",
+				"examples/minimal.plugin/manifest.json",
+				"examples/responses-oauth.plugin/manifest.json",
+				"examples/responses-oauth.plugin/instructions/native.txt",
+			} {
+				path := "provider-plugins/references/" + ref
+				require.Contains(t, s.Instructions, BuiltinPrefix+path)
+				content, err := ReadBuiltinFile(path)
+				require.NoError(t, err)
+				require.NotEmpty(t, content)
+			}
+		}
+	}
+	require.True(t, foundProviderPlugins, "provider-plugins builtin skill not found")
+
 	var foundCustomAgents bool
 	for _, s := range discovered {
 		if s.Name == "custom-agents" {

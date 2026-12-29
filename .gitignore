@@ -59,6 +59,7 @@ docs/releases/*
 !docs/provider-plugins/
 docs/provider-plugins/*
 !docs/provider-plugins/README.md
+!docs/provider-plugins/embed.go
 !docs/provider-plugins/examples/
 docs/provider-plugins/examples/*
 !docs/provider-plugins/examples/deepseek-preset.plugin/

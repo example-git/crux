@@ -1,6 +1,7 @@
 package config
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -83,6 +84,10 @@ func discoverCodexCatalog(ctx context.Context, target string, pc ProviderConfig)
 			cache.Unlock()
 		}
 	}
+	return mergeCodexCatalog(pc, rows)
+}
+
+func mergeCodexCatalog(pc ProviderConfig, rows []codexCatalogRow) []catalog.Model {
 	known := make(map[string]catalog.Model, len(pc.Models))
 	for _, model := range pc.Models {
 		known[model.ID] = model
@@ -105,7 +110,7 @@ func discoverCodexCatalog(ctx context.Context, target string, pc ProviderConfig)
 		}
 		model.CanReason = len(model.ReasoningLevels) > 0
 		model.DefaultReasoningEffort = row.Default
-		model.UseResponsesLite = clonePointer(row.UseResponsesLite)
+		model.UseResponsesLite = clonePointer(cmp.Or(row.UseResponsesLite, model.UseResponsesLite))
 		models = append(models, model)
 	}
 	return models

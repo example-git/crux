@@ -13,7 +13,6 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
-	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -500,10 +499,7 @@ func readBuiltinFile(params ViewParams, skillTracker *skills.Tracker) (fantasy.T
 	if skillTracker != nil && !skillTracker.IsActive(skillName) {
 		return fantasy.NewTextErrorResponse(fmt.Sprintf("Builtin skill is not active: %s", skillName)), nil
 	}
-	embeddedPath := "builtin/" + relativePath
-	builtinFS := skills.BuiltinFS()
-
-	data, err := fs.ReadFile(builtinFS, embeddedPath)
+	data, err := skills.ReadBuiltinFile(relativePath)
 	if err != nil {
 		return fantasy.NewTextErrorResponse(fmt.Sprintf("Builtin file not found: %s", params.FilePath)), nil
 	}

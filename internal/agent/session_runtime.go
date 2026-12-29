@@ -126,7 +126,7 @@ func (c *coordinator) runtimeForSession(ctx context.Context, sessionID string) (
 		}
 		c.sessionRuntimeMu.RUnlock()
 
-		scoped, err := snapshot.WithAgentModels(models.AgentModelState)
+		scoped, err := snapshot.WithSessionModels(models.AgentModelState)
 		if err != nil {
 			return &sessionModelSelectionError{cause: err}
 		}

@@ -5,12 +5,15 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/example-git/crux/internal/sqlitedriver"
 )
@@ -167,7 +170,11 @@ func loadOpenSightWeights(dir, tagFilter string, limit int) []openSightWeight {
 		if items[i].Pinned != items[j].Pinned {
 			return items[i].Pinned
 		}
-		return math.Abs(items[i].EffectiveScore) > math.Abs(items[j].EffectiveScore)
+		a, b := math.Abs(items[i].EffectiveScore), math.Abs(items[j].EffectiveScore)
+		if a == b {
+			return items[i].ID < items[j].ID
+		}
+		return a > b
 	})
 	if limit > 0 && len(items) > limit {
 		items = items[:limit]
@@ -177,8 +184,7 @@ func loadOpenSightWeights(dir, tagFilter string, limit int) []openSightWeight {
 
 // openSightGeneralBlock returns a compact always-on profile block for <persistent_memory>,
 // or "" quietly if OpenSight is not present or has no compiled data.
-func openSightGeneralBlock() string {
-	dir := openSightDir()
+func openSightGeneralBlock(dir string) string {
 	if dir == "" {
 		return ""
 	}
@@ -250,8 +256,7 @@ func openSightGeneralBlock() string {
 
 // openSightRelevant recalls up to limit relevant topic deep-dives from ~/.opensight/search.db
 // for the current user prompt, returning "" quietly if OpenSight is absent or has no match.
-func openSightRelevant(ctx context.Context, query string, limit int) string {
-	dir := openSightDir()
+func openSightRelevant(ctx context.Context, dir, query string, limit int) string {
 	if dir == "" || limit <= 0 {
 		return ""
 	}
@@ -267,10 +272,7 @@ func openSightRelevant(ctx context.Context, query string, limit int) string {
 
 	// Build a safe OR FTS5 query from extracted prompt terms (capped to 8 terms).
 	terms := make([]string, 0, min(len(words), 8))
-	for w := range words {
-		if len(w) < 3 {
-			continue
-		}
+	for _, w := range slices.Sorted(maps.Keys(words)) {
 		terms = append(terms, `"`+strings.ReplaceAll(w, `"`, `""`)+`"`)
 		if len(terms) >= 8 {
 			break
@@ -288,7 +290,7 @@ func openSightRelevant(ctx context.Context, query string, limit int) string {
 		sqlStr += ` AND master_tag = ?`
 		args = append(args, tagFilter)
 	}
-	sqlStr += ` ORDER BY bm25(docs_fts) LIMIT ?`
+	sqlStr += ` ORDER BY bm25(docs_fts), path, rowid LIMIT ?`
 	args = append(args, limit)
 
 	rows, err := db.QueryContext(ctx, sqlStr, args...)
@@ -309,7 +311,11 @@ func openSightRelevant(ctx context.Context, query string, limit int) string {
 		}
 		text := strings.TrimSpace(string(raw))
 		if len(text) > openSightMaxTopicBytes {
-			text = text[:openSightMaxTopicBytes] + "\n[... truncated]"
+			end := openSightMaxTopicBytes
+			for end > 0 && !utf8.RuneStart(text[end]) {
+				end--
+			}
+			text = text[:end] + "\n[... truncated]"
 		}
 		fmt.Fprintf(&b, "<opensight_topic title=%q tag=%q path=%q>\n%s\n</opensight_topic>\n", title, tag, path, text)
 	}

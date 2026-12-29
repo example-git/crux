@@ -13,6 +13,50 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestSessionModelsFollowPluginVersionOnly(t *testing.T) {
+	registration := ownerTestRegistration("owner-test", "plugin.one")
+	store, _ := newOwnerMutationTestStore(t, registration)
+	snapshot := store.RuntimeSnapshot()
+	saved := snapshot.AgentModelState()
+	saved.Large.Owner.ManifestVersion = "0.9.0"
+	saved.Small.Owner.ManifestVersion = "0.9.0"
+
+	scoped, err := snapshot.WithSessionModels(saved)
+	require.NoError(t, err)
+	require.Equal(t, snapshot.AgentModelState(), scoped.AgentModelState())
+	_, err = snapshot.WithAgentModels(saved)
+	require.Error(t, err)
+
+	saved.Small.Owner.AccountNamespace = "other"
+	_, err = snapshot.WithSessionModels(saved)
+	require.ErrorContains(t, err, "owner is unavailable")
+	saved.Small.Owner = registration.Owner()
+	saved.Large.Model.Model = "removed"
+	_, err = snapshot.WithSessionModels(saved)
+	require.ErrorContains(t, err, "removed")
+}
+
+func TestSessionModelsRepairMissingProviderOneSlotAtATime(t *testing.T) {
+	store, _ := newOwnerMutationTestStore(t, ownerTestRegistration("owner-test", "plugin.one"))
+	snapshot := store.RuntimeSnapshot()
+	missing := snapshot.AgentModelState()
+	for _, slot := range []*OwnedSelectedModel{missing.Large, missing.Small} {
+		slot.Model.Provider = "missing"
+		slot.Owner.ProviderID = "missing"
+	}
+	available := snapshot.AgentModelState()
+	for _, partial := range []AgentModelState{
+		{Large: available.Large, Small: missing.Small},
+		{Large: missing.Large, Small: available.Small},
+	} {
+		require.NoError(t, snapshot.ValidateSessionModelRepair(missing, partial))
+		_, err := snapshot.WithSessionModels(partial)
+		require.Error(t, err)
+		require.Error(t, snapshot.ValidateSessionModelRepair(partial, missing))
+		require.NoError(t, snapshot.ValidateSessionModelRepair(partial, available))
+	}
+}
+
 func TestOverrideModelsForOwnersRejectsWholeRequest(t *testing.T) {
 	for _, test := range []struct {
 		name   string

@@ -201,7 +201,17 @@ func (s RuntimeSnapshot) AgentModelState() AgentModelState {
 	return captureAgentModelState(s.config.Models, s.ProviderOwner)
 }
 
+// WithSessionModels lets saved conversations follow plugin updates without
+// relaxing the exact owner checks used for live runtime generations.
+func (s RuntimeSnapshot) WithSessionModels(models AgentModelState) (RuntimeSnapshot, error) {
+	return s.withAgentModels(models, true)
+}
+
 func (s RuntimeSnapshot) WithAgentModels(models AgentModelState) (RuntimeSnapshot, error) {
+	return s.withAgentModels(models, false)
+}
+
+func (s RuntimeSnapshot) withAgentModels(models AgentModelState, allowPluginVersionChange bool) (RuntimeSnapshot, error) {
 	if err := models.Validate(); err != nil {
 		return RuntimeSnapshot{}, err
 	}
@@ -219,17 +229,48 @@ func (s RuntimeSnapshot) WithAgentModels(models AgentModelState) (RuntimeSnapsho
 		SelectedModelTypeLarge: models.Large,
 		SelectedModelTypeSmall: models.Small,
 	} {
-		owner, ok := s.ProviderOwner(selected.Model.Provider)
-		if !ok || owner != selected.Owner {
-			return RuntimeSnapshot{}, fmt.Errorf("saved %s model provider owner is unavailable", modelType)
-		}
-		if !s.config.IsModelAvailable(selected.Model.Provider, selected.Model.Model) {
-			return RuntimeSnapshot{}, fmt.Errorf("saved %s model %q for provider %q is unavailable", modelType, selected.Model.Model, selected.Model.Provider)
+		if err := s.validateModelSelection(modelType, selected, allowPluginVersionChange); err != nil {
+			return RuntimeSnapshot{}, err
 		}
 		next.Models[modelType] = selected.Model.Clone()
 	}
 	s.config = next
 	return s, nil
+}
+
+func (s RuntimeSnapshot) validateModelSelection(modelType SelectedModelType, selected *OwnedSelectedModel, allowPluginVersionChange bool) error {
+	owner, ok := s.ProviderOwner(selected.Model.Provider)
+	expected := selected.Owner
+	if allowPluginVersionChange && expected.HasManifest && expected.ManifestVersion != "" && owner.ManifestVersion != "" {
+		expected.ManifestVersion = owner.ManifestVersion
+	}
+	if !ok || owner != expected {
+		return fmt.Errorf("saved %s model provider owner is unavailable", modelType)
+	}
+	if !s.config.IsModelAvailable(selected.Model.Provider, selected.Model.Model) {
+		return fmt.Errorf("saved %s model %q for provider %q is unavailable", modelType, selected.Model.Model, selected.Model.Provider)
+	}
+	return nil
+}
+
+// ValidateSessionModelRepair permits one valid replacement while the other
+// unavailable selection stays untouched. It never authorizes inference.
+func (s RuntimeSnapshot) ValidateSessionModelRepair(previous, next AgentModelState) error {
+	if err := next.Validate(); err != nil {
+		return err
+	}
+	if next.Large != nil && next.Small != nil && s.config != nil {
+		largeChanged := !reflect.DeepEqual(previous.Large, next.Large)
+		smallChanged := !reflect.DeepEqual(previous.Small, next.Small)
+		if largeChanged && !smallChanged {
+			return s.validateModelSelection(SelectedModelTypeLarge, next.Large, true)
+		}
+		if smallChanged && !largeChanged {
+			return s.validateModelSelection(SelectedModelTypeSmall, next.Small, true)
+		}
+	}
+	_, err := s.WithSessionModels(next)
+	return err
 }
 
 func (s AgentModelState) Validate() error {
