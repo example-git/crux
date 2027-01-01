@@ -132,6 +132,15 @@ func extendPreviewOutputs(examples []PreviewExample) {
 			}
 			e.result.Content = strings.Join(rows, "\n")
 			e.params.(map[string]any)["count"] = 8
+		case tools.ConversationHistoryToolName:
+			var entries []map[string]string
+			for i := 10; i > 0; i-- {
+				entries = append(entries, map[string]string{
+					"session_id": "preview", "message_id": fmt.Sprintf("message-%d", i),
+					"role": "assistant", "text": fmt.Sprintf("Reviewed changes in step %d.", i),
+				})
+			}
+			e.result.Content = previewJSON(map[string]any{"entries": entries})
 		case tools.MemoryListToolName:
 			entries := []any{}
 			for i := 1; i <= 12; i++ {
