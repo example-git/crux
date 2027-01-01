@@ -15,6 +15,7 @@ import (
 
 	"github.com/example-git/crux/internal/config"
 	cruxlog "github.com/example-git/crux/internal/log"
+	"github.com/example-git/crux/internal/selfupdate"
 	"github.com/example-git/crux/internal/server"
 	"github.com/example-git/crux/internal/webclient"
 	"github.com/spf13/cobra"
@@ -83,11 +84,14 @@ func runWeb(cmd *cobra.Command, _ []string) error {
 		}
 		_ = native.Close()
 	}()
-	handler := webclient.Handler(native, listener.Addr().String(), startup)
-	defer handler.Close()
 	signals := append([]os.Signal{os.Interrupt}, addSignals(nil)...)
 	ctx, cancel := signal.NotifyContext(cmd.Context(), signals...)
 	defer cancel()
+	if selfupdate.Native != nil {
+		startup.Updates = webclient.StartUpdates(ctx, selfupdate.Native)
+	}
+	handler := webclient.Handler(native, listener.Addr().String(), startup)
+	defer handler.Close()
 	done := make(chan error, 1)
 	go func() { done <- native.ServeHandler(listener, handler) }()
 	readyURL := "http://" + listener.Addr().String()

@@ -46,7 +46,7 @@ export type Question = {
   id: string; session_id: string; confirm_title?: string; confirm_description?: string;
   questions: { id: string; type: string; label?: string; question: string; description: string; secret?: boolean; choices?: { id: string; label: string; description?: string }[] }[];
 };
-export type Startup = { path: string; data_dir?: string; debug: boolean; yolo: boolean; channels?: string[]; session_id?: string; continue: boolean; version: string; settings_path: string };
+export type Startup = { path: string; data_dir?: string; debug: boolean; yolo: boolean; channels?: string[]; session_id?: string; continue: boolean; version: string; settings_path: string; native_updates?: boolean };
 export type Event = { type: string; payload: { type: string; payload: any } };
 
 export type DeliveryMode = 'queue' | 'steer';

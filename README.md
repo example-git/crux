@@ -34,6 +34,25 @@ crux web                              # Local web client (127.0.0.1:0)
 
 Common commands: `crux models`, `crux login`, `crux accounts`, `crux session list`, `crux plugins list`, `crux connect`, `crux logs`, `crux export`, `crux import`.
 
+## Updates
+
+GitHub release binaries include the web client. Linux (x86-64 and ARM64) and macOS ARM64 also include the embedded mitmproxy runtime.
+
+```sh
+crux update --check       # Report the latest stable release without downloading it
+crux update               # Verify and install when this command exits
+crux update --auto=true   # Enable startup checks and automatic installation
+crux update --auto=false  # Disable both; manual checks remain available
+```
+
+Stable release builds check once at terminal or web host startup by default. **Automatic downloads and installation are off by default.** In **Global Settings → General**, leave **Auto-check for Updates** on and **Auto-update** off to review each release before downloading. Development builds and prereleases use separate preferences with both switches off by default. The TUI command palette also offers manual check and install actions.
+
+The terminal and web clients share these preferences and display scrollable Markdown release notes. In the web client, use **Check for updates** in General preferences for a manual check. Installation happens when the local Crux host exits, not when a browser tab closes. **Ignore until next update** cancels installation of that version and suppresses automatic offers until a newer release appears. Manual checks still show ignored releases. Closing the dialog leaves any verified update scheduled for exit. Compatibility aliases never check or offer updates.
+
+Crux selects the current OS and architecture, verifies the archive against the release's SHA-256 `checksums.txt`, and replaces only the running executable at its matching `PATH` location on normal exit. Symlinks are preserved. The install directory must be writable. Use only a trusted release repository: both the archive and checksum come from it.
+
+GitHub builds follow the publishing repository. To select a different public fork, export `CRUX_UPDATE_REPO=owner/repo` before starting Crux, or set `-ldflags="-X github.com/example-git/crux/internal/version.UpdateRepository=owner/repo"` at build time. The exported variable takes precedence; workspace `.env` files cannot select the update source.
+
 ## How Crux differs from Crush
 
 Crux started as a fork of Charmbracelet's Crush, but has diverged into a different design and trust model:

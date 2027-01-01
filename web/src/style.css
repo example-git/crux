@@ -378,6 +378,9 @@ kbd { margin-left: auto; font-size: 11px; color: var(--muted); border: 1px solid
 .modal { width: min(640px, 100%); max-height: 90dvh; display: flex; flex-direction: column; background: var(--bg); border: 1px solid var(--brand-b); border-radius: 6px; box-shadow: var(--shadow); overflow: auto; }
 .modal.small { width: min(440px, 100%); padding: 0; font-size: inherit; }
 .modal.large { width: min(1060px, 100%); }
+.modal.large.release-notes { width: min(1200px, 100%); max-height: 75dvh; }
+.release-notes .modal-body { overscroll-behavior: contain; overflow-wrap: anywhere; }
+.release-notes .modal-foot { flex-shrink: 0; flex-wrap: wrap; justify-content: center; gap: 16px; padding: 24px; margin-top: 12px; }
 .modal-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 20px 24px; border-bottom: 1px solid var(--border); flex-shrink: 0; }
 .modal-head h2 { margin: 0; color: var(--accent); }
 .modal-head p { margin: 4px 0 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }

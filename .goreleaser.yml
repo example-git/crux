@@ -8,6 +8,9 @@ metadata:
 before:
   hooks:
     - ./scripts/guard-goreleaser.sh
+    - python3 scripts/build-embedded-mitmproxy.py --target all
+    - npm --prefix web install --ignore-scripts --no-package-lock --no-audit --no-fund
+    - npm --prefix web run build -- --outDir ../internal/webclient/release-dist
     - go mod tidy
     - sh -c 'rm -rf completions manpages && mkdir -p completions manpages'
     - sh -c 'go run . completion bash > completions/crux.bash'
@@ -34,10 +37,14 @@ builds:
       # from source.
       - goos: darwin
         goarch: amd64
+    tags:
+      - embedded_mitmproxy
+      - release_web
     flags:
       - -trimpath
     ldflags:
       - -s -w -X github.com/example-git/crux/internal/version.Version={{ .Version }}
+      - -X github.com/example-git/crux/internal/version.UpdateRepository={{ if .Env.GITHUB_REPOSITORY }}{{ .Env.GITHUB_REPOSITORY }}{{ else }}example-git/crux{{ end }}
 
 archives:
   - id: crux

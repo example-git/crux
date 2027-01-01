@@ -364,7 +364,7 @@ func randomExitMessage() string {
 	return styleExitMessage(exitMessages[rand.IntN(len(exitMessages))])
 }
 
-func Execute() {
+func Execute() error {
 	// FIXME: config.Load uses slog internally during provider resolution,
 	// but the file-based logger isn't set up until after config is loaded
 	// (because the log path depends on the data directory from config).
@@ -388,14 +388,12 @@ func Execute() {
 		_, _ = w.WriteString(heartbit.String())
 		rootCmd.SetVersionTemplate(b.String() + "\n" + defaultVersionTemplate)
 	}
-	if err := clihelp.Execute(
+	return clihelp.Execute(
 		context.Background(),
 		rootCmd,
 		clihelp.WithVersion(version.Version),
 		clihelp.WithNotifySignal(os.Interrupt),
-	); err != nil {
-		os.Exit(1)
-	}
+	)
 }
 
 // supportsProgressBar tries to determine whether the current terminal supports

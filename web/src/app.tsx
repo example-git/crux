@@ -8,6 +8,7 @@ import { Decisions } from './decisions.tsx';
 import { defaultSections, Panel, type PanelSection } from './panel.tsx';
 import { ShellDock } from './shell.tsx';
 import { Settings, type SettingsSection } from './settings.tsx';
+import { createUpdates, ReleaseDialog } from './updates.tsx';
 import { Palette, type Command } from './palette.tsx';
 import { taskActive } from './tasks.tsx';
 import { activeBrand, applyBrand, brandFor, Wordmark } from './brand.tsx';
@@ -40,6 +41,7 @@ declare global { interface Window { cruxDesktop?: { windowControl: (action: 'min
 export function App(props: { client?: CruxState } = {}) {
   const client = props.client ?? createCruxState();
   const { state, api, attempt } = client;
+  const updates = createUpdates(client);
   const dockedPanelWidth = 1180;
   const [panel, setPanel] = createSignal(window.innerWidth >= dockedPanelWidth && readStored<boolean>('panel-open') !== false);
   createEffect(on(panel, open => { if (window.innerWidth >= dockedPanelWidth) writeStored('panel-open', open); }, { defer: true }));
@@ -325,11 +327,14 @@ export function App(props: { client?: CruxState } = {}) {
       <Show when={panel()}><Panel client={client} sections={sections()} toggle={section => toggleSection(section)} selectedTask={selectedTask()} close={() => setPanel(false)} openWorkspace={() => setSettings('workspaces')} rename={value => setRenaming(value)} remove={value => setRemoving(value)} /></Show>
     </div>
 
-    <Show when={settings()} keyed>{section => <Settings client={client} section={section} close={() => setSettings(undefined)} workspaces={<WorkspaceDialog client={client} close={() => setSettings(undefined)} />}><RecentErrors client={client} /></Settings>}</Show>
+    <Show when={settings()} keyed>{section => <Settings client={client} updates={updates} section={section} close={() => setSettings(undefined)} workspaces={<WorkspaceDialog client={client} close={() => setSettings(undefined)} />}><RecentErrors client={client} /></Settings>}</Show>
     <Show when={palette()}><Palette client={client} commands={commands()} close={() => setPalette(false)} /></Show>
     <Show when={renaming()}>{value => <RenameDialog client={client} session={value()} close={() => setRenaming(undefined)} />}</Show>
     <Show when={removing()}>{value => <DeleteDialog client={client} session={value()} close={() => setRemoving(undefined)} />}</Show>
     <Show when={rewinding()}>{value => <RewindDialog client={client} message={value() === true ? undefined : value() as Message} close={() => setRewinding(undefined)} />}</Show>
+    <Show when={updates.release() && (updates.manual() || !settings() && !palette() && !renaming() && !removing() && !rewinding())}>
+      <ReleaseDialog updates={updates} version={state.startup?.version ?? ''} />
+    </Show>
     <Toasts toasts={state.toasts} dismiss={client.dismissToast} />
   </div>;
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/example-git/crux/foundation/tuiwidgets/textinput"
 	"github.com/example-git/crux/internal/commands"
 	"github.com/example-git/crux/internal/config"
+	"github.com/example-git/crux/internal/selfupdate"
 	"github.com/example-git/crux/internal/ui/common"
 	"github.com/example-git/crux/internal/ui/list"
 	"github.com/example-git/crux/internal/ui/styles"
@@ -656,12 +657,24 @@ func (c *Commands) defaultCommands() []*CommandItem {
 	}
 	commands = append(commands, NewCommandItem(c.com.Styles, "toggle_transparent", transparentLabel, "", ActionToggleTransparentBackground{}))
 
+	if selfupdate.Native != nil {
+		commands = append(commands,
+			NewCommandItem(c.com.Styles, "check_update", "Check for Crux Updates", "", ActionUpdate{Check: true}),
+			NewCommandItem(c.com.Styles, "update", "Update Crux on Exit", "", ActionUpdate{}),
+		)
+	}
 	commands = append(
 		commands,
 		NewCommandItem(c.com.Styles, "quit", "Quit", "ctrl+c", ActionQuit{}).WithAliases("exit"),
 	)
 
 	return commands
+}
+
+type ActionUpdate struct {
+	Check    bool
+	Selected selfupdate.Release
+	Ignore   bool
 }
 
 // SetCustomCommands sets the custom commands and refreshes the view if user commands are currently displayed.

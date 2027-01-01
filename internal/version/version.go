@@ -9,8 +9,10 @@ import (
 // Build-time parameters set via -ldflags.
 
 var (
-	Version = "devel"
-	Commit  = "unknown"
+	Version          = "devel"
+	Commit           = "unknown"
+	UpdateRepository = "example-git/crux"
+	ReleaseBuild     = Version != "devel"
 	// BuildID is a unique identifier for this build. For release builds it
 	// equals Commit; for development builds (go run / go build without
 	// ldflags) it is derived from the executable's modification time, which
@@ -24,7 +26,7 @@ var (
 // is only set for `go install` and not for `go build`).
 func init() {
 	info, ok := debug.ReadBuildInfo()
-	if ok {
+	if ok && !ReleaseBuild {
 		mainVersion := info.Main.Version
 		if mainVersion != "" && mainVersion != "(devel)" {
 			Version = mainVersion

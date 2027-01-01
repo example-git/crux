@@ -3,6 +3,7 @@ import { PathTranslation } from './privacy.tsx';
 import { HostSettings, ProviderStudio } from './host-settings.tsx';
 import { MemorySettings, AgentFiles, RemoteServers } from './settings-editors.tsx';
 import type { CruxState } from './state.ts';
+import { UpdatePreferences, type Updates } from './updates.tsx';
 import type { Models, Provider, RuntimeControl } from './types.ts';
 import { ModelPopover } from './models.tsx';
 import { ProvidersSettings } from './providers.tsx';
@@ -250,7 +251,7 @@ function globalPreferences(client: CruxState, active: () => boolean) {
   return { menu, preferences, error, busy, setBusy, load };
 }
 
-function BehaviorSection(props: { client: CruxState; global: GlobalSettings; tools: (mode: PolicyMode) => void }) {
+function BehaviorSection(props: { client: CruxState; updates?: Updates; global: GlobalSettings; tools: (mode: PolicyMode) => void }) {
   const { client } = props;
   const { preferences, error, busy, setBusy, load } = props.global;
   const commands = [
@@ -262,6 +263,7 @@ function BehaviorSection(props: { client: CruxState; global: GlobalSettings; too
   const [transparency, setTransparency] = createSignal(typeof savedTransparency === 'number' && Number.isFinite(savedTransparency) ? Math.max(0, Math.min(100, savedTransparency)) : 75);
   return <div class="settings-section">
     <div class="section-head"><div><h2>Preferences</h2><p>Native interaction settings and browser alerts.</p></div></div>
+    <Show when={client.state.startup?.native_updates && props.updates}>{updates => <UpdatePreferences updates={updates()} />}</Show>
     <div class="subhead"><h3>Messages sent while Crux is working</h3></div>
     <div class="choice-cards"><For each={[['queue', 'Queue', 'Let the current turn finish, then run the next message.'], ['steer', 'Steer', 'Interrupt generation and tools to redirect the current turn. Summarization finishes first.']] as const}>{([mode, title, detail]) => <button class="choice-card" aria-pressed={client.state.deliveryMode === mode} disabled={client.state.deliverySaving} onClick={() => client.attempt(() => client.setDeliveryMode(mode))}><Icon name={mode} size={20} /><strong>{title}</strong><small>{detail}</small></button>}</For></div>
     <Show when={error()}><p class="form-error" role="alert">{error()} <button disabled={busy()} onClick={() => void load()}>Reload</button></p></Show>
@@ -932,7 +934,7 @@ function StatsSection(props: { client: CruxState }) {
   </div>;
 }
 
-export function Settings(props: { client: CruxState; close: () => void; section: SettingsSection; workspaces: JSX.Element; children: JSX.Element }) {
+export function Settings(props: { client: CruxState; updates?: Updates; close: () => void; section: SettingsSection; workspaces: JSX.Element; children: JSX.Element }) {
   const [section, setSection] = createSignal<SettingsSection>(props.section);
   const [toolMode, setToolMode] = createSignal<PolicyMode>('blocked_tools');
   const workspace = () => !sections.some(item => item.id === section());
@@ -941,7 +943,7 @@ export function Settings(props: { client: CruxState; close: () => void; section:
     <Show when={!workspace()} fallback={<WorkspaceSection client={props.client} initial={section()} close={props.close} />}>
       <SettingsLayout<SettingsSection> items={sections} selected={section()} select={setSection}>
         <Show when={section() === 'models'}><ModelsSection client={props.client} open={setSection} /></Show>
-        <Show when={section() === 'behavior'}><BehaviorSection client={props.client} global={global} tools={mode => { setToolMode(mode); setSection('tools'); }} /></Show>
+        <Show when={section() === 'behavior'}><BehaviorSection client={props.client} updates={props.updates} global={global} tools={mode => { setToolMode(mode); setSection('tools'); }} /></Show>
         <Show when={section() === 'tools'}><ToolsSection client={props.client} global={global} initial={toolMode()} /></Show>
         <Show when={section() === 'context'}><ContextSection client={props.client} global={global} /></Show>
         <Show when={section() === 'instructions'}><InstructionsSection client={props.client} /></Show>

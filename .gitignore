@@ -112,6 +112,7 @@ VISUALS-MAP.md
 !docs/CRUX_VS_UPSTREAM.md
 AGENTS.md
 /web/dist/
+/internal/webclient/release-dist/
 /web/release/
 /web/coverage/
 /web/.env.*

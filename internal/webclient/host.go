@@ -2,7 +2,6 @@ package webclient
 
 import (
 	"context"
-	"embed"
 	"encoding/json"
 	"fmt"
 	"io/fs"
@@ -19,10 +18,8 @@ import (
 	"github.com/example-git/crux/internal/version"
 )
 
-//go:embed dist
-var assets embed.FS
-
 type Startup struct {
+	Updates   *Updates `json:"-"`
 	Path      string   `json:"path"`
 	DataDir   string   `json:"data_dir,omitempty"`
 	Debug     bool     `json:"debug"`
@@ -57,7 +54,7 @@ func (h *Host) Close() error {
 func Handler(native *server.Server, address string, startup Startup) *Host {
 	nativeHandler := native.Handler()
 	remote := &remoteWorkspaces{native: native}
-	files, err := fs.Sub(assets, "dist")
+	files, err := fs.Sub(assets, assetDirectory)
 	if err != nil {
 		panic(err)
 	}
@@ -74,6 +71,9 @@ func Handler(native *server.Server, address string, startup Startup) *Host {
 	}))
 	settings.HandleFunc("/ui/settings/studio", studioHandler(native.Backend()))
 	settings.HandleFunc("/ui/settings/server", serverSettings)
+	if startup.Updates != nil {
+		settings.Handle("/ui/settings/updates", startup.Updates)
+	}
 	settings.HandleFunc("/ui/settings/enroll", enrollClient)
 	settings.HandleFunc("/ui/settings/reset", func(w http.ResponseWriter, r *http.Request) {
 		result, err := config.ResetGlobalUserConfig()
@@ -99,9 +99,10 @@ func Handler(native *server.Server, address string, startup Startup) *Host {
 	mux.HandleFunc("GET /ui/bootstrap", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, struct {
 			Startup
-			Version      string `json:"version"`
-			SettingsPath string `json:"settings_path"`
-		}{startup, version.Version, config.GlobalConfigData()})
+			Version       string `json:"version"`
+			SettingsPath  string `json:"settings_path"`
+			NativeUpdates bool   `json:"native_updates,omitempty"`
+		}{startup, version.Version, config.GlobalConfigData(), startup.Updates != nil})
 	})
 	mux.HandleFunc("GET /ui/workspaces/{id}/pending", func(w http.ResponseWriter, r *http.Request) {
 		ws, err := native.Backend().GetWorkspace(r.PathValue("id"))

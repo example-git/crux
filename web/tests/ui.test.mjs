@@ -44,7 +44,7 @@ async function eventually(check, description) {
   while (!check()) { if (Date.now() > end) throw new Error(`Timed out: ${description}`); await delay(5); }
 }
 
-async function setup(t, stored = []) {
+async function setup(t, stored = [], initialOverrides = []) {
   window.history.replaceState(null, '', '/');
   const storage = new Map(stored);
   const storageDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
@@ -56,7 +56,7 @@ async function setup(t, stored = []) {
   let pending = [];
   const workspace = { id: 'workspace', path: '/project', data_dir: '/project/.crux', authority: { mode: 'server', revision: 1, digest: 'native' }, config: { models: { large: { provider: 'native', model: 'model' } }, options: { tui: { delivery_mode: 'queue' } } }, provider_surfaces: [] };
   const messages = [{ id: 'message', session_id: 'session', role: 'user', parts: [{ type: 'text', data: { text: 'Review this code' } }], created_at: 1, updated_at: 1 }];
-  const overrides = new Map();
+  const overrides = new Map(initialOverrides);
   let socket;
   class Socket {
     constructor() { socket = this; queueMicrotask(() => this.onopen?.()); }
@@ -134,6 +134,21 @@ async function setup(t, stored = []) {
   const closeStream = () => socket.onclose?.();
   return { client, container, requests, button, enter, expand, session, workspace, overrides, emit, closeStream };
 }
+
+for (const staged of [false, true]) test(`startup release notes and version-specific ignore (staged=${staged})`, async t => {
+  const { container, button, requests } = await setup(t, [], [
+    ['/ui/bootstrap', () => ({ path: '/project', version: '1.0.0', native_updates: true })],
+    ['/ui/settings/updates', ({ action }) => ({ check: true, auto: staged, staged, tag: action === 'startup' ? 'v1.1.0' : '', notes: '## Improvements\n\n**Faster** startup<script>alert(1)</script>' })],
+  ]);
+  await eventually(() => container.querySelector('.release-notes strong'), 'render release notes as Markdown');
+  const modal = container.querySelector('.release-notes');
+  assert.equal(modal.querySelector('strong').textContent, 'Faster');
+  assert.equal(modal.querySelector('script'), null);
+  assert.equal(modal.textContent.includes('Install on exit'), !staged);
+  button('Ignore until next update', modal).click();
+  await eventually(() => !container.querySelector('.release-notes'), 'dismiss ignored version');
+  assert.deepEqual(requests.filter(r => r.path === '/ui/settings/updates').at(-1).body, { action: 'ignore', tag: 'v1.1.0' });
+});
 
 for (const wait of [0, 650]) test(`event stream closure during state restoration retries after ${wait}ms`, async t => {
   const { client, workspace, overrides, closeStream, requests } = await setup(t);

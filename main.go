@@ -20,6 +20,7 @@ import (
 	"github.com/example-git/crux/internal/compatibility"
 	"github.com/example-git/crux/internal/compatibility/localaddon"
 	"github.com/example-git/crux/internal/dns"
+	"github.com/example-git/crux/internal/selfupdate"
 	"github.com/joho/godotenv"
 )
 
@@ -28,7 +29,11 @@ func registerCompatibility() error {
 }
 
 func main() {
-	if !localaddon.IsCompatibilityExecutable(os.Args[0]) || os.Getenv(compatibility.BypassEnvironment) != "" {
+	native := !localaddon.IsCompatibilityExecutable(os.Args[0])
+	if native {
+		cmd.RegisterUpdateCommand()
+	}
+	if native || os.Getenv(compatibility.BypassEnvironment) != "" {
 		if handled, err := cmd.ExecuteShellCompletion(os.Args[0], os.Args[1:], os.Stdout, os.Stderr); handled {
 			if err != nil {
 				fmt.Fprintln(os.Stderr, "Error:", err)
@@ -40,6 +45,10 @@ func main() {
 	// Completion requests must not read local dotenv files or initialize
 	// normal application services. Preserve dotenv loading for every other
 	// command, including compatibility aliases.
+	var updates *selfupdate.Manager
+	if native {
+		updates = selfupdate.New()
+	}
 	_ = godotenv.Load()
 	dns.Configure()
 	cmd.InitializeEnvironmentDefaults()
@@ -68,5 +77,15 @@ func main() {
 		startPprof(profile)
 	}
 
-	cmd.Execute()
+	selfupdate.Native = updates
+	commandErr := cmd.Execute()
+	if updates != nil {
+		if err := updates.Finish(); err != nil {
+			fmt.Fprintln(os.Stderr, "Crux update failed:", err)
+			os.Exit(1)
+		}
+	}
+	if commandErr != nil {
+		os.Exit(1)
+	}
 }

@@ -55,6 +55,7 @@ import (
 	"github.com/example-git/crux/internal/providerregistry"
 	"github.com/example-git/crux/internal/pubsub"
 	"github.com/example-git/crux/internal/question"
+	"github.com/example-git/crux/internal/selfupdate"
 	"github.com/example-git/crux/internal/session"
 	"github.com/example-git/crux/internal/skills"
 	managedtask "github.com/example-git/crux/internal/task"
@@ -266,6 +267,7 @@ type UI struct {
 	// initialSessionID is set when loading a specific session on startup.
 	initialSessionID       string
 	providerStartupPending bool
+	pendingUpdate          *selfupdate.Result
 	// continueLastSession is set to continue the most recent session on startup.
 	continueLastSession bool
 	initialPrompt       string
@@ -712,6 +714,17 @@ func New(com *common.Common, initialSessionID string, continueLast bool, initial
 // Init initializes the UI model.
 func (m *UI) Init() tuiloop.Cmd {
 	var cmds []tuiloop.Cmd
+	if updates := selfupdate.Native; updates != nil {
+		cmds = append(cmds, func() tuiloop.Msg {
+			result, err := updates.RunWithNotes(context.Background(), true, false, selfupdate.Release{})
+			if err != nil {
+				slog.Warn("Automatic update failed", "error", err)
+			} else if result.Message != "" {
+				return result
+			}
+			return nil
+		})
+	}
 	issues := m.com.ProviderLoadIssues()
 	if len(issues) > 0 {
 		m.providerStartupPending = true
@@ -923,6 +936,15 @@ func (m *UI) Update(msg tuiloop.Msg) (updatedModel tuiloop.Model, updateCommand 
 	var cmds []tuiloop.Cmd
 	cleanupOAuth := m.pruneOAuthLogins()
 	defer func() {
+		if pending := m.pendingUpdate; pending != nil && pending.Automatic && (!selfupdate.Native.Checks() || pending.Staged && !selfupdate.Native.Automatic()) {
+			m.pendingUpdate = nil
+		}
+		if m.pendingUpdate != nil && !m.dialog.HasDialogs() && m.width > 0 {
+			popup := dialog.NewUpdateDialog(m.com, *m.pendingUpdate)
+			m.pendingUpdate = nil
+			m.dialog.OpenDialogWithGrace(popup)
+			updateCommand = tuiloop.Batch(updateCommand, popup.RenderNotes(m.width))
+		}
 		updateCommand = tuiloop.Batch(cleanupOAuth, updateCommand, m.syncSidebarDirectoryTicker(), m.syncVisiblePreviews())
 	}()
 	m.pruneAuthenticationReads()
@@ -957,6 +979,25 @@ func (m *UI) Update(msg tuiloop.Msg) (updatedModel tuiloop.Model, updateCommand 
 		}
 	}
 	switch msg := msg.(type) {
+	case selfupdate.Result:
+		if selfupdate.Native == nil {
+			return m, nil
+		}
+		if msg.Tag == "" {
+			return m, util.ReportInfo(msg.Message)
+		}
+		m.pendingUpdate = &msg
+		return m, nil
+	case dialog.UpdateRendered:
+		if popup := m.dialog.Dialog(dialog.UpdateID); popup != nil {
+			popup.HandleMsg(msg)
+		}
+		return m, nil
+	case dialog.UpdatePreferencesSaved:
+		if msg.Err != nil {
+			return m, util.ReportError(msg.Err)
+		}
+		return m, util.ReportInfo(msg.Message)
 	case sidebarDirectoryTickMsg:
 		return m, m.advanceSidebarDirectoryTicker(msg)
 	case copySidebarSessionIDMsg:
@@ -1576,6 +1617,9 @@ func (m *UI) Update(msg tuiloop.Msg) (updatedModel tuiloop.Model, updateCommand 
 		return m, nil
 	case tuiloop.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
+		if popup, ok := m.dialog.Dialog(dialog.UpdateID).(*dialog.UpdateDialog); ok {
+			cmds = append(cmds, popup.RenderNotes(msg.Width))
+		}
 		// Suppress the chat's full-height scan during the resize so a drag
 		// only reflows visible items; it settles (and recomputes) shortly
 		// after the last resize event.
@@ -2687,6 +2731,27 @@ func (m *UI) handleDialogAction(action dialog.Action) tuiloop.Cmd {
 		m.dialog.CloseDialog(dialog.CommandsID)
 		if cmd := m.openProvidersDialog(); cmd != nil {
 			cmds = append(cmds, cmd)
+		}
+	case dialog.ActionUpdate:
+		m.dialog.CloseDialog(dialog.CommandsID)
+		m.dialog.CloseDialog(dialog.UpdateID)
+		if updates := selfupdate.Native; updates != nil {
+			cmds = append(cmds, func() tuiloop.Msg {
+				if msg.Ignore {
+					if err := updates.Ignore(msg.Selected.Tag); err != nil {
+						return util.ReportError(err)()
+					}
+					return util.ReportInfo("Skipping Crux " + msg.Selected.Tag + " until the next release")()
+				}
+				result, err := updates.RunWithNotes(context.Background(), false, msg.Check, msg.Selected)
+				if err != nil {
+					return util.ReportError(err)()
+				}
+				if msg.Selected.Tag != "" {
+					return util.ReportInfo(result.Message)()
+				}
+				return result
+			})
 		}
 	case dialog.ActionOpenSettings:
 		m.dialog.CloseDialog(dialog.CommandsID)

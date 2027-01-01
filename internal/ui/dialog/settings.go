@@ -18,6 +18,7 @@ import (
 	"github.com/example-git/crux/foundation/tuiwidgets/textinput"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/home"
+	"github.com/example-git/crux/internal/selfupdate"
 	"github.com/example-git/crux/internal/stats"
 	"github.com/example-git/crux/internal/storagecleanup"
 	"github.com/example-git/crux/internal/ui/common"
@@ -460,7 +461,7 @@ func (s *Settings) HandleMsg(msg tuiloop.Msg) Action {
 		capRows := max(1, s.lastBodyHeight)
 		switch s.tab {
 		case SettingsTabGeneral:
-			s.genScroll, s.genCursor = applyWheelScroll(s.genScroll, s.genCursor, dir, capRows, generalRowCount)
+			s.genScroll, s.genCursor = applyWheelScroll(s.genScroll, s.genCursor, dir, capRows, generalRows())
 		case SettingsTabTools:
 			s.handleToolsWheel(dir)
 		case SettingsTabSummarization:
@@ -757,8 +758,20 @@ func (s *Settings) startEdit(initial string) Action {
 	return ActionCmd{Cmd: s.input.Focus()}
 }
 
+func generalRows() int {
+	if selfupdate.Native != nil {
+		return generalRowCount + 2
+	}
+	return generalRowCount
+}
+
+type UpdatePreferencesSaved struct {
+	Message string
+	Err     error
+}
+
 func (s *Settings) handleGeneralKey(press tuiloop.KeyPressMsg) Action {
-	const count = generalRowCount
+	count := generalRows()
 	switch press.String() {
 	case "up", "k":
 		s.genCursor = (s.genCursor + count - 1) % count
@@ -851,6 +864,19 @@ func (s *Settings) handleGeneralKey(press tuiloop.KeyPressMsg) Action {
 			}
 		case resetConfigRow:
 			s.confirmResetConfig = true
+		case generalRowCount, generalRowCount + 1:
+			if updates := selfupdate.Native; updates != nil {
+				check, auto := updates.Checks(), updates.Automatic()
+				if s.genCursor == generalRowCount {
+					check, auto = !check, false
+				} else {
+					auto = !auto
+				}
+				return ActionCmd{Cmd: func() tuiloop.Msg {
+					message, err := updates.SetPreferences(check, auto)
+					return UpdatePreferencesSaved{Message: message, Err: err}
+				}}
+			}
 		}
 	}
 	return nil
@@ -1070,11 +1096,8 @@ func (s *Settings) drawGeneralTab(innerWidth, bodyHeight, originX, bodyY int) st
 		leftW = (innerWidth - 3) / 2
 	}
 
-	rows := []struct {
-		label string
-		value string
-		desc  string
-	}{
+	type generalRow struct{ label, value, desc string }
+	rows := []generalRow{
 		{"Delivery Mode", strings.ToUpper(s.deliveryMode), "Queue waits for the active turn; Steer interrupts and redirects mid-turn (alt+s)."},
 		{"Default Execution Mode", s.executionMode, "Backend used on launch: in-process, local-daemon (Unix socket/pipe), or remote (saved mTLS connection)."},
 		{"Compact TUI Mode", onOff(s.compactMode), "Hide the sidebar and use compact spacing across terminals."},
@@ -1093,6 +1116,12 @@ func (s *Settings) drawGeneralTab(innerWidth, bodyHeight, originX, bodyY int) st
 		{"Reset User Config", "[Enter to reset]", "Back up user-level crux.json and cruxrc to ~/.ai-cli/backups/ and restore default settings. Conversations, project workspaces, and mTLS keys are preserved (use alt+c → 3 Server Service → [X] to reset server keys)."},
 	}
 
+	if updates := selfupdate.Native; updates != nil {
+		rows = append(rows,
+			generalRow{"Auto-check for Updates", onOff(updates.Checks()), "Check once at startup and show release notes for newer versions. Turning this off also turns off automatic installation."},
+			generalRow{"Auto-update", onOff(updates.Automatic()), "Download and verify new releases automatically and install on exit. Enables startup checks. Turn off to review releases before downloading."},
+		)
+	}
 	s.genScroll = clampScrollForCursor(s.genScroll, s.genCursor, bodyHeight, len(rows))
 	var leftLines []string
 	rowY := bodyY
@@ -1144,6 +1173,9 @@ func (s *Settings) drawGeneralTab(innerWidth, bodyHeight, originX, bodyY int) st
 		"",
 		wrapPaneStyle(rightW, t.Dialog.SecondaryText, actionHint),
 		wrapPaneStyle(rightW, t.Dialog.SecondaryText, "Per-project cruxrc/crux.json still overrides when present."),
+	}
+	if s.genCursor >= generalRowCount {
+		rightLines = append(rightLines[:5], wrapPaneStyle(rightW, t.Dialog.SecondaryText, "Scope: Local client · all workspaces"), "", wrapPaneStyle(rightW, t.Dialog.SecondaryText, actionHint))
 	}
 	return s.drawTwoPane(innerWidth, bodyHeight, strings.Join(leftLines, "\n"), strings.Join(rightLines, "\n"))
 }
