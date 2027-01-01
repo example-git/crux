@@ -311,7 +311,7 @@ func (m *Manager) Finish() error {
 	if info, err := os.Lstat(link); err != nil || !os.SameFile(info, m.original) {
 		return errors.New("installation changed before replacement")
 	}
-	cmd := exec.Command("/bin/sh", script, m.target)
+	cmd := exec.CommandContext(context.Background(), "/bin/sh", script, m.target)
 	cmd.Dir, cmd.Stderr = m.pending, os.Stderr
 	cmd.Env = []string{"PATH=/usr/bin:/bin"}
 	return cmd.Run()
@@ -336,7 +336,7 @@ try {
 	if err := os.WriteFile(script, []byte(helper), 0o600); err != nil {
 		return err
 	}
-	cmd := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32/WindowsPowerShell/v1.0/powershell.exe"), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script)
+	cmd := exec.CommandContext(context.Background(), filepath.Join(os.Getenv("SystemRoot"), "System32/WindowsPowerShell/v1.0/powershell.exe"), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script)
 	cmd.Env = append(m.windowsEnv, "CRUX_TARGET="+m.target, "CRUX_PARENT="+strconv.Itoa(os.Getpid()))
 	cmd.Stderr = os.Stderr
 	if err := cmd.Start(); err != nil {
