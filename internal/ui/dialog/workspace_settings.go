@@ -315,8 +315,7 @@ func (s *Settings) handleMenu(msg tuiloop.Msg) Action {
 	ws := s.com.Workspace
 	if s.editing {
 		if keyboard && press.String() == "enter" {
-			var list []string
-			list = parseCSVList(s.input.Value())
+			list := parseCSVList(s.input.Value())
 			s.input.Blur()
 			s.editing = false
 			return ActionCmd{Cmd: s.loadMenu(func() error { return ws.SetConfigField(config.ScopeWorkspace, o.Key, list) })}
@@ -514,9 +513,10 @@ func (s *Settings) drawMenu(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop
 					label = "[read only] " + label
 				}
 				style := t.Dialog.NormalItem
-				if i == m.row {
+				switch i {
+				case m.row:
 					style = t.Dialog.SelectedItem
-				} else if i == s.hoveredBodyRow {
+				case s.hoveredBodyRow:
 					style = style.Underline(true)
 				}
 				lines = append(lines, style.Render(ansi.Truncate(menuText(label), g.innerWidth, "…")))

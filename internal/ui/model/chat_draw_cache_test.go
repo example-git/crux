@@ -145,6 +145,7 @@ func TestImageLayoutDoesNotPopulatePreviewCache(t *testing.T) {
 			&message.ToolResult{Data: base64.StdEncoding.EncodeToString(data.Bytes()), MIMEType: "image/png"}, false)
 		l := u.chat.list
 		l.SetSize(80, 100)
+		l.SetGap(0)
 		l.SetItems(item)
 		height := l.TotalHeight()
 		require.False(t, fimage.HasPreviewSource("tool:"+id))

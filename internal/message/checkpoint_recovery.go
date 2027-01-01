@@ -18,11 +18,11 @@ func RecoverMissingCheckpoints(ctx context.Context, conn *sql.DB) error {
 	if err != nil {
 		return err
 	}
+	defer rows.Close()
 	var ids []string
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
-			rows.Close()
 			return err
 		}
 		ids = append(ids, id)

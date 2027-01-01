@@ -49,8 +49,10 @@ type previewReadMsg struct {
 	err     error
 }
 
-type previewFinishedMsg struct{}
-type resetPreviewCacheMsg struct{}
+type (
+	previewFinishedMsg   struct{}
+	resetPreviewCacheMsg struct{}
+)
 
 func isViewImage(tr message.ToolResult) bool {
 	return tr.Name == agenttools.ViewToolName && tr.ToolCallID != "" && !tr.IsError && strings.HasPrefix(tr.MIMEType, "image/")
@@ -134,7 +136,8 @@ func (m *UI) syncVisiblePreviews() tuiloop.Cmd {
 		}
 		tc, tr := item.ToolCall(), item.Result()
 		ref, stored := p.stored[tc.ID]
-		if tc.Name != agenttools.ImagegenToolName && !(tc.Name == agenttools.ViewToolName && (stored || tr.Data != "" && strings.HasPrefix(tr.MIMEType, "image/"))) {
+		viewImage := tc.Name == agenttools.ViewToolName && (stored || tr.Data != "" && strings.HasPrefix(tr.MIMEType, "image/"))
+		if tc.Name != agenttools.ImagegenToolName && !viewImage {
 			continue
 		}
 		sizes := m.inlineImageSizes()

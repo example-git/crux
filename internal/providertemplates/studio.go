@@ -39,10 +39,12 @@ func (o OAuthSpec) apply(m *manifest.Manifest) error {
 		return manifest.FieldRule{Name: name, Value: manifest.Template{Kind: "context", Ref: "oauth." + value}}
 	}
 	client := literal("client_id", o.ClientID)
-	c.OAuth = []manifest.OAuthFlow{{ID: "login", Credential: "account", AuthorizationEndpoint: "authorize", TokenEndpoint: "token", ClientID: client.Value, Scopes: scopes, PKCE: "required-s256", TimeoutSeconds: 300,
+	c.OAuth = []manifest.OAuthFlow{{
+		ID: "login", Credential: "account", AuthorizationEndpoint: "authorize", TokenEndpoint: "token", ClientID: client.Value, Scopes: scopes, PKCE: "required-s256", TimeoutSeconds: 300,
 		Redirect:      manifest.OAuthRedirect{Mode: "loopback-dynamic", CallbackPath: "/callback", StateRequired: true},
 		TokenRequest:  manifest.TokenRequest{Encoding: "form", AuthStyle: "params", Code: []manifest.FieldRule{literal("grant_type", "authorization_code"), client, ref("code", "code"), ref("redirect_uri", "redirect_uri"), ref("code_verifier", "pkce_verifier")}, Refresh: []manifest.FieldRule{literal("grant_type", "refresh_token"), client, ref("refresh_token", "refresh_token")}},
-		TokenResponse: manifest.TokenResponse{AccessTokenPointer: "/access_token", RefreshTokenPointer: "/refresh_token", ExpiresInPointer: "/expires_in", PreserveRefreshToken: true, MaxBodyBytes: 1 << 20}}}
+		TokenResponse: manifest.TokenResponse{AccessTokenPointer: "/access_token", RefreshTokenPointer: "/refresh_token", ExpiresInPointer: "/expires_in", PreserveRefreshToken: true, MaxBodyBytes: 1 << 20},
+	}}
 	return nil
 }
 
@@ -111,10 +113,10 @@ func (s Service) PublishDraft(ctx context.Context, d *StudioDraft, ws WorkspaceM
 			return "", errors.New("invalid bundle path")
 		}
 		p := filepath.Join(dir, name)
-		if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 			return "", err
 		}
-		if err := os.WriteFile(p, data, 0600); err != nil {
+		if err := os.WriteFile(p, data, 0o600); err != nil {
 			return "", err
 		}
 	}

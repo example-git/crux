@@ -302,7 +302,7 @@ type (
 
 // AgentStreamCall represents a streaming call to an agent.
 type AgentStreamCall struct {
-	BoundedRetries bool `json:"-"`
+	BoundedRetries   bool          `json:"-"`
 	Prompt           string        `json:"prompt"`
 	UserParts        []MessagePart `json:"user_parts"`
 	Files            []FilePart    `json:"files"`

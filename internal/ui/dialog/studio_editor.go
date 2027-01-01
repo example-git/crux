@@ -45,6 +45,7 @@ func newSettingsText(com *common.Common, value string) *textarea.Model {
 	a.Focus()
 	return &a
 }
+
 func (s *ProviderStudio) loadDraft(item studioInstalledEntry, spec *providertemplates.CustomProviderSpec) Action {
 	s.busy = true
 	s.errMsg = ""
@@ -60,6 +61,7 @@ func (s *ProviderStudio) loadDraft(item studioInstalledEntry, spec *providertemp
 		return r
 	}}
 }
+
 func (e *studioEditor) rebuild() {
 	var root map[string]json.RawMessage
 	if json.Unmarshal(e.draft.Files["manifest.json"], &root) != nil {
@@ -86,6 +88,7 @@ func (e *studioEditor) rebuild() {
 	}
 	e.index = min(e.index, len(e.rows)-1)
 }
+
 func (e *studioEditor) section(edit *string) (string, error) {
 	name := e.rows[e.index]
 	files := e.draft.Files
@@ -146,6 +149,7 @@ func (e *studioEditor) section(edit *string) (string, error) {
 	}
 	return "", err
 }
+
 func (s *ProviderStudio) handleAdvanced(msg tuiloop.Msg) Action {
 	e := s.advanced
 	if s.busy {
@@ -241,6 +245,7 @@ func (s *ProviderStudio) handleAdvanced(msg tuiloop.Msg) Action {
 	}
 	return nil
 }
+
 func (s *ProviderStudio) drawAdvanced(w, h int) string {
 	e := s.advanced
 	t := s.com.Styles.Dialog

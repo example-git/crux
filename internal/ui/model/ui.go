@@ -4478,12 +4478,12 @@ func isImageLink(path string) bool {
 func openImagePath(path string) error {
 	switch runtime.GOOS {
 	case "darwin":
-		return exec.Command("open", path).Run()
+		return exec.CommandContext(context.Background(), "open", path).Run()
 	case "windows":
 		// ShellExecute accepts a native path, including spaces and literal # characters.
 		return browser.OpenURL(path)
 	default:
-		return exec.Command("xdg-open", path).Run()
+		return exec.CommandContext(context.Background(), "xdg-open", path).Run()
 	}
 }
 

@@ -183,7 +183,8 @@ func conversationHistory(ctx context.Context, messages message.Service, sessions
 	if filter.Workspace && p.Action != "search" {
 		return page, errors.New("only search and list support workspace scope")
 	}
-	if p.Role != "" && (p.Action != "search" && p.Action != "recent" || p.Role != "user" && p.Role != "assistant" && !(p.Role == "tool" && p.IncludeTools)) {
+	validRole := p.Role == "user" || p.Role == "assistant" || p.Role == "tool" && p.IncludeTools
+	if p.Role != "" && (p.Action != "search" && p.Action != "recent" || !validRole) {
 		return page, errors.New("invalid role filter; tool requires include_tools")
 	}
 	terms := strings.Fields(strings.ToLower(p.Query))

@@ -1066,9 +1066,10 @@ func (s *Settings) drawMemoryTab(innerWidth, bodyHeight, originX, bodyY int) str
 
 func (s *Settings) memoryListRow(width, index, cursor int, text string) string {
 	style := s.com.Styles.Dialog.NormalItem
-	if index == cursor {
+	switch index {
+	case cursor:
 		style = s.com.Styles.Dialog.SelectedItem
-	} else if index == s.mem.hoveredRow {
+	case s.mem.hoveredRow:
 		style = style.Underline(true)
 	}
 	inner := max(0, width-style.GetHorizontalFrameSize())

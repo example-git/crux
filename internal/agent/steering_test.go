@@ -801,14 +801,12 @@ func TestSteeringWaitsOnlyForSummarizationAndPrecedesQueue(t *testing.T) {
 				}
 				_, err = a.Run(ctx, SessionAgentCall{SessionID: current.ID, DeliveryMode: DeliveryQueue, Prompt: "ordinary queued input"})
 				require.NoError(t, err)
-				c := &coordinator{currentAgent: a}
-				steerContext := WithDeliveryMode(ctx, DeliverySteer)
-				if requireActive {
-					steerContext = WithRequireActiveRun(steerContext)
-				}
 				admitted := make(chan error, 1)
-				steerContext = WithAdmissionCallback(steerContext, func(err error) { admitted <- err })
-				_, err = c.Run(steerContext, current.ID, "priority steering input")
+				_, err = a.Run(ctx, SessionAgentCall{
+					SessionID: current.ID, Prompt: "priority steering input",
+					DeliveryMode: DeliverySteer, RequireActiveRun: requireActive,
+					OnAdmitted: func(err error) { admitted <- err },
+				})
 				require.NoError(t, err)
 				select {
 				case <-summaryCtx.Done():

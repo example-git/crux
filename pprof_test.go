@@ -1,15 +1,14 @@
 package main
 
 import (
-	"errors"
 	"net"
 	"strconv"
-	"syscall"
 	"testing"
 )
 
 func TestPprofPortCollision(t *testing.T) {
-	busy, err := net.Listen("tcp", "127.0.0.1:0")
+	var lc net.ListenConfig
+	busy, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,7 +28,7 @@ func TestPprofPortCollision(t *testing.T) {
 	if listener != nil {
 		listener.Close()
 	}
-	if !errors.Is(err, syscall.EADDRINUSE) {
+	if !pprofPortInUse(err) {
 		t.Fatalf("explicit port should report a collision, got %v", err)
 	}
 }

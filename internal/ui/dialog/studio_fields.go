@@ -24,6 +24,7 @@ func (e *studioEditor) breadcrumb() string {
 	}
 	return strings.Join(labels, " / ")
 }
+
 func (p studioLevel) summary(i int) string {
 	v := bytes.TrimSpace(p.values[i])
 	if len(v) == 0 {
@@ -46,6 +47,7 @@ func (p studioLevel) summary(i int) string {
 	}
 	return string(v)
 }
+
 func (e *studioEditor) openLevel(raw string) bool {
 	p := studioLevel{parent: e.rows, index: e.index}
 	raw = strings.TrimSpace(raw)
@@ -78,12 +80,14 @@ func (e *studioEditor) openLevel(raw string) bool {
 	e.index = 0
 	return true
 }
+
 func (e *studioEditor) popLevel() {
 	n := len(e.path) - 1
 	p := e.path[n]
 	e.rows, e.index = p.parent, p.index
 	e.path = e.path[:n]
 }
+
 func (e *studioEditor) currentValue() (string, error) {
 	if len(e.path) == 0 {
 		return e.section(nil)
@@ -92,6 +96,7 @@ func (e *studioEditor) currentValue() (string, error) {
 	err := json.Indent(&out, e.path[len(e.path)-1].values[e.index], "", "  ")
 	return out.String(), err
 }
+
 func (e *studioEditor) applyValue(value string) error {
 	if len(e.path) == 0 {
 		_, err := e.section(&value)

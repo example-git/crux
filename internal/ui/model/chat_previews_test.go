@@ -27,6 +27,7 @@ func (s *previewTestStore) VisitSessionMessages(_ context.Context, _ string, vis
 	visit(s.row)
 	return nil
 }
+
 func (s *previewTestStore) ReadSessionMessage(context.Context, string) (message.Message, error) {
 	return s.row, nil
 }

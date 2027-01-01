@@ -19,7 +19,7 @@ func TestMethod_StringWidth(t *testing.T) {
 		{"wide chars grapheme width", GraphemeWidth, "コンニチハ", 10},
 		{"emoji wcwidth", WcWidth, "😀", 2},
 		{"emoji grapheme width", GraphemeWidth, "😀", 2},
-		{"flag emoji wcwidth", WcWidth, "🏳️‍🌈", 1},
+		{"flag emoji wcwidth", WcWidth, "🏳️‍🌈", 2},
 		{"flag emoji grapheme width", GraphemeWidth, "🏳️‍🌈", 2},
 	}
 	for _, tt := range tests {

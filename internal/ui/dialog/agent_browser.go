@@ -63,6 +63,7 @@ func (d *AgentDefinitions) fileCmd(edit *proto.AgentFileEdit) tuiloop.Cmd {
 		return r
 	}
 }
+
 func (d *AgentDefinitions) finishFiles(r agentFilesMsg) Action {
 	if r.owner != d {
 		return nil
@@ -84,6 +85,7 @@ func (d *AgentDefinitions) finishFiles(r agentFilesMsg) Action {
 	}
 	return nil
 }
+
 func (d *AgentDefinitions) handleBrowser(msg tuiloop.Msg) Action {
 	if d.busy {
 		return nil
@@ -139,6 +141,7 @@ func (d *AgentDefinitions) handleBrowser(msg tuiloop.Msg) Action {
 	}
 	return nil
 }
+
 func (d *AgentDefinitions) drawBrowser(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
 	g := fullScreenGeometry(area)
 	w, h := g.innerWidth, g.innerH

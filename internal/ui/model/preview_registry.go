@@ -38,8 +38,10 @@ var previewModalRegistry = append(settingsPreviewEntries(), []previewModalEntry{
 	{PreviewMenu{"quit", "Quit confirmation"}, func(p *Preview) (dialog.Dialog, error) { return dialog.NewQuit(p.ui.com), nil }},
 }...)
 
-var settingsTabGroups = map[string][]string{}
-var settingsCategories = map[string]string{}
+var (
+	settingsTabGroups  = map[string][]string{}
+	settingsCategories = map[string]string{}
+)
 
 func settingsPreviewEntries() []previewModalEntry {
 	var entries []previewModalEntry

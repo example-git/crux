@@ -54,7 +54,7 @@ func agentFilesInDirs(dirs map[agentDefinitionSource]string, cfg *config.Config,
 		if !found {
 			return nil, fmt.Errorf("%w: file changed or removed; reopen before saving", ErrInvalidAgentDefinition)
 		}
-		if err := config.AtomicWriteFile(path, []byte(edit.Content), 0600); err != nil {
+		if err := config.AtomicWriteFile(path, []byte(edit.Content), 0o600); err != nil {
 			return nil, err
 		}
 	}

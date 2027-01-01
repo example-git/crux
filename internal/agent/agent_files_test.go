@@ -31,7 +31,7 @@ func TestAgentFileEditRetainsScopeAndChecksRevision(t *testing.T) {
 	edit.File = "../file.md"
 	_, err = agentFilesInDirs(dirs, cfg, request)
 	require.ErrorIs(t, err, ErrInvalidAgentDefinition)
-	require.NoError(t, os.WriteFile(dirs[agentDefinitionSourceProject]+"/invalid.md", []byte("invalid"), 0600))
+	require.NoError(t, os.WriteFile(dirs[agentDefinitionSourceProject]+"/invalid.md", []byte("invalid"), 0o600))
 	files, err = agentFilesInDirs(dirs, cfg, proto.AgentFilesRequest{})
 	require.NoError(t, err)
 	require.Len(t, files, 3)

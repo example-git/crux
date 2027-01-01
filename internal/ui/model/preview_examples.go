@@ -111,6 +111,7 @@ func PreviewExamples() []PreviewExample {
 	addTool(tools.CallHierarchyToolName, map[string]any{"symbol": "Preview", "direction": "incoming", "path": "/preview/crush"}, "Preview\n  called by main.go:12:2")
 	addTool(tools.SymbolsToolName, map[string]any{"file_path": path, "query": "Preview"}, "Preview · function · example.go:3")
 	addTool(tools.LSPRestartToolName, map[string]any{"name": "dummy-gopls"}, "Restarted dummy-gopls.")
+	addTool(tools.ConversationHistoryToolName, map[string]any{"action": "recent"}, `{"entries":[{"session_id":"preview","message_id":"first","role":"user","text":"Review the changes."}]}`)
 	addTool(tools.MemoryListToolName, map[string]any{"scope": "project"}, `[{"name":"Preview conventions","description":"Use the real renderer","content":"Fixture memory content"}]`)
 	addTool(tools.MemoryUpsertToolName, map[string]any{"scope": "project", "name": "Preview conventions", "content": "Use the real renderer"}, "Saved fixture memory.")
 	addTool(tools.MemoryRemoveToolName, map[string]any{"scope": "project", "topic": "old-fixture"}, "Removed fixture memory.")

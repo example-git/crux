@@ -64,7 +64,7 @@ func TestSearchToolFindsLiteralContentWithInclude(t *testing.T) {
 	var metadata SearchResponseMetadata
 	require.NoError(t, json.Unmarshal([]byte(response.Metadata), &metadata))
 	require.Equal(t, SearchModeContent, metadata.Mode)
-	require.Zero(t, metadata.NumberOfFiles)
+	require.Equal(t, 1, metadata.NumberOfFiles)
 	require.Equal(t, 1, metadata.NumberOfMatches)
 }
 
@@ -116,8 +116,10 @@ func TestSearchContentOptions(t *testing.T) {
 		}
 		return result
 	}
-	p := SearchParams{Mode: SearchModeContent, Pattern: "needle", IgnoreCase: true, WholeWord: true,
-		Paths: []string{"one", "two", "one/main.go"}, Includes: []string{"*.go", "*.ts"}, Excludes: []string{"*_test.go"}, OutputMode: "count"}
+	p := SearchParams{
+		Mode: SearchModeContent, Pattern: "needle", IgnoreCase: true, WholeWord: true,
+		Paths: []string{"one", "two", "one/main.go"}, Includes: []string{"*.go", "*.ts"}, Excludes: []string{"*_test.go"}, OutputMode: "count",
+	}
 	counts := run(p)
 	require.Contains(t, counts.Content, "main.go:2")
 	require.Contains(t, counts.Content, "other.ts:1")
@@ -157,8 +159,13 @@ func TestSearchRejectsInvalidOptionsAndOutsideRoots(t *testing.T) {
 	root := t.TempDir()
 	tool := NewRootedSearchTool(nil, root, config.ToolSearch{})
 	for _, p := range []SearchParams{
-		{Limit: maxSearchResults + 1}, {Limit: -1}, {BeforeContext: -1}, {AfterContext: maxSearchContext + 1},
-		{OutputMode: "invalid"}, {OutputMode: "count", Context: 1}, {Path: ".", Paths: []string{"."}},
+		{Limit: maxSearchResults + 1},
+		{Limit: -1},
+		{BeforeContext: -1},
+		{AfterContext: maxSearchContext + 1},
+		{OutputMode: "invalid"},
+		{OutputMode: "count", Context: 1},
+		{Path: ".", Paths: []string{"."}},
 		{Paths: []string{".", t.TempDir()}},
 	} {
 		p.Mode, p.Pattern = SearchModeContent, "needle"

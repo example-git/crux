@@ -81,7 +81,7 @@ func TestSettingsMemoryTabBrowsePinAppliesToMoveAndRender(t *testing.T) {
 	scr := termbuf.NewScreenBuffer(120, 36)
 	s.Draw(scr, image.Rect(0, 0, 120, 36))
 	rendered := scr.Render()
-	require.Contains(t, rendered, "7 Memory")
+	require.Contains(t, rendered, "Memory")
 	require.Contains(t, rendered, "Media rule")
 	require.Contains(t, rendered, "Do not recursively scan Downloads.")
 

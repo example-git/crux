@@ -169,11 +169,17 @@ func TestChatTranscriptSearchScrollsWithinTallMessageAndExpandsCollapsedTool(t *
 		toolItem,
 	)
 
+	finishSearch := func(cmd tuiloop.Cmd) {
+		for ui.pendingSearch != nil {
+			require.NotNil(t, cmd)
+			cmd = ui.acceptTranscriptBatch(cmd().(transcriptBatch))
+		}
+	}
 	ui.chat.excludeToolsFromSearch = true
-	ui.updateChatSearch("hidden-needle")
+	finishSearch(ui.updateChatSearch("hidden-needle"))
 	require.Empty(t, ui.chatSearchMatches)
 	require.False(t, toolItem.(chat.SearchExpandable).IsExpanded())
-	ui.updateChatSearch("needle")
+	finishSearch(ui.updateChatSearch("needle"))
 	require.NotEmpty(t, ui.chatSearchMatches)
 	for _, match := range ui.chatSearchMatches {
 		require.Equal(t, 0, match.ItemIdx)
@@ -181,7 +187,7 @@ func TestChatTranscriptSearchScrollsWithinTallMessageAndExpandsCollapsedTool(t *
 	ui.chat.excludeToolsFromSearch = false
 
 	// Trigger search straight from the editor using /find hidden-needle -> auto-expands tool card!
-	ui.openChatSearchFromEditor("hidden-needle")
+	finishSearch(ui.openChatSearchFromEditor("hidden-needle"))
 	require.Equal(t, uiFocusMain, ui.focus)
 	require.Len(t, ui.chatSearchMatches, 1)
 	exp, ok := toolItem.(chat.SearchExpandable)
@@ -190,7 +196,7 @@ func TestChatTranscriptSearchScrollsWithinTallMessageAndExpandsCollapsedTool(t *
 
 	// Searching for "needle" inside the tall assistant message scrolls between top and bottom lines.
 	ui.openChatSearch()
-	ui.updateChatSearch("needle")
+	finishSearch(ui.updateChatSearch("needle"))
 	require.GreaterOrEqual(t, len(ui.chatSearchMatches), 2)
 	ui.focusChatSearchMatch(0)
 	topOffset := ui.chat.list.Offset()

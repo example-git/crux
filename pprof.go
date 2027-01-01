@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -8,10 +9,16 @@ import (
 	"net/http"
 	"net/http/pprof"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
 )
+
+func pprofPortInUse(err error) bool {
+	// Winsock reports WSAEADDRINUSE rather than the POSIX errno.
+	return errors.Is(err, syscall.EADDRINUSE) || (runtime.GOOS == "windows" && errors.Is(err, syscall.Errno(10048)))
+}
 
 func listenPprof(profile, defaultPort string) (net.Listener, error) {
 	profile = strings.TrimSpace(profile)
@@ -24,9 +31,10 @@ func listenPprof(profile, defaultPort string) (net.Listener, error) {
 		}
 		port = strconv.Itoa(int(n))
 	}
-	listener, err := net.Listen("tcp", "127.0.0.1:"+port)
-	if auto && errors.Is(err, syscall.EADDRINUSE) {
-		return net.Listen("tcp", "127.0.0.1:0")
+	var lc net.ListenConfig
+	listener, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:"+port)
+	if auto && pprofPortInUse(err) {
+		return lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
 	}
 	return listener, err
 }
