@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"os"
 
-	"github.com/charmbracelet/x/term"
+	"github.com/example-git/crux/foundation/outpost"
 	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/foundation/termstyle/table"
 	"github.com/example-git/crux/internal/projects"
@@ -48,7 +48,7 @@ crux projects --json
 			return nil
 		}
 
-		if term.IsTerminal(os.Stdout.Fd()) {
+		if outpost.IsTerminal(os.Stdout.Fd()) {
 			// We're in a TTY: make it fancy.
 			t := table.New().
 				Border(termstyle.RoundedBorder()).

@@ -4,8 +4,8 @@ import (
 	"image/color"
 	"testing"
 
-	"github.com/charmbracelet/x/ansi"
-	xwindows "github.com/charmbracelet/x/windows"
+	"github.com/example-git/crux/foundation/ansi"
+	xwindows "github.com/example-git/crux/foundation/windows"
 	"github.com/lucasb-eyer/go-colorful"
 )
 

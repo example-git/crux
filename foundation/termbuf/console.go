@@ -5,7 +5,7 @@ import (
 	"os"
 	"runtime"
 
-	"github.com/charmbracelet/x/term"
+	"github.com/example-git/crux/foundation/outpost"
 )
 
 var isWindows = runtime.GOOS == "windows"
@@ -15,7 +15,7 @@ var isWindows = runtime.GOOS == "windows"
 // This is typically an [os.File] like [os.Stdin] and [os.Stdout].
 type File interface {
 	io.ReadWriteCloser
-	term.File
+	outpost.File
 
 	// Name returns the name of the file.
 	Name() string
@@ -52,7 +52,7 @@ type Console interface {
 	Writer() io.Writer
 
 	// MakeRaw puts the console input side into raw mode.
-	MakeRaw() (state *term.State, err error)
+	MakeRaw() (state *outpost.State, err error)
 
 	// Restore restores the console to its previous state.
 	Restore() error
@@ -81,9 +81,9 @@ var _ Console = (*WinCon)(nil)
 // Console is a cross-platform console I/O.
 type console struct {
 	input       File
-	inputState  *term.State
+	inputState  *outpost.State
 	output      File
-	outputState *term.State
+	outputState *outpost.State
 	environ     Environ
 }
 
@@ -166,7 +166,7 @@ func (t *console) LookupEnv(key string) (string, bool) {
 }
 
 // MakeRaw puts the console input side into raw mode.
-func (t *console) MakeRaw() (state *term.State, err error) {
+func (t *console) MakeRaw() (state *outpost.State, err error) {
 	inState, outState, err := makeRaw(t.input, t.output)
 	if err != nil {
 		return nil, err
@@ -182,13 +182,13 @@ func (t *console) MakeRaw() (state *term.State, err error) {
 // Restore restores the console to its previous state.
 func (t *console) Restore() error {
 	if t.inputState != nil {
-		if err := term.Restore(t.input.Fd(), t.inputState); err != nil {
+		if err := outpost.Restore(t.input.Fd(), t.inputState); err != nil {
 			return err
 		}
 		t.inputState = nil
 	}
 	if t.outputState != nil {
-		if err := term.Restore(t.output.Fd(), t.outputState); err != nil {
+		if err := outpost.Restore(t.output.Fd(), t.outputState); err != nil {
 			return err
 		}
 		t.outputState = nil

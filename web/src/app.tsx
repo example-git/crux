@@ -1,4 +1,5 @@
-import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, untrack } from 'solid-js';
+import { unwrap } from 'solid-js/store';
 import { createCruxState, isPlanMode, type CruxState } from './state.ts';
 import { MessageView, messageText, pairResults } from './conversation.tsx';
 import { taskNotification } from './notifications.ts';
@@ -8,7 +9,6 @@ import { defaultSections, Panel, type PanelSection } from './panel.tsx';
 import { ShellDock } from './shell.tsx';
 import { Settings, type SettingsSection } from './settings.tsx';
 import { Palette, type Command } from './palette.tsx';
-import { PathTranslation } from './privacy.tsx';
 import { taskActive } from './tasks.tsx';
 import { activeBrand, applyBrand, brandFor, Wordmark } from './brand.tsx';
 import { readStored, writeStored } from './storage.ts';
@@ -49,7 +49,7 @@ export function App(props: { client?: CruxState } = {}) {
     writeStored('panel-sections', sections());
   };
   const [selectedTask, setSelectedTask] = createSignal('');
-  const [settings, setSettings] = createSignal<SettingsSection | ''>('');
+  const [settings, setSettings] = createSignal<SettingsSection>();
   const [palette, setPalette] = createSignal(false);
   const [shell, setShell] = createSignal(false);
   const [dockDetached, setDockDetached] = createSignal(false);
@@ -57,13 +57,11 @@ export function App(props: { client?: CruxState } = {}) {
   const [dockHeight, setDockHeight] = createSignal(Number.isFinite(storedDockHeight) ? Math.max(220, storedDockHeight!) : 360);
   const resizeDock = (height: number) => { setDockHeight(height); writeStored('dock-height', height); };
   const [taskRequest, setTaskRequest] = createSignal(0);
-  const [privacy, setPrivacy] = createSignal(false);
-  const [errors, setErrors] = createSignal(false);
-  const [workspaceDialog, setWorkspaceDialog] = createSignal(false);
   const [renaming, setRenaming] = createSignal<Session>();
   const [removing, setRemoving] = createSignal<Session>();
   const [rewinding, setRewinding] = createSignal<Message | true>();
   const [find, setFind] = createSignal(false);
+  const [draftSearch, setDraftSearch] = createSignal('');
   const [search, setSearch] = createSignal('');
   const [match, setMatch] = createSignal(0);
   const [visible, setVisible] = createSignal(120);
@@ -79,7 +77,31 @@ export function App(props: { client?: CruxState } = {}) {
   const workspaceName = () => state.workspace?.path.split(/[\\/]/).filter(Boolean).pop() ?? 'Workspace';
   const shown = createMemo(() => state.messageIDs.slice(-visible()));
   const pairing = createMemo(() => { state.messageRevision; return pairResults(shown().map(id => state.messages[id]).filter(Boolean)); });
-  const matches = createMemo(() => search().trim() ? state.messageIDs.filter(id => state.messages[id] && messageText(state.messages[id]).toLowerCase().includes(search().toLowerCase())) : []);
+  const includeTools = () => !state.workspace?.config.options?.tui?.exclude_tools_from_search;
+  const [matches, setMatches] = createSignal<string[]>([]);
+  const [searching, setSearching] = createSignal(false);
+  let initialMatch: number | undefined;
+  createEffect(() => {
+    const query = search();
+    if (!find() || !query.trim()) {
+      setMatches([]);
+      setSearching(false);
+      return;
+    }
+    void state.messageRevision;
+    const controller = new AbortController();
+    onCleanup(() => controller.abort());
+    setSearching(true);
+    const messages = untrack(() => unwrap(state.messages));
+    const ids = untrack(() => unwrap(state.messageIDs));
+    void client.transcriptIndex.findMessages(ids, messages, query, includeTools(), controller.signal).then(result => {
+      if (controller.signal.aborted) return;
+      setMatches(result);
+      setSearching(false);
+      if (initialMatch !== undefined) jump(initialMatch);
+      initialMatch = undefined;
+    });
+  });
   const runningTasks = createMemo(() => state.tasks.filter(taskActive).length);
   const toBottom = () => { if (scroller) scroller.scrollTop = scroller.scrollHeight; setAtBottom(true); };
   let openDesktopSessions: (() => void) | undefined;
@@ -95,9 +117,9 @@ export function App(props: { client?: CruxState } = {}) {
   const newSession = () => attempt(() => client.selectSession(''));
   const canRewind = (message: Message) => !busy() && !session()?.archived && message.role === 'user' && !taskNotification(message);
 
-  createEffect(on(() => state.sessionID, () => { setVisible(120); setAtBottom(true); setSearch(''); setFind(false); setSelectedTask(''); }));
+  createEffect(on(() => state.sessionID, () => { setVisible(120); setAtBottom(true); setDraftSearch(''); setSearch(''); setFind(false); setSelectedTask(''); }));
   createEffect(on(() => state.messageRevision, () => { if (atBottom()) requestAnimationFrame(toBottom); }));
-  createEffect(on(search, () => setMatch(0)));
+  createEffect(() => { if (match() >= matches().length) setMatch(0); });
   createEffect(on(() => [state.connected, state.workspace?.id, state.agent?.is_ready], () => {
     const generation = ++initGeneration;
     setNeedsInit(false);
@@ -163,8 +185,16 @@ export function App(props: { client?: CruxState } = {}) {
     setVisible(count => count + (hidden > 0 ? 120 : added));
     requestAnimationFrame(() => { scroller.scrollTop += scroller.scrollHeight - height; });
   }
+  function navigateSearch(delta: number) {
+    if (search()) { jump(match() + delta); return; }
+    initialMatch = delta < 0 ? -1 : 0;
+    setSearch(draftSearch());
+  }
   async function searchAll() {
+    const session = state.sessionID, query = draftSearch();
+    setSearch('');
     await earlier(true);
+    if (find() && state.sessionID === session && query === draftSearch()) navigateSearch(1);
   }
 
   async function exportSession() {
@@ -187,10 +217,11 @@ export function App(props: { client?: CruxState } = {}) {
       { id: 'sessions', name: 'Sessions', detail: 'Browse, search and manage sessions', icon: 'chat', group: 'View', run: () => openPanel('sessions') },
       { id: 'files', name: 'Files and checkpoints', icon: 'file', group: 'View', run: () => openPanel('files') },
       { id: 'tasks', name: 'Background tasks', detail: `${runningTasks()} running`, icon: 'bolt', group: 'View', run: () => openPanel('tasks') },
-      { id: 'errors', name: 'Recent errors', detail: `${state.recentErrors.length} retained`, icon: 'warning', group: 'View', run: () => setErrors(true) },
-      { id: 'workspace', name: 'Open workspace…', icon: 'folder', group: 'Workspace', run: () => setWorkspaceDialog(true) },
+      { id: 'errors', name: 'Recent errors', detail: `${state.recentErrors.length} retained`, icon: 'warning', group: 'View', run: () => setSettings('errors') },
+      { id: 'workspace', name: 'Open workspace…', icon: 'folder', group: 'Workspace', run: () => setSettings('workspaces') },
       { id: 'init', name: 'Initialize project', detail: 'Have the agent write the project instructions file', icon: 'file', group: 'Workspace', run: () => void attempt(() => initializeProject()) },
-      { id: 'settings', name: 'Settings', icon: 'settings', shortcut: mod(','), group: 'Settings', run: () => setSettings('models') },
+      { id: 'settings', name: 'Global Settings', icon: 'settings', shortcut: mod(','), group: 'Settings', run: () => setSettings('behavior') },
+      { id: 'workspace-settings', name: 'Workspace Settings', icon: 'folder', group: 'Settings', run: () => setSettings('workspace') },
       { id: 'providers', name: 'Providers & accounts', detail: 'Sign in, switch accounts, API keys, usage', icon: 'key', group: 'Settings', run: () => setSettings('providers') },
       { id: 'instructions', name: 'Instructions', detail: 'Instruction sources, runtime controls, sections, preview', shortcut: alt('I'), icon: 'file', group: 'Settings', run: () => setSettings('instructions') },
       { id: 'summarization', name: 'Summarization settings', icon: 'database', group: 'Settings', run: () => setSettings('context') },
@@ -208,7 +239,7 @@ export function App(props: { client?: CruxState } = {}) {
       { id: 'branch', name: 'Branch session', icon: 'branch', group: 'Session', run: () => void attempt(client.forkSession) },
       { id: 'rename', name: 'Rename session', icon: 'edit', group: 'Session', run: () => setRenaming(session()) },
       { id: 'export', name: 'Export as Markdown', icon: 'file', group: 'Session', run: () => void attempt(exportSession) },
-      { id: 'privacy', name: 'Path privacy', detail: 'Hide real paths from the model', icon: 'shield', group: 'Session', run: () => setPrivacy(true) },
+      { id: 'privacy', name: 'Path privacy', detail: 'Hide real paths from the model', icon: 'shield', group: 'Session', run: () => setSettings('privacy') },
       { id: 'archive', name: session()?.archived ? 'Restore session' : 'Archive session', icon: 'archive', group: 'Session', run: () => void attempt(client.archiveSession) },
       { id: 'delete', name: 'Delete session…', icon: 'trash', group: 'Session', run: () => setRemoving(session()) },
     );
@@ -228,7 +259,7 @@ export function App(props: { client?: CruxState } = {}) {
       if (!(isMac ? event.metaKey : event.ctrlKey)) return;
       const key = event.key.toLowerCase();
       const actions: Record<string, () => void> = {
-        k: () => setPalette(!palette()), n: () => void newSession(), ',': () => setSettings(settings() ? '' : 'models'), j: () => setShell(!shell()),
+        k: () => setPalette(!palette()), n: () => void newSession(), ',': () => setSettings('behavior'), j: () => setShell(!shell()),
         b: () => setPanel(!panel()), '.': () => setPanel(!panel()), f: () => { if (state.sessionID) setFind(!find()); },
       };
       if (actions[key] && (!inDialog || key === 'k')) { event.preventDefault(); actions[key](); }
@@ -257,8 +288,9 @@ export function App(props: { client?: CruxState } = {}) {
     <Show when={state.sessionID}><button type="button" class="hint" aria-label="Find in conversation" title={`Find (${mod('F')})`} onClick={() => setFind(!find())}><kbd>{mod('F')}</kbd>find</button></Show>
     <button type="button" class="hint" aria-label="Toggle shell" title={`Shell (${mod('J')})`} aria-pressed={shell()} onClick={() => setShell(!shell())}><kbd>{mod('J')}</kbd>shell</button>
     <button type="button" class="hint" aria-label="Instructions" title={`Instructions (${alt('I')})`} onClick={() => setSettings('instructions')}><kbd>{alt('I')}</kbd>instructions</button>
-    <Show when={state.recentErrors.length}><button type="button" class="hint bad" aria-label="Recent errors" title="Recent errors" onClick={() => setErrors(true)}><Icon name="warning" size={12} />errors<span class="count">{state.recentErrors.length}</span></button></Show>
-    <button type="button" class="hint" aria-label="Settings" title={`Settings (${mod(',')})`} onClick={() => setSettings('models')}><kbd>{mod(',')}</kbd>settings</button>
+    <Show when={state.recentErrors.length}><button type="button" class="hint bad" aria-label="Recent errors" title="Recent errors" onClick={() => setSettings('errors')}><Icon name="warning" size={12} />errors<span class="count">{state.recentErrors.length}</span></button></Show>
+    <button type="button" class="hint" aria-label="Global Settings" title={`Global Settings (${mod(',')})`} onClick={() => setSettings('behavior')}><kbd>{mod(',')}</kbd>global settings</button>
+    <button type="button" class="hint" aria-label="Workspace Settings" title="Workspace Settings" onClick={() => setSettings('workspace')}><Icon name="folder" size={12} />workspace settings</button>
     <button type="button" class="hint" aria-label="Toggle details panel" title={`Side panel (${mod('.')})`} aria-pressed={panel()} onClick={() => setPanel(!panel())}><kbd>{mod('.')}</kbd>{panel() ? 'hide' : 'show'} panel</button>
   </nav>;
 
@@ -267,14 +299,14 @@ export function App(props: { client?: CruxState } = {}) {
     <main class="main">
       <Show when={!state.connected && !state.loading}><div class="banner bad" role="alert"><Icon name="warning" size={14} /><span>Disconnected from Crux.</span><button class="small" onClick={() => attempt(() => client.connect(true))}><Icon name="refresh" size={13} />Reconnect</button></div></Show>
       <Show when={state.notice}><div class="banner" role="status"><Icon name="info" size={14} />{state.notice}</div></Show>
-      <Show when={state.error}><div class="banner bad" role="alert"><Icon name="warning" size={14} /><span>{state.error}</span><button class="ghost small" onClick={() => setErrors(true)}>Recent errors</button><button class="ghost icon" aria-label="Dismiss error" onClick={() => client.set('error', '')}><Icon name="close" size={13} /></button></div></Show>
-      <Show when={find()}><div class="find-bar"><Icon name="search" size={14} /><input autofocus aria-label="Find in conversation" placeholder="Find in conversation" value={search()} onInput={event => setSearch(event.currentTarget.value)} onKeyDown={event => { if (event.key === 'Enter') jump(match() + (event.shiftKey ? -1 : 1)); if (event.key === 'Escape') setFind(false); }} /><span class="muted">{matches().length ? `${match() + 1}/${matches().length}` : 'No matches'}</span><Show when={state.hasOlderMessages}><button class="ghost small" disabled={loadingOlder()} onClick={() => void searchAll()}>{loadingOlder() ? 'Loading…' : 'Search full history'}</button></Show><button class="ghost icon" aria-label="Previous match" disabled={!matches().length} onClick={() => jump(match() - 1)}><Icon name="down" size={13} class="flip" /></button><button class="ghost icon" aria-label="Next match" disabled={!matches().length} onClick={() => jump(match() + 1)}><Icon name="down" size={13} /></button><button class="ghost icon" aria-label="Close find" onClick={() => setFind(false)}><Icon name="close" size={13} /></button></div></Show>
+      <Show when={state.error}><div class="banner bad" role="alert"><Icon name="warning" size={14} /><span>{state.error}</span><button class="ghost small" onClick={() => setSettings('errors')}>Recent errors</button><button class="ghost icon" aria-label="Dismiss error" onClick={() => client.set('error', '')}><Icon name="close" size={13} /></button></div></Show>
+      <Show when={find()}><div class="find-bar"><button class="ghost small" title="Change whether search includes tool calls and results in Global Settings → Preferences" onClick={() => setSettings('behavior')}>Tools: {includeTools() ? 'on' : 'off'}</button><input autofocus aria-label="Find in conversation" placeholder="Find in conversation" value={draftSearch()} onInput={event => { setSearch(''); setDraftSearch(event.currentTarget.value); }} onKeyDown={event => { if (event.key === 'Enter') navigateSearch(event.shiftKey ? -1 : 1); if (event.key === 'Escape') setFind(false); }} /><span class="muted">{!search().trim() ? 'Press Enter' : searching() && !matches().length ? 'Searching…' : matches().length ? `${match() + 1}/${matches().length}` : 'No matches'}</span><Show when={state.hasOlderMessages}><button class="ghost small" disabled={loadingOlder()} onClick={() => void searchAll()}>{loadingOlder() ? 'Loading…' : 'Search full history'}</button></Show><button class="ghost icon" aria-label="Previous match" disabled={!draftSearch().trim()} onClick={() => navigateSearch(-1)}><Icon name="down" size={13} class="flip" /></button><button class="ghost icon" aria-label="Next match" disabled={!draftSearch().trim()} onClick={() => navigateSearch(1)}><Icon name="down" size={13} /></button><button class="ghost icon" aria-label="Close find" onClick={() => setFind(false)}><Icon name="close" size={13} /></button></div></Show>
       <div class="conversation-frame">
       <div class="conversation" ref={scroller} onScroll={() => setAtBottom(scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 120)}>
         <div class="thread">
           <Show when={state.messageIDs.length} fallback={state.loading ? <div class="loading"><span class="spinner" />Connecting to Crux…</div> : welcome()}>
             <Show when={state.messageIDs.length > visible() || state.hasOlderMessages}><button class="ghost load-more" disabled={loadingOlder()} onClick={() => void showEarlier()}>{loadingOlder() ? 'Loading earlier messages…' : state.messageIDs.length > visible() ? `Show ${Math.min(120, state.messageIDs.length - visible())} earlier messages` : 'Load earlier messages'}</button></Show>
-            <For each={shown()}>{id => <Show when={state.messages[id]}>{message => <MessageView message={message()} results={pairing().results} calls={pairing().calls} tint={messageTint(message())} highlighted={matches()[match()] === id} openTask={openTask} rewind={canRewind(message()) ? () => setRewinding(message()) : undefined} />}</Show>}</For>
+            <For each={shown()}>{id => <Show when={state.messages[id]}>{message => <MessageView message={message()} results={pairing().results} calls={pairing().calls} tint={messageTint(message())} highlighted={matches()[match()] === id} toolQuery={includeTools() && matches()[match()] === id ? search().toLowerCase() : ''} openTask={openTask} rewind={canRewind(message()) ? () => setRewinding(message()) : undefined} />}</Show>}</For>
             <Show when={busy()}><div class="working"><span class="dots"><i /><i /><i /></span>Working<Show when={state.queued.length}><span class="muted"> · {state.queued.length} pending</span></Show><span class="muted"> · Esc to stop</span></div></Show>
           </Show>
         </div>
@@ -283,21 +315,18 @@ export function App(props: { client?: CruxState } = {}) {
       </div>
       <div class="bottom">
         <Decisions client={client} />
-        <Composer client={client} sent={toBottom} openShell={() => setShell(true)} openErrors={() => setErrors(true)} openIndex={() => setSettings('index')} actions={actions} ref={handle => { composer = handle; }} />
+        <Composer client={client} sent={toBottom} openShell={() => setShell(true)} openErrors={() => setSettings('errors')} openIndex={() => setSettings('index')} actions={actions} ref={handle => { composer = handle; }} />
       </div>
       <div class="shell-dock" classList={{ collapsed: !shell() || dockDetached() }} style={{ '--dock-height': `${dockHeight()}px` }}><ShellDock client={client} collapsed={!shell()} expand={() => setShell(true)} close={() => setShell(false)} detached={setDockDetached} resize={resizeDock} commands={commands()} taskRequest={taskRequest()} selectedTask={selectedTask()} /></div>
     </main>
     <Show when={panel()}><div class="scrim" onClick={() => setPanel(false)} /></Show>
     <div class="side-dock" classList={{ open: panel() }}>
       <Show when={!window.cruxDesktop}><button class="side-tab" aria-label={panel() ? 'Close details' : 'Open details'} aria-expanded={panel()} title={`${panel() ? 'Hide' : 'Show'} side panel (${mod('.')})`} onClick={() => setPanel(!panel())}><Icon name="right" size={14} class={panel() ? undefined : 'flip'} /></button></Show>
-      <Show when={panel()}><Panel client={client} sections={sections()} toggle={section => toggleSection(section)} selectedTask={selectedTask()} close={() => setPanel(false)} openWorkspace={() => setWorkspaceDialog(true)} rename={value => setRenaming(value)} remove={value => setRemoving(value)} /></Show>
+      <Show when={panel()}><Panel client={client} sections={sections()} toggle={section => toggleSection(section)} selectedTask={selectedTask()} close={() => setPanel(false)} openWorkspace={() => setSettings('workspaces')} rename={value => setRenaming(value)} remove={value => setRemoving(value)} /></Show>
     </div>
 
-    <Show when={settings()}><Settings client={client} section={settings() as SettingsSection} close={() => setSettings('')} /></Show>
+    <Show when={settings()} keyed>{section => <Settings client={client} section={section} close={() => setSettings(undefined)} workspaces={<WorkspaceDialog client={client} close={() => setSettings(undefined)} />}><RecentErrors client={client} /></Settings>}</Show>
     <Show when={palette()}><Palette client={client} commands={commands()} close={() => setPalette(false)} /></Show>
-    <Show when={errors()}><ErrorsDialog client={client} close={() => setErrors(false)} /></Show>
-    <Show when={privacy() && state.sessionID}><PathTranslation client={client} close={() => setPrivacy(false)} /></Show>
-    <Show when={workspaceDialog()}><WorkspaceDialog client={client} close={() => setWorkspaceDialog(false)} /></Show>
     <Show when={renaming()}>{value => <RenameDialog client={client} session={value()} close={() => setRenaming(undefined)} />}</Show>
     <Show when={removing()}>{value => <DeleteDialog client={client} session={value()} close={() => setRemoving(undefined)} />}</Show>
     <Show when={rewinding()}>{value => <RewindDialog client={client} message={value() === true ? undefined : value() as Message} close={() => setRewinding(undefined)} />}</Show>
@@ -305,7 +334,7 @@ export function App(props: { client?: CruxState } = {}) {
   </div>;
 }
 
-function ErrorsDialog(props: { client: CruxState; close: () => void }) {
+function RecentErrors(props: { client: CruxState }) {
   const [query, setQuery] = createSignal('');
   const [copied, setCopied] = createSignal('');
   const [copyError, setCopyError] = createSignal('');
@@ -318,8 +347,9 @@ function ErrorsDialog(props: { client: CruxState; close: () => void }) {
     try { await navigator.clipboard.writeText(text); if (!disposed) setCopied(text); }
     catch (reason) { if (!disposed) setCopyError(errorText(reason)); }
   }
-  return <Modal title="Recent errors" subtitle="Last 50 errors seen in this browser tab. History is cleared on page reload." close={props.close} size="large">
-    <div class="modal-body stack">
+  return <div class="settings-section">
+    <div class="section-head"><div><h2>Recent Errors</h2><p>Last 50 errors seen in this browser tab. History is cleared on page reload.</p></div></div>
+    <div class="stack">
       <div class="actions"><input autofocus aria-label="Search recent errors" placeholder="Search errors, workspaces, or sessions" value={query()} onInput={event => setQuery(event.currentTarget.value)} /><span class="spacer" /><button disabled={!entries().length} onClick={() => copy(allText())}>{copied() && copied() === allText() ? 'Copied errors' : 'Copy listed errors'}</button><button disabled={!props.client.state.recentErrors.length} onClick={props.client.clearErrors}>Clear history</button></div>
       <Show when={copyError()}><p class="form-error" role="alert">{copyError()}</p></Show>
       <For each={entries()} fallback={<p class="muted">{props.client.state.recentErrors.length ? 'No matching errors.' : 'No recent errors.'}</p>}>{entry => <section class="card error-record">
@@ -329,7 +359,7 @@ function ErrorsDialog(props: { client: CruxState; close: () => void }) {
         <pre>{entry.text}</pre>
       </section>}</For>
     </div>
-  </Modal>;
+  </div>;
 }
 
 function RenameDialog(props: { client: CruxState; session: Session; close: () => void }) {
@@ -443,8 +473,9 @@ function WorkspaceDialog(props: { client: CruxState; close: () => void }) {
     }
   }
   onMount(() => void client.api.request<Workspace[]>('/v1/workspaces').then(value => setAttached(value ?? [])).catch(reason => setListError(errorText(reason))));
-  return <Modal title="Open workspace" subtitle="Load a directory's native Crux configuration and sessions." close={props.close} size="small">
-    <form class="modal-body stack" onSubmit={async event => {
+  return <div class="settings-section">
+    <div class="section-head"><div><h2>Workspaces</h2><p>Load a directory’s native Crux configuration and sessions.</p></div></div>
+    <form class="stack" onSubmit={async event => {
       event.preventDefault();
       if (opening()) return;
       setOpening(true); setOpenError('');
@@ -470,7 +501,7 @@ function WorkspaceDialog(props: { client: CruxState; close: () => void }) {
       <div class="actions"><span class="spacer" /><button type="button" onClick={props.close}>Cancel</button><button class="primary" disabled={opening() || client.state.loading || !path().trim()}>Open</button></div>
     </form>
     <Show when={creating()}><CreateWorkspaceDirectory client={client} created={directory => { setPath(directory); setCreated(directory); setCreating(false); }} /></Show>
-  </Modal>;
+  </div>;
 }
 
 function CreateWorkspaceDirectory(props: { client: CruxState; created: (path: string) => void }) {

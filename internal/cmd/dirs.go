@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/charmbracelet/x/exp/charmtone"
-	"github.com/charmbracelet/x/term"
+	"github.com/example-git/crux/foundation/blacksite"
+	"github.com/example-git/crux/foundation/outpost"
 	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/internal/config"
 	"github.com/spf13/cobra"
@@ -24,7 +24,7 @@ crux dirs
   `,
 	Run: func(cmd *cobra.Command, args []string) {
 		entries := collectDirs(cmd)
-		if term.IsTerminal(os.Stdout.Fd()) {
+		if outpost.IsTerminal(os.Stdout.Fd()) {
 			printDirs(cmd, entries)
 			return
 		}
@@ -58,7 +58,7 @@ func collectDirs(cmd *cobra.Command) []string {
 }
 
 func printDirs(cmd *cobra.Command, dirs []string) {
-	labelStyle := termstyle.NewStyle().Bold(true).Foreground(charmtone.Charple)
+	labelStyle := termstyle.NewStyle().Bold(true).Foreground(blacksite.Charple)
 
 	labels := make([]string, len(dirs))
 	longest := 0
@@ -76,7 +76,7 @@ func printDirs(cmd *cobra.Command, dirs []string) {
 			" " + d)
 	}
 
-	termstyle.Println(termstyle.NewStyle().Foreground(charmtone.Squid).Render("Configs merge from top to bottom"))
+	termstyle.Println(termstyle.NewStyle().Foreground(blacksite.Squid).Render("Configs merge from top to bottom"))
 }
 
 func dirLabel(i int) string {

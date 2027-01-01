@@ -4,13 +4,14 @@ import (
 	"context"
 	"testing"
 
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
 	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/agent"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/history"
 	"github.com/example-git/crux/internal/message"
 	"github.com/example-git/crux/internal/session"
+	"github.com/example-git/crux/internal/ui/chat"
 	"github.com/example-git/crux/internal/ui/util"
 	"github.com/example-git/crux/internal/workspace"
 	"github.com/stretchr/testify/require"
@@ -159,14 +160,57 @@ func TestAuthoritySessionValidationNestedReadsStayInCommand(t *testing.T) {
 	parent := message.Message{ID: "parent", Role: message.Assistant}
 	parent.SetToolCalls([]message.ToolCall{{ID: "agent-call", Name: agent.AgentToolName, Input: "{}", Finished: true}})
 	ws.messages["selected"] = []message.Message{parent}
-	ws.messages["parent$$agent-call"] = []message.Message{{ID: "child", Role: message.Assistant}}
+	child := message.Message{ID: "child", Role: message.Assistant}
+	child.SetToolCalls([]message.ToolCall{{ID: "grandchild-call", Name: agent.AgentToolName, Input: "{}", Finished: true}})
+	ws.messages["parent$$agent-call"] = []message.Message{child}
 	before := ui.session
 	result := authoritySessionLoad(t, ws, ui.loadSession("selected"))
 	require.NoError(t, result.err)
-	require.Len(t, result.nested["parent$$agent-call"], 1)
-	require.Equal(t, []string{"session:selected", "messages:selected", "messages:parent$$agent-call"}, ws.reads)
 	require.Same(t, before, ui.session, "Cmd must not mutate UI model")
 	require.Empty(t, ws.presence)
+	ui.session = result.session
+	ui.setSessionMessages(result.messages)
+	card, ok := ui.chat.MessageItem("agent-call").(*chat.AgentToolMessageItem)
+	require.True(t, ok)
+	require.Nil(t, card.NestedTools())
+	card.SetExpanded(true)
+	cmd := ui.syncNestedHistory(card)
+	require.NotNil(t, cmd)
+	require.Nil(t, ui.syncNestedHistory(card))
+	require.Equal(t, []string{"session:selected", "messages:selected"}, ws.reads)
+	ws.io = true
+	reply := cmd().(nestedHistoryMsg)
+	ws.io = false
+	require.Nil(t, card.NestedTools())
+	ui.acceptNestedHistory(reply)
+	require.Len(t, card.NestedTools(), 1)
+	require.Nil(t, ui.syncNestedHistory(card))
+	require.Equal(t, []string{"session:selected", "messages:selected", "messages:parent$$agent-call"}, ws.reads)
+	card.SetExpanded(false)
+	require.Nil(t, ui.syncNestedHistory(card))
+	require.Nil(t, card.NestedTools())
+	require.Nil(t, ui.chat.MessageItem("grandchild-call"))
+
+	card.SetExpanded(true)
+	cmd = ui.syncNestedHistory(card)
+	ws.io = true
+	late := cmd().(nestedHistoryMsg)
+	ws.io = false
+	card.SetExpanded(false)
+	ui.syncNestedHistory(card)
+	ui.acceptNestedHistory(late)
+	require.Nil(t, card.NestedTools())
+
+	ws.reads = nil
+	drill := authoritySessionLoad(t, ws, ui.drillIntoSubagent(card))
+	require.Equal(t, []message.Message{child}, drill.messages)
+	ui.session = drill.session
+	ui.setSessionMessages(drill.messages)
+	require.Nil(t, ui.chat.MessageItem("agent-call"))
+	back := authoritySessionLoad(t, ws, ui.popSubagentDrillIn())
+	ui.setSessionMessages(back.messages)
+	require.Nil(t, ui.chat.MessageItem("grandchild-call"))
+	require.Equal(t, []string{"session:parent$$agent-call", "messages:parent$$agent-call", "session:selected", "messages:selected"}, ws.reads)
 }
 
 func TestAuthoritySessionValidationAcceptedLabels(t *testing.T) {

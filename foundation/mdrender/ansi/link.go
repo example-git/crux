@@ -7,7 +7,7 @@ import (
 	"io"
 	"net/url"
 
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
 )
 
 // A LinkElement is used to render hyperlinks.

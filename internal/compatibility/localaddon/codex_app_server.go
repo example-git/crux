@@ -2122,7 +2122,7 @@ func (b *codexNativeBridge) runTurn(ctx context.Context, binding *codexThreadBin
 	}
 	if err := workspace.client.SendAgentMessage(ctx, workspace.value.ID, proto.AgentMessage{
 		SessionID: binding.nativeID, RunID: runID, MessageRunID: runID, UserMessageID: turnID, AssistantItemID: itemID, WaitForAdmission: true, InputParts: inputParts, PermissionMode: permissionMode,
-	}); err != nil {
+	}); err != nil && !errors.Is(err, agent.ErrContextPending) && !errors.Is(err, agent.ErrQueuePaused) {
 		admitted <- err
 		result.err = err
 		return result
@@ -4100,7 +4100,7 @@ func runCodexAppServerNative(ctx context.Context, invocation compatibility.Invoc
 				}
 				if steerErr := active.binding.workspace.client.SendAgentMessage(steerCtx, active.binding.workspace.value.ID, proto.AgentMessage{
 					SessionID: active.binding.nativeID, MessageRunID: active.runID, UserMessageID: steerUserID, AssistantItemID: active.assistantItemID, RequireActiveRun: true, WaitForAdmission: true, InputParts: inputParts, PermissionMode: active.permissionMode,
-				}); steerErr != nil {
+				}); steerErr != nil && !errors.Is(steerErr, agent.ErrContextPending) && !errors.Is(steerErr, agent.ErrQueuePaused) {
 					_ = writeCodexError(output, message.ID, -32000, steerErr.Error())
 					continue
 				}

@@ -115,7 +115,7 @@ func getRgCmd(ctx context.Context, globPattern string) *exec.Cmd {
 	if name == "" {
 		return nil
 	}
-	args := []string{"--files", "--null"}
+	args := []string{"--no-config", "--files", "--null"}
 	if globPattern != "" {
 		if !filepath.IsAbs(globPattern) && !strings.HasPrefix(globPattern, "/") {
 			globPattern = "/" + globPattern
@@ -130,7 +130,7 @@ func getRgSearchCmd(ctx context.Context, pattern, path, include string) *exec.Cm
 	if name == "" {
 		return nil
 	}
-	args := []string{"--json", "-H", "-n", "-0", pattern}
+	args := []string{"--no-config", "-H", "-0", "-e", pattern}
 	if include != "" {
 		args = append(args, "--glob", include)
 	}

@@ -4,7 +4,7 @@ import (
 	"math"
 	"strings"
 
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
 )
 
 // JoinHorizontal is a utility function for horizontally joining two

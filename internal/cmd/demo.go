@@ -45,7 +45,7 @@ func init() {
 		return err
 	}}
 	command.Flags().IntVar(&port, "port", 8767, "Local demo HTTP port")
-	command.Flags().StringVar(&project, "project", "", "Project whose .crux/crux.db may be read by the demo")
+	command.Flags().StringVar(&project, "project", "", "Project directory whose saved sessions the demo may read")
 	command.Flags().StringVarP(&sessionID, "session", "s", "", "Open this stored session on page load")
 	rootCmd.AddCommand(command)
 }

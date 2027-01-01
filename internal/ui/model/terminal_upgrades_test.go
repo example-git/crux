@@ -123,6 +123,29 @@ func TestMouseCursorShapesAndHyperlinkLookup(t *testing.T) {
 	require.Equal(t, tuiloop.MouseCursorDefault, u.mouseCursorAt(5, 2))
 }
 
+func TestOpenFileLinkUsesImageViewer(t *testing.T) {
+	dir := t.TempDir()
+	sample := filepath.Join(dir, "render #1.PNG")
+	require.NoError(t, os.WriteFile(sample, nil, 0o600))
+
+	var opened string
+	u := &UI{
+		imageOpenPath: func(path string) error {
+			opened = path
+			return nil
+		},
+		fileEditorExec: func(*exec.Cmd, tuiloop.ExecCallback) tuiloop.Cmd {
+			t.Fatal("image link invoked the editor")
+			return nil
+		},
+	}
+	cmd := u.openLinkURL("file:///" + strings.TrimPrefix(filepath.ToSlash(dir), "/") + "/render%20%231.PNG#L27")
+	require.NotNil(t, cmd)
+	require.Empty(t, opened)
+	require.Nil(t, cmd())
+	require.Equal(t, sample, opened)
+}
+
 func TestOpenFileLinkUsesEditorAtLineAndChecksExistence(t *testing.T) {
 	t.Setenv("EDITOR", "nvim")
 	t.Setenv("VISUAL", "")

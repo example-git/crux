@@ -4,7 +4,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
 	"github.com/xo/terminfo"
 )
 

@@ -21,11 +21,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/colorprofile"
-	"github.com/charmbracelet/x/ansi"
-	"github.com/charmbracelet/x/exp/charmtone"
-	"github.com/charmbracelet/x/term"
+	"github.com/example-git/crux/foundation/ansi"
+	"github.com/example-git/crux/foundation/blacksite"
 	"github.com/example-git/crux/foundation/clihelp"
+	"github.com/example-git/crux/foundation/outpost"
+	"github.com/example-git/crux/foundation/spectrum"
 	"github.com/example-git/crux/foundation/termbuf"
 	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/foundation/tuiloop"
@@ -215,7 +215,7 @@ func shouldOpenServerMenu(cmd *cobra.Command, args []string) bool {
 	return true
 }
 
-var heartbit = termstyle.NewStyle().Foreground(charmtone.Dolly).SetString(`
+var heartbit = termstyle.NewStyle().Foreground(blacksite.Dolly).SetString(`
     ▄▄▄▄▄▄▄▄    ▄▄▄▄▄▄▄▄
   ███████████  ███████████
 ████████████████████████████
@@ -233,7 +233,7 @@ var heartbit = termstyle.NewStyle().Foreground(charmtone.Dolly).SetString(`
 // the TUI exits, so the user can resume the session with `crux -s <id>`.
 // Nothing is printed when there is no active session.
 func printSessionResume(model *ui.UI) {
-	out := colorprofile.NewWriter(os.Stderr, os.Environ())
+	out := spectrum.NewWriter(os.Stderr, os.Environ())
 
 	t := styles.ThemeForProvider("")
 	cruxLogo := logo.Render(t.Logo.GradCanvas, version.Version, true, logo.Opts{
@@ -246,7 +246,7 @@ func printSessionResume(model *ui.UI) {
 	sess := model.CurrentSession()
 	hasSession := sess != nil && sess.ID != ""
 
-	tw, _, _ := term.GetSize(os.Stdout.Fd())
+	tw, _, _ := outpost.GetSize(os.Stdout.Fd())
 	style := termstyle.NewStyle().Padding(1, 3)
 	contentWidth := tw - style.GetHorizontalFrameSize()
 
@@ -381,9 +381,9 @@ func Execute() {
 	// printing the version, and PreRunE runs after the version is already
 	// handled, so that doesn't work either.
 	// This is the only way I could find that works relatively well.
-	if term.IsTerminal(os.Stdout.Fd()) {
+	if outpost.IsTerminal(os.Stdout.Fd()) {
 		var b bytes.Buffer
-		w := colorprofile.NewWriter(os.Stdout, os.Environ())
+		w := spectrum.NewWriter(os.Stdout, os.Environ())
 		w.Forward = &b
 		_, _ = w.WriteString(heartbit.String())
 		rootCmd.SetVersionTemplate(b.String() + "\n" + defaultVersionTemplate)
@@ -401,7 +401,7 @@ func Execute() {
 // supportsProgressBar tries to determine whether the current terminal supports
 // progress bars by looking into environment variables.
 func supportsProgressBar() bool {
-	if !term.IsTerminal(os.Stderr.Fd()) {
+	if !outpost.IsTerminal(os.Stderr.Fd()) {
 		return false
 	}
 	return common.SupportsProgressBar(termbuf.Environ(os.Environ()), "")
@@ -1263,7 +1263,7 @@ func startDetachedServer(cmd *cobra.Command, hostURL *url.URL) error {
 }
 
 func MaybePrependStdin(prompt string) (string, error) {
-	if term.IsTerminal(os.Stdin.Fd()) {
+	if outpost.IsTerminal(os.Stdin.Fd()) {
 		return prompt, nil
 	}
 	fi, err := os.Stdin.Stat()

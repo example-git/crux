@@ -735,6 +735,10 @@
     },
     "RemoteRuntimeControls": {
       "properties": {
+        "max_concurrent_subagents": {
+          "type": "integer",
+          "minimum": 0
+        },
         "disable_auto_summarize": {
           "type": "boolean"
         },

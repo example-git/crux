@@ -12,7 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/charmbracelet/x/powernap/pkg/lsp/protocol"
+	"github.com/example-git/crux/foundation/liaison/protocol"
 	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/agent"
 	"github.com/example-git/crux/internal/agent/notify"
@@ -786,6 +786,30 @@ func (w *ClientWorkspace) LSPGetDiagnosticCounts(name string) lsp.DiagnosticCoun
 }
 
 // -- Config (read-only) --
+
+func (w *ClientWorkspace) GlobalSettings(ctx context.Context) (config.SettingsDocument, error) {
+	if !w.clientOwned() {
+		return w.SettingsMenu(ctx)
+	}
+	w.authority.mu.Lock()
+	defer w.authority.mu.Unlock()
+	return w.authority.store.SettingsMenu()
+}
+
+func (w *ClientWorkspace) SettingsMenu(ctx context.Context) (config.SettingsDocument, error) {
+	doc, err := w.client.SettingsMenu(ctx, w.workspaceID())
+	if err != nil || !w.clientOwned() {
+		return doc, err
+	}
+	w.authority.mu.Lock()
+	defer w.authority.mu.Unlock()
+	local, err := w.authority.store.SettingsMenu()
+	if err != nil {
+		return config.SettingsDocument{}, err
+	}
+	err = doc.BindClientSettings(local)
+	return doc, err
+}
 
 func (w *ClientWorkspace) Config() *config.Config {
 	if w.authority != nil {
@@ -1762,7 +1786,9 @@ func (w *ClientWorkspace) translateEvent(ev any) tuiloop.Msg {
 		if e.Payload.Owner != nil {
 			n.Owner = *e.Payload.Owner
 		}
-		if e.Payload.Error != nil {
+		if n.Type == notify.TypeQueuePaused || n.Type == notify.TypeContextBlocked || n.Type == notify.TypeContextReady {
+			n.Message = e.Payload.Progress
+		} else if e.Payload.Error != nil {
 			n.Message = e.Payload.Error.Error()
 		}
 		return pubsub.Event[notify.Notification]{

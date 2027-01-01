@@ -3,7 +3,7 @@ package termbuf
 import (
 	"unicode/utf8"
 
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
 )
 
 // needsWidthGuard identifies cells for which terminal width or grapheme

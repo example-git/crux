@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/db"
 	"github.com/example-git/crux/internal/message"
 	"github.com/example-git/crux/internal/session"
@@ -16,8 +17,11 @@ import (
 
 func TestPreviewFlagScopedSessionReplay(t *testing.T) {
 	ctx := context.Background()
+	t.Setenv("CRUX_GLOBAL_DATA", t.TempDir())
+	t.Setenv("CRUX_GLOBAL_CONFIG", t.TempDir())
 	project := t.TempDir()
-	conn, err := db.Connect(ctx, filepath.Join(project, ".crux"))
+	dataDir := config.CentralizedProjectDataDir(project)
+	conn, err := db.Connect(ctx, dataDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,8 +48,23 @@ func TestPreviewFlagScopedSessionReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := httptest.NewRequestWithContext(t.Context(), "POST", "/api/sessions/load", strings.NewReader(`{"sessionId":"saved-session","project":"/elsewhere"}`))
+	req := httptest.NewRequestWithContext(t.Context(), "GET", "/api/sessions", nil)
 	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+	var catalog struct {
+		Enabled          bool
+		Project          string
+		InitialSessionID string
+		Sessions         []struct{ ID string }
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &catalog); err != nil {
+		t.Fatal(err)
+	}
+	if w.Code != 200 || !catalog.Enabled || catalog.Project != project || catalog.InitialSessionID != "saved-session" || len(catalog.Sessions) != 1 || catalog.Sessions[0].ID != "saved-session" {
+		t.Fatalf("unexpected session catalog: %s", w.Body.String())
+	}
+	req = httptest.NewRequestWithContext(t.Context(), "POST", "/api/sessions/load", strings.NewReader(`{"sessionId":"saved-session","project":"/elsewhere"}`))
+	w = httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 	if w.Code != 400 {
 		t.Fatal("API accepted a filesystem target")
@@ -74,7 +93,7 @@ func TestPreviewFlagScopedSessionReplay(t *testing.T) {
 	if !frame.Imported || len(frame.StoredMessages) != 3 || frame.StoredMessages[2].ItemID == "" || !strings.Contains(frame.Content, "Persisted tool output") {
 		t.Fatal("saved tool result did not replay through native item")
 	}
-	ro, err := db.ConnectReadOnly(ctx, filepath.Join(project, ".crux", "crux.db"))
+	ro, err := db.ConnectReadOnly(ctx, filepath.Join(dataDir, "crux.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

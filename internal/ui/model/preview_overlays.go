@@ -119,6 +119,16 @@ func (p *Preview) applyPreviewOverlays(o PreviewOptions) error {
 		if d == nil {
 			return fmt.Errorf("unknown preview modal %q", o.Modal)
 		}
+		if count := previewSubmenuCount(o.Modal); count > 0 {
+			arrow := tuiloop.KeyPressMsg{Code: tuiloop.KeyRight}
+			if o.Modal == "provider-studio" {
+				arrow.Mod = tuiloop.ModCtrl
+			}
+			for range (o.Submenu%count + count) % count {
+				d.HandleMsg(arrow)
+			}
+		}
+		dialog.PreviewSettingsView(d, o.SettingsView)
 		key := tuiloop.KeyPressMsg{Code: tuiloop.KeyDown}
 		if o.Modal == "quit" {
 			key.Code = tuiloop.KeyTab
@@ -151,6 +161,16 @@ func (p *Preview) applyPreviewOverlays(o PreviewOptions) error {
 		u.completionsPositionStart = image.Pt(u.layout.editor.Min.X+3, u.layout.editor.Min.Y)
 	}
 	return nil
+}
+
+func previewSubmenuCount(modal string) int {
+	switch modal {
+	case "settings-memory", "settings-tools", "workspace-settings-tools":
+		return 3
+	case "provider-studio":
+		return 4
+	}
+	return 0
 }
 
 func (p *Preview) clickTaskPanel(point PreviewPoint, list bool) {

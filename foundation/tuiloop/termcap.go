@@ -20,7 +20,7 @@ type requestCapabilityMsg string
 //
 //	switch msg := msg.(type) {
 //	case tea.ColorProfileMsg:
-//	  if msg.Profile != colorprofile.TrueColor {
+//	  if msg.Profile != spectrum.TrueColor {
 //	    return m, tea.Batch(
 //	      tea.RequestCapability("RGB"),
 //	      tea.RequestCapability("Tc"),

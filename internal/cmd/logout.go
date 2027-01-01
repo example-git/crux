@@ -6,7 +6,7 @@ import (
 	"os"
 	"os/signal"
 
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
 	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/internal/client"
 	"github.com/example-git/crux/internal/config"

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
 	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/foundation/tuiwidgets/textarea"
 	"github.com/stretchr/testify/require"
@@ -416,7 +416,7 @@ func TestTaskAvailabilityDoesNotOverrideNewDialog(t *testing.T) {
 
 	model.Update(lookup())
 
-	require.True(t, model.dialog.ContainsDialog(dialog.NotificationsID))
+	require.True(t, model.dialog.ContainsDialog(dialog.SettingsID))
 	require.False(t, model.dialog.ContainsDialog(dialog.TasksID))
 }
 
@@ -936,12 +936,12 @@ func TestSetSessionMessagesGatesAnimationsOnBusy(t *testing.T) {
 	}
 
 	// When the agent is not busy, setSessionMessages must not start animations.
-	cmd := m.setSessionMessages(msgs, nil)
+	cmd := m.setSessionMessages(msgs)
 	require.Nil(t, cmd, "setSessionMessages must not start animations when agent is idle")
 
 	// When the agent is busy, animations should start.
 	warmCaches(m, true)
-	cmd = m.setSessionMessages(msgs, nil)
+	cmd = m.setSessionMessages(msgs)
 	require.NotNil(t, cmd, "setSessionMessages must start animations when agent is busy")
 }
 

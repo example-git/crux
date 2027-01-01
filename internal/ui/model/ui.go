@@ -22,9 +22,9 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/charmbracelet/x/ansi"
-	"github.com/charmbracelet/x/editor"
+	"github.com/example-git/crux/foundation/ansi"
 	"github.com/example-git/crux/foundation/catalog"
+	"github.com/example-git/crux/foundation/dispatch"
 	"github.com/example-git/crux/foundation/termbuf"
 	"github.com/example-git/crux/foundation/termbuf/layout"
 	"github.com/example-git/crux/foundation/termbuf/screen"
@@ -252,6 +252,7 @@ type UI struct {
 	sessionFiles              []SessionFile
 	sessionFilesFetchGen      uint64
 	sessionLoadGeneration     uint64
+	nestedLoads               map[nestedCard]*nestedLoad
 	memReleaseSeq             uint64
 	freeOSMemory              func()
 	connectionDegraded        bool
@@ -440,6 +441,7 @@ type UI struct {
 	chatSearchActive     bool
 	chatSearchInput      textinput.Model
 	chatSearchQuery      string
+	pendingSearch        *transcriptSearch
 	chatSearchMatches    []chatSearchMatch
 	chatSearchIdx        int
 	chatSearchAnchorItem int
@@ -448,8 +450,8 @@ type UI struct {
 	// Subagent transcript drill-in breadcrumb stack.
 	parentSessionStack []sessionBreadcrumb
 
-	// Last inline image preview dimensions transmitted/preloaded for active chat.
-	lastInlineImageSizes [2][2]int
+	previews     chatPreviews
+	previewReads int
 
 	// Notification state
 	notifyBackend       notification.Backend
@@ -542,6 +544,7 @@ type UI struct {
 	oauthLoginReads               map[*dialog.OAuthLogin]*oauthLoginRead
 	oauthLogins                   map[workspace.Workspace]*oauthLoginOperation
 	oauthOpenURL                  func(string) error
+	imageOpenPath                 func(string) error
 	fileEditorExec                func(*exec.Cmd, tuiloop.ExecCallback) tuiloop.Cmd
 	memRelease                    memReleaseTracker
 
@@ -701,6 +704,7 @@ func New(com *common.Common, initialSessionID string, continueLast bool, initial
 	ui.progressBarEnabled = opts.Progress == nil || *opts.Progress
 	// enable transparent mode
 	ui.isTransparent = opts.TUI.Transparent != nil && *opts.TUI.Transparent
+	ui.chat.excludeToolsFromSearch = opts.TUI.ExcludeToolsFromSearch
 
 	return ui
 }
@@ -918,7 +922,9 @@ func (m *UI) loadMCPrompts() tuiloop.Msg {
 func (m *UI) Update(msg tuiloop.Msg) (updatedModel tuiloop.Model, updateCommand tuiloop.Cmd) {
 	var cmds []tuiloop.Cmd
 	cleanupOAuth := m.pruneOAuthLogins()
-	defer func() { updateCommand = tuiloop.Batch(cleanupOAuth, updateCommand, m.syncSidebarDirectoryTicker()) }()
+	defer func() {
+		updateCommand = tuiloop.Batch(cleanupOAuth, updateCommand, m.syncSidebarDirectoryTicker(), m.syncVisiblePreviews())
+	}()
 	m.pruneAuthenticationReads()
 	m.pruneAPIKeySessions()
 	// Update terminal capabilities
@@ -1190,6 +1196,10 @@ func (m *UI) Update(msg tuiloop.Msg) (updatedModel tuiloop.Model, updateCommand 
 		if cmd := m.releaseMemory(msg); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
+	case nestedHistoryMsg:
+		if cmd := m.acceptNestedHistory(msg); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
 	case loadSessionMsg:
 		if msg.source == nil || msg.source != m.com.Workspace || msg.workspaceID != m.com.Workspace.AuthenticationWorkspaceID() || msg.generation != m.sessionLoadGeneration {
 			break
@@ -1234,7 +1244,7 @@ func (m *UI) Update(msg tuiloop.Msg) (updatedModel tuiloop.Model, updateCommand 
 		cmds = append(cmds, m.reportCurrentSession(m.session.ID))
 		cmds = append(cmds, m.scheduleMemRelease())
 		msgs := msg.messages
-		if cmd := m.setSessionMessages(msgs, msg.nested); cmd != nil {
+		if cmd := m.installSessionMessages(msgs, msg.previews); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
 		restoreModel := m.restoreModelFromSession(msgs)
@@ -1583,14 +1593,6 @@ func (m *UI) Update(msg tuiloop.Msg) (updatedModel tuiloop.Model, updateCommand 
 				cmds = append(cmds, cmd)
 			}
 		}
-		if m.state == uiChat {
-			if sizes := m.inlineImageSizes(); sizes != m.lastInlineImageSizes {
-				m.lastInlineImageSizes = sizes
-				if cmd := m.preloadActiveChatImages(); cmd != nil {
-					cmds = append(cmds, cmd)
-				}
-			}
-		}
 	case tuiloop.KeyboardEnhancementsMsg:
 		m.keyenh = msg
 		if msg.SupportsKeyDisambiguation() {
@@ -1604,7 +1606,11 @@ func (m *UI) Update(msg tuiloop.Msg) (updatedModel tuiloop.Model, updateCommand 
 	case DelayedClickMsg:
 		// Handle delayed single-click action (e.g., expansion), falling back to
 		// clicking an OSC 8 http(s) hyperlink cell under the click coordinate.
-		if !m.chat.HandleDelayedClick(msg) && !m.chat.HasHighlight() {
+		if m.chat.HandleDelayedClick(msg) {
+			if cmd := m.syncNestedHistory(m.chat.list.SelectedItem()); cmd != nil {
+				cmds = append(cmds, cmd)
+			}
+		} else if !m.chat.HasHighlight() {
 			if urlStr := m.hyperlinkAt(m.lastScreenClickX, m.lastScreenClickY); urlStr != "" {
 				if cmd := m.openLinkURL(urlStr); cmd != nil {
 					cmds = append(cmds, cmd)
@@ -1829,9 +1835,22 @@ func (m *UI) Update(msg tuiloop.Msg) (updatedModel tuiloop.Model, updateCommand 
 				}
 			}
 		}
+	case previewReadMsg:
+		cmds = append(cmds, m.acceptPreviewRead(msg))
+	case previewFinishedMsg:
+		m.previewReads--
+	case resetPreviewCacheMsg:
+		fimage.ResetCache()
+		clear(m.previews.visible)
 	case fimage.TransmittedMsg:
 		if m.state == uiChat {
-			m.chat.InvalidateRenderCaches()
+			if id, ok := strings.CutPrefix(msg.ID, "tool:"); ok {
+				if item := m.chat.MessageItem(id); item != nil {
+					chat.ClearItemCaches([]chat.MessageItem{item})
+				}
+			} else {
+				m.chat.InvalidateRenderCaches()
+			}
 		}
 	case branchSessionMsg:
 		if msg.err != nil {
@@ -1863,6 +1882,10 @@ func (m *UI) Update(msg tuiloop.Msg) (updatedModel tuiloop.Model, updateCommand 
 	case scrollbarHideMsg:
 		if m.state == uiChat {
 			m.chat.HideScrollbar(msg.seq)
+		}
+	case transcriptBatch:
+		if cmd := m.acceptTranscriptBatch(msg); cmd != nil {
+			cmds = append(cmds, cmd)
 		}
 	case chatWarmMsg:
 		// A resize has settled; warm the message cache one batch at a time
@@ -2031,10 +2054,6 @@ func (m *UI) Update(msg tuiloop.Msg) (updatedModel tuiloop.Model, updateCommand 
 			slog.Warn("Unexpected Kitty graphics response",
 				"response", string(msg.Payload),
 				"options", msg.Options)
-		} else if m.state == uiChat && m.caps.SupportsKittyUnicodePlaceholders() {
-			if cmd := m.preloadActiveChatImages(); cmd != nil {
-				cmds = append(cmds, cmd)
-			}
 		}
 	case dialog.ActionProviderStudioReloaded:
 		if cmd := m.handleDialogAction(msg); cmd != nil {
@@ -2112,7 +2131,13 @@ func (m *UI) Update(msg tuiloop.Msg) (updatedModel tuiloop.Model, updateCommand 
 }
 
 // setSessionMessages sets the messages for the current session in the chat
-func (m *UI) setSessionMessages(msgs []message.Message, nested map[string][]message.Message) tuiloop.Cmd {
+func (m *UI) setSessionMessages(msgs []message.Message) tuiloop.Cmd {
+	return m.installSessionMessages(msgs, nil)
+}
+
+func (m *UI) installSessionMessages(msgs []message.Message, stored map[string]storedPreview) tuiloop.Cmd {
+	m.cancelNestedLoads()
+	m.previews = chatPreviews{stored: stored}
 	var cmds []tuiloop.Cmd
 	// Build tool result map to link tool calls with their results
 	msgPtrs := make([]*message.Message, len(msgs))
@@ -2126,27 +2151,25 @@ func (m *UI) setSessionMessages(msgs []message.Message, nested map[string][]mess
 
 	// Add messages to chat with linked tool results
 	items := make([]chat.MessageItem, 0, len(msgs)*2)
-	for _, msg := range msgPtrs {
-		switch msg.Role {
-		case message.User:
+	for _, source := range msgPtrs {
+		if source.Role != message.User && source.Role != message.Assistant {
+			continue // Tool results are attached to their calls above.
+		}
+		// A pointer into msgs would keep every row alive after individual
+		// items are replaced. Give each item its own shallow message header.
+		msg := *source
+		if msg.Role == message.User {
 			m.lastUserMessageTime = msg.CreatedAt
-			items = append(items, chat.ExtractMessageItems(m.com.Styles, msg, toolResultMap, m.com.Workspace.WorkingDir())...)
-		case message.Assistant:
-			m.recordMessageError(msg)
-			items = append(items, chat.ExtractMessageItems(m.com.Styles, msg, toolResultMap, m.com.Workspace.WorkingDir())...)
-			if msg.FinishPart() != nil && msg.FinishPart().Reason == message.FinishReasonEndTurn {
-				infoItem := chat.NewAssistantInfoItem(m.com.Styles, msg, m.com.Config(), time.Unix(m.lastUserMessageTime, 0))
-				items = append(items, infoItem)
-			}
-		default:
-			items = append(items, chat.ExtractMessageItems(m.com.Styles, msg, toolResultMap, m.com.Workspace.WorkingDir())...)
+		} else {
+			m.recordMessageError(&msg)
+		}
+		items = append(items, chat.ExtractMessageItems(m.com.Styles, &msg, toolResultMap, m.com.Workspace.WorkingDir())...)
+		if msg.Role == message.Assistant && msg.FinishPart() != nil && msg.FinishPart().Reason == message.FinishReasonEndTurn {
+			items = append(items, chat.NewAssistantInfoItem(m.com.Styles, &msg, m.com.Config(), time.Unix(m.lastUserMessageTime, 0)))
 		}
 	}
 
 	items = chat.CompactActivityHistory(m.com.Styles, items, chat.ActivityHistoryLimit)
-
-	// Load nested tool calls for agent/agentic_fetch tools.
-	m.loadNestedToolCalls(items, nested, map[string]bool{})
 
 	// If the user switches between sessions while the agent is working we
 	// want to make sure the animations are shown. Gate on the agent actually
@@ -2165,10 +2188,13 @@ func (m *UI) setSessionMessages(msgs []message.Message, nested map[string][]mess
 		}
 	}
 
-	if cmd := m.chat.SetMessages(items...); cmd != nil {
-		cmds = append(cmds, cmd)
+	for _, item := range items {
+		if tool, ok := item.(chat.ToolMessageItem); ok {
+			m.registerPreview(tool)
+		}
 	}
-	if cmd := m.preloadChatItemsImages(items); cmd != nil {
+	m.clearChatSearch()
+	if cmd := m.chat.SetMessages(items...); cmd != nil {
 		cmds = append(cmds, cmd)
 	}
 	if cmd := m.chat.RestartPausedVisibleAnimations(); cmd != nil {
@@ -2226,67 +2252,6 @@ func (m *UI) handleConnectionEvent(msg workspace.ConnectionEvent) []tuiloop.Cmd 
 		cmds = append(cmds, m.loadSession(m.session.ID))
 	}
 	return cmds
-}
-
-// loadNestedToolCalls recursively loads nested tool calls for agent/agentic_fetch tools.
-func (m *UI) loadNestedToolCalls(items []chat.MessageItem, loaded map[string][]message.Message, seen map[string]bool) {
-	for _, item := range items {
-		nestedContainer, ok := item.(chat.NestedToolContainer)
-		if !ok {
-			continue
-		}
-		toolItem, ok := item.(chat.ToolMessageItem)
-		if !ok {
-			continue
-		}
-
-		tc := toolItem.ToolCall()
-		messageID := toolItem.MessageID()
-
-		// Get the agent tool session ID.
-		agentSessionID := m.com.Workspace.CreateAgentToolSessionID(messageID, tc.ID)
-
-		if seen[agentSessionID] {
-			continue
-		}
-		seen[agentSessionID] = true
-		nestedMsgs := loaded[agentSessionID]
-		if len(nestedMsgs) == 0 {
-			continue
-		}
-
-		// Build tool result map for nested messages.
-		nestedMsgPtrs := make([]*message.Message, len(nestedMsgs))
-		for i := range nestedMsgs {
-			nestedMsgPtrs[i] = &nestedMsgs[i]
-		}
-		nestedToolResultMap := chat.BuildToolResultMap(nestedMsgPtrs)
-
-		// Extract nested tool items.
-		var nestedTools []chat.ToolMessageItem
-		for _, nestedMsg := range nestedMsgPtrs {
-			nestedItems := chat.ExtractMessageItems(m.com.Styles, nestedMsg, nestedToolResultMap, m.com.Workspace.WorkingDir())
-			for _, nestedItem := range nestedItems {
-				if nestedToolItem, ok := nestedItem.(chat.ToolMessageItem); ok {
-					// Mark nested tools as simple (compact) rendering.
-					if simplifiable, ok := nestedToolItem.(chat.Compactable); ok {
-						simplifiable.SetCompact(true)
-					}
-					nestedTools = append(nestedTools, nestedToolItem)
-				}
-			}
-		}
-
-		// Recursively load nested tool calls for any agent tools within.
-		nestedMessageItems := make([]chat.MessageItem, len(nestedTools))
-		for i, nt := range nestedTools {
-			nestedMessageItems[i] = nt
-		}
-		m.loadNestedToolCalls(nestedMessageItems, loaded, seen)
-
-		// Set nested tools on the parent.
-		nestedContainer.SetNestedTools(nestedTools)
-	}
 }
 
 // appendSessionMessage appends a new message to the current session in the chat
@@ -2362,10 +2327,7 @@ func (m *UI) appendSessionMessage(msg message.Message) tuiloop.Cmd {
 				continue
 			}
 			if toolMsgItem, ok := toolItem.(chat.ToolMessageItem); ok {
-				toolMsgItem.SetResult(&tr)
-				if cmd := m.preloadToolItemImages(toolMsgItem); cmd != nil {
-					cmds = append(cmds, cmd)
-				}
+				m.installToolResult(toolMsgItem, msg, tr)
 				if m.chat.Follow() {
 					if cmd := m.chat.ScrollToBottomAndAnimate(); cmd != nil {
 						cmds = append(cmds, cmd)
@@ -2396,7 +2358,7 @@ func (m *UI) inlineImageSizes() [2][2]int {
 	return chat.InlineImagePreviewSizes(m.com.Styles, chatWidth)
 }
 
-func (m *UI) preloadToolItemImages(toolMsgItem chat.ToolMessageItem) tuiloop.Cmd {
+func (m *UI) preloadToolItemImages(toolMsgItem chat.ToolMessageItem, data string) tuiloop.Cmd {
 	if toolMsgItem == nil {
 		return nil
 	}
@@ -2407,12 +2369,11 @@ func (m *UI) preloadToolItemImages(toolMsgItem chat.ToolMessageItem) tuiloop.Cmd
 	tc := toolMsgItem.ToolCall()
 	enc, cs, isTmux := m.inlineImageEncoding()
 	sizes := m.inlineImageSizes()
-	m.lastInlineImageSizes = sizes
 
 	switch tc.Name {
 	case agenttools.ViewToolName:
-		if tr.Data != "" && strings.HasPrefix(tr.MIMEType, "image/") && tc.ID != "" {
-			return fimage.TransmitPreviewBase64Cmd(enc, "tool:"+tc.ID, tr.Data, cs, isTmux, sizes[0], sizes[1])
+		if data != "" && strings.HasPrefix(tr.MIMEType, "image/") && tc.ID != "" {
+			return fimage.TransmitPreviewBase64Cmd(enc, "tool:"+tc.ID, data, cs, isTmux, sizes[0], sizes[1])
 		}
 	case agenttools.ImagegenToolName:
 		paths := chat.ImagegenPreviewPaths(tr.Content, tr.Metadata)
@@ -2428,28 +2389,6 @@ func (m *UI) preloadToolItemImages(toolMsgItem chat.ToolMessageItem) tuiloop.Cmd
 		return tuiloop.Batch(cmds...)
 	}
 	return nil
-}
-
-func (m *UI) preloadChatItemsImages(items []chat.MessageItem) tuiloop.Cmd {
-	var cmds []tuiloop.Cmd
-	for _, item := range items {
-		if toolMsgItem, ok := item.(chat.ToolMessageItem); ok {
-			if cmd := m.preloadToolItemImages(toolMsgItem); cmd != nil {
-				cmds = append(cmds, cmd)
-			}
-		}
-	}
-	return tuiloop.Batch(cmds...)
-}
-
-func (m *UI) preloadActiveChatImages() tuiloop.Cmd {
-	var cmds []tuiloop.Cmd
-	for _, toolMsgItem := range m.chat.ToolMessageItems() {
-		if cmd := m.preloadToolItemImages(toolMsgItem); cmd != nil {
-			cmds = append(cmds, cmd)
-		}
-	}
-	return tuiloop.Batch(cmds...)
 }
 
 func (m *UI) handleClickFocus(msg tuiloop.MouseClickMsg) (cmd tuiloop.Cmd) {
@@ -2557,13 +2496,6 @@ func (m *UI) updateSessionMessage(msg message.Message) tuiloop.Cmd {
 
 // handleChildSessionMessage handles messages from child sessions (agent tools).
 func (m *UI) handleChildSessionMessage(event pubsub.Event[message.Message]) tuiloop.Cmd {
-	var cmds []tuiloop.Cmd
-
-	// Only process messages with tool calls or results.
-	if len(event.Payload.ToolCalls()) == 0 && len(event.Payload.ToolResults()) == 0 {
-		return nil
-	}
-
 	// Check if this is an agent tool session and parse it.
 	childSessionID := event.Payload.SessionID
 	_, toolCallID, ok := m.com.Workspace.ParseAgentToolSessionID(childSessionID)
@@ -2571,34 +2503,28 @@ func (m *UI) handleChildSessionMessage(event pubsub.Event[message.Message]) tuil
 		return nil
 	}
 
-	// Find the parent agent tool item.
-	var agentItem chat.NestedToolContainer
-	for i := 0; i < m.chat.Len(); i++ {
-		item := m.chat.MessageItem(toolCallID)
-		if item == nil {
-			continue
-		}
-		if agent, ok := item.(chat.NestedToolContainer); ok {
-			if toolMessageItem, ok := item.(chat.ToolMessageItem); ok {
-				if toolMessageItem.ToolCall().ID == toolCallID {
-					// Verify this agent belongs to the correct parent message.
-					// We can't directly check parentMessageID on the item, so we trust the session parsing.
-					agentItem = agent
-					break
-				}
-			}
-		}
-	}
-
-	if agentItem == nil {
+	parent, ok := m.chat.MessageItem(toolCallID).(nestedCard)
+	if !ok || parent.ID() != toolCallID || !parent.IsExpanded() {
 		return nil
 	}
+	if len(event.Payload.ToolCalls()) == 0 && len(event.Payload.ToolResults()) == 0 {
+		return nil
+	}
+	if pending := m.nestedLoads[parent]; pending != nil {
+		pending.updates = append(pending.updates, event.Payload)
+		return nil
+	}
+	return m.updateNestedTools(parent, event.Payload)
+}
 
+func (m *UI) updateNestedTools(agentItem nestedCard, payload message.Message) tuiloop.Cmd {
+	var cmds []tuiloop.Cmd
+	toolCallID := agentItem.ID()
 	// Get existing nested tools.
 	nestedTools := agentItem.NestedTools()
 
 	// Update or create nested tool calls.
-	for _, tc := range event.Payload.ToolCalls() {
+	for _, tc := range payload.ToolCalls() {
 		found := false
 		for _, existingTool := range nestedTools {
 			if existingTool.ToolCall().ID == tc.ID {
@@ -2609,7 +2535,7 @@ func (m *UI) handleChildSessionMessage(event pubsub.Event[message.Message]) tuil
 		}
 		if !found {
 			// Create a new nested tool item.
-			nestedItem := chat.NewToolMessageItem(m.com.Styles, event.Payload.ID, tc, nil, false, m.com.Workspace.WorkingDir())
+			nestedItem := chat.NewToolMessageItem(m.com.Styles, payload.ID, tc, nil, false, m.com.Workspace.WorkingDir())
 			if simplifiable, ok := nestedItem.(chat.Compactable); ok {
 				simplifiable.SetCompact(true)
 			}
@@ -2623,7 +2549,8 @@ func (m *UI) handleChildSessionMessage(event pubsub.Event[message.Message]) tuil
 	}
 
 	// Update nested tool results.
-	for _, tr := range event.Payload.ToolResults() {
+	for _, tr := range payload.ToolResults() {
+		tr.Data = ""
 		for _, nestedTool := range nestedTools {
 			if nestedTool.ToolCall().ID == tr.ToolCallID {
 				nestedTool.SetResult(&tr)
@@ -2686,6 +2613,7 @@ func (m *UI) handleDialogAction(action dialog.Action) tuiloop.Cmd {
 
 		if m.dialog.ContainsDialog(dialog.FilePickerID) {
 			defer fimage.ResetCache()
+			clear(m.previews.visible)
 		}
 
 		m.dialog.CloseFrontDialog()
@@ -2781,11 +2709,21 @@ func (m *UI) handleDialogAction(action dialog.Action) tuiloop.Cmd {
 			Path:           msg.Path,
 		}
 		cmds = append(cmds, tuiloop.Quit)
-	case dialog.ActionSettingsOpenPanel:
-		m.dialog.CloseDialog(dialog.SettingsID)
-		if cmd := m.openDialog(msg.DialogID); cmd != nil {
-			cmds = append(cmds, cmd)
+	case dialog.ActionSettingsSection:
+		if connections, ok := m.dialog.DialogLast().(*dialog.ServerConnections); ok {
+			connections.CloseResources()
 		}
+		m.dialog.CloseFrontDialog()
+		m.pruneAuthenticationReads()
+		switch msg.Page.DialogID {
+		case dialog.SettingsID:
+			cmds = append(cmds, m.openSettingsDialog(msg.Page.Tab))
+		case dialog.ServerConnectionsID:
+			cmds = append(cmds, m.openServerConnectionsDialog(msg.Page.ServerTab))
+		default:
+			cmds = append(cmds, m.openDialog(msg.Page.DialogID))
+		}
+		m.dialog.FocusSettingsSidebar(msg.Sidebar)
 	case dialog.ActionSettingsEditMemory:
 		cmd, err := chat.BuildFileEditorCommand(context.Background(), chat.FileLinkTarget{Path: msg.TempPath})
 		if err != nil {
@@ -2802,6 +2740,14 @@ func (m *UI) handleDialogAction(action dialog.Action) tuiloop.Cmd {
 			}))
 		}
 	case dialog.ActionSettingsSyncUI:
+		if msg.ExcludeToolsFromSearch != nil {
+			m.chat.excludeToolsFromSearch = *msg.ExcludeToolsFromSearch
+			if m.chatSearchQuery != "" {
+				if cmd := m.updateChatSearch(m.chatSearchQuery); cmd != nil {
+					cmds = append(cmds, cmd)
+				}
+			}
+		}
 		if msg.CompactMode != nil {
 			m.forceCompactMode = *msg.CompactMode
 			m.forceSidebar = !m.forceCompactMode
@@ -3024,18 +2970,7 @@ func (m *UI) handleDialogAction(action dialog.Action) tuiloop.Cmd {
 			cmds = append(cmds, util.CmdHandler(util.NewInfoMsg("Selected project: "+msg.Slug)))
 		}
 	case dialog.ActionSelectNotificationStyle:
-		cfg := m.com.Config()
-		if cfg != nil && cfg.Options != nil {
-			cfg.Options.Notifications = msg.Style
-			if err := m.com.Workspace.SetConfigField(config.ScopeGlobal, "options.notifications", msg.Style); err != nil {
-				cmds = append(cmds, util.ReportError(err))
-			} else {
-				cmds = append(cmds, util.CmdHandler(util.NewInfoMsg("Notifications set to: "+msg.Style)))
-			}
-			// Reinitialize notification backend with new style.
-			m.notifyBackend = selectNotificationBackend(m.caps, cfg)
-		}
-		m.dialog.CloseDialog(dialog.NotificationsID)
+		m.updateNotificationBackend()
 	case dialog.ActionNewSession:
 		if m.isAgentBusy() {
 			cmds = append(cmds, util.ReportWarn("Agent is busy, please wait before starting a new session..."))
@@ -3046,10 +2981,6 @@ func (m *UI) handleDialogAction(action dialog.Action) tuiloop.Cmd {
 		}
 		m.dialog.CloseDialog(dialog.CommandsID)
 	case dialog.ActionSummarize:
-		if m.isAgentBusy() {
-			cmds = append(cmds, util.ReportWarn("Agent is busy, please wait before summarizing session..."))
-			break
-		}
 		cmds = append(cmds, func() tuiloop.Msg {
 			err := m.com.Workspace.AgentSummarize(context.Background(), msg.SessionID)
 			if err != nil {
@@ -3180,10 +3111,7 @@ func (m *UI) handleDialogAction(action dialog.Action) tuiloop.Cmd {
 				m.dialog.CloseDialog(dialog.FilePickerID)
 				return nil
 			},
-			func() tuiloop.Msg {
-				fimage.ResetCache()
-				return nil
-			},
+			func() tuiloop.Msg { return resetPreviewCacheMsg{} },
 		))
 
 	case dialog.ActionRunCustomCommand:
@@ -3509,8 +3437,16 @@ func (m *UI) handleKeyPressMsg(msg tuiloop.KeyPressMsg) tuiloop.Cmd {
 		return m.cancelPlanMode()
 	}
 
-	// Route all keys to the frontmost dialog before global UI handlers.
 	if m.dialog.HasDialogs() {
+		if key.Matches(msg, m.keyMap.Providers, m.keyMap.Settings, m.keyMap.Connections, m.keyMap.Instructions, m.keyMap.CodebaseIndex) && m.dialog.CanNavigateSettings() {
+			if connections, ok := m.dialog.DialogLast().(*dialog.ServerConnections); ok {
+				connections.CloseResources()
+			}
+			m.dialog.CloseFrontDialog()
+			m.pruneAuthenticationReads()
+			handleGlobalKeys(msg)
+			return tuiloop.Batch(cmds...)
+		}
 		return m.handleDialogMsg(msg)
 	}
 
@@ -3923,6 +3859,11 @@ func (m *UI) handleKeyPressMsg(msg tuiloop.KeyPressMsg) tuiloop.Cmd {
 				case msg.String() == "esc":
 					m.clearChatSearch()
 				case msg.String() == "enter":
+					if query := m.chatSearchInput.Value(); query != m.chatSearchQuery {
+						if cmd := m.updateChatSearch(query); cmd != nil {
+							cmds = append(cmds, cmd)
+						}
+					}
 					m.chatSearchActive = false
 					m.chatSearchInput.Blur()
 				case isChatSearchNextKey(msg, true):
@@ -3939,8 +3880,8 @@ func (m *UI) handleKeyPressMsg(msg tuiloop.KeyPressMsg) tuiloop.Cmd {
 					if cmd != nil {
 						cmds = append(cmds, cmd)
 					}
-					if cmd := m.updateChatSearch(m.chatSearchInput.Value()); cmd != nil {
-						cmds = append(cmds, cmd)
+					if m.chatSearchQuery != "" && m.chatSearchInput.Value() != m.chatSearchQuery {
+						m.clearChatSearchResults()
 					}
 				}
 				break
@@ -4003,6 +3944,9 @@ func (m *UI) handleKeyPressMsg(msg tuiloop.KeyPressMsg) tuiloop.Cmd {
 				}
 			case key.Matches(msg, m.keyMap.Chat.Expand):
 				m.chat.ToggleExpandedSelectedItem()
+				if cmd := m.syncNestedHistory(m.chat.list.SelectedItem()); cmd != nil {
+					cmds = append(cmds, cmd)
+				}
 			case key.Matches(msg, m.keyMap.Chat.Up):
 				if cmd := m.chat.ScrollByAndAnimate(-1); cmd != nil {
 					cmds = append(cmds, cmd)
@@ -4523,6 +4467,26 @@ func (m *UI) openLinkURL(rawURL string) tuiloop.Cmd {
 	}
 }
 
+func isImageLink(path string) bool {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".png", ".apng", ".jpg", ".jpeg", ".jpe", ".jfif", ".gif", ".webp", ".avif", ".heic", ".heif", ".bmp", ".tif", ".tiff", ".ico", ".svg", ".jxl":
+		return true
+	}
+	return false
+}
+
+func openImagePath(path string) error {
+	switch runtime.GOOS {
+	case "darwin":
+		return exec.Command("open", path).Run()
+	case "windows":
+		// ShellExecute accepts a native path, including spaces and literal # characters.
+		return browser.OpenURL(path)
+	default:
+		return exec.Command("xdg-open", path).Run()
+	}
+}
+
 func (m *UI) openFileLink(rawURL string) tuiloop.Cmd {
 	var workingDir string
 	if m.com != nil && m.com.Workspace != nil {
@@ -4535,6 +4499,22 @@ func (m *UI) openFileLink(rawURL string) tuiloop.Cmd {
 	info, err := os.Stat(target.Path)
 	if err != nil {
 		return util.ReportWarn(fmt.Sprintf("Cannot open %s: %v", target.Path, err))
+	}
+	if info.Mode().IsRegular() && isImageLink(target.Path) {
+		opener := m.imageOpenPath
+		if opener == nil {
+			opener = openImagePath
+		}
+		return func() tuiloop.Msg {
+			path, err := filepath.Abs(target.Path)
+			if err != nil {
+				return util.NewErrorMsg(err)
+			}
+			if err := opener(path); err != nil {
+				return util.NewErrorMsg(fmt.Errorf("cannot open image %s: %w", path, err))
+			}
+			return nil
+		}
 	}
 	if info.IsDir() {
 		target.Line, target.Column = 0, 0
@@ -4566,6 +4546,9 @@ func (m *UI) mouseCursorAt(x, y int) tuiloop.MouseCursorShape {
 	}
 	hasDialogs := m.dialog != nil && m.dialog.HasDialogs()
 	if hasDialogs {
+		if m.dialog.SettingsTarget(x, y) >= 0 {
+			return tuiloop.MouseCursorPointer
+		}
 		if target, ok := m.dialog.DialogLast().(dialog.PointerTargetDialog); ok && target.PointerAt(x, y) {
 			return tuiloop.MouseCursorPointer
 		}
@@ -5376,10 +5359,10 @@ func (m *UI) openEditor(value string) tuiloop.Cmd {
 	if _, err := tmpfile.WriteString(value); err != nil {
 		return util.ReportError(err)
 	}
-	cmd, err := editor.Command(
+	cmd, err := dispatch.Command(
 		"crux",
 		tmpPath,
-		editor.AtPosition(
+		dispatch.AtPosition(
 			m.textarea.Line()+1,
 			m.textarea.Column()+1,
 		),
@@ -6394,15 +6377,24 @@ func (m *UI) openDialog(id string) tuiloop.Cmd {
 			cmds = append(cmds, cmd)
 		}
 	case dialog.PathTranslationID:
-		if cmd := m.openPathTranslationDialog(); cmd != nil {
+		if cmd := m.openWorkspaceEditor("session-privacy"); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
+	case dialog.WorkspaceSettingsID:
+		m.dialog.CloseDialog(dialog.SettingsID)
+		m.dialog.CloseDialog(dialog.WorkspaceSettingsID)
+		settings := dialog.NewWorkspaceSettings(m.com)
+		if m.hasSession() {
+			settings.SetWorkspaceSession(m.session.ID)
+		}
+		m.dialog.OpenDialog(settings)
+		cmds = append(cmds, settings.InitialCmd())
 	case dialog.SummarizationID:
 		if cmd := m.openSettingsDialog(dialog.SettingsTabSummarization); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
 	case dialog.MCPServersID:
-		if cmd := m.openMCPServersDialog(); cmd != nil {
+		if cmd := m.openWorkspaceEditor("mcp"); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
 	case dialog.AgentDefinitionsID:
@@ -6487,6 +6479,7 @@ func (m *UI) openProvidersDialog() tuiloop.Cmd {
 func (m *UI) openSettingsDialog(tab dialog.SettingsTab) tuiloop.Cmd {
 	m.dialog.CloseDialog(dialog.SettingsID)
 	m.dialog.CloseDialog(dialog.SummarizationID)
+	m.dialog.CloseDialog(dialog.WorkspaceSettingsID)
 	settings := dialog.NewSettings(m.com, tab)
 	m.dialog.OpenDialog(settings)
 	return settings.InitialCmd()
@@ -6604,16 +6597,12 @@ func (m *UI) openReasoningDialog() tuiloop.Cmd {
 	return nil
 }
 
-// openNotificationsDialog opens the notification style picker dialog.
 func (m *UI) openNotificationsDialog() tuiloop.Cmd {
-	if m.dialog.ContainsDialog(dialog.NotificationsID) {
-		m.dialog.BringToFront(dialog.NotificationsID)
-		return nil
+	cmd := m.openSettingsDialog(dialog.SettingsTabGeneral)
+	if settings, ok := m.dialog.DialogLast().(*dialog.Settings); ok {
+		settings.FocusNotifications()
 	}
-
-	notificationsDialog := dialog.NewNotifications(m.com)
-	m.dialog.OpenDialog(notificationsDialog)
-	return nil
+	return cmd
 }
 
 // recordError keeps the full text of a reported error so the status line's
@@ -6751,14 +6740,25 @@ func (m *UI) openTasksDialog() tuiloop.Cmd {
 }
 
 func (m *UI) openCodebaseIndexDialog() tuiloop.Cmd {
-	if m.dialog.ContainsDialog(dialog.CodebaseIndexID) {
-		m.dialog.BringToFront(dialog.CodebaseIndexID)
+	return m.openWorkspaceEditor("codebase-index")
+}
+
+func (m *UI) openWorkspaceEditor(editor string) tuiloop.Cmd {
+	if settings, ok := m.dialog.Dialog(dialog.WorkspaceSettingsID).(*dialog.Settings); ok {
+		m.dialog.BringToFront(dialog.WorkspaceSettingsID)
+		if action, ok := settings.FocusEditor(editor).(dialog.ActionCmd); ok {
+			return action.Cmd
+		}
 		return nil
 	}
-
-	indexDialog, cmd := dialog.NewCodebaseIndex(m.com)
-	m.dialog.OpenDialog(indexDialog)
-	return cmd
+	m.dialog.CloseDialog(dialog.SettingsID)
+	settings := dialog.NewWorkspaceSettings(m.com)
+	if m.hasSession() {
+		settings.SetWorkspaceSession(m.session.ID)
+	}
+	settings.FocusEditor(editor)
+	m.dialog.OpenDialog(settings)
+	return settings.InitialCmd()
 }
 
 func (m *UI) openPathTranslationDialog() tuiloop.Cmd {
@@ -6801,8 +6801,9 @@ func (m *UI) openAgentDefinitionsDialog() tuiloop.Cmd {
 		m.dialog.BringToFront(dialog.AgentDefinitionsID)
 		return nil
 	}
-	m.dialog.OpenDialog(dialog.NewAgentDefinitions(m.com))
-	return nil
+	d := dialog.NewAgentDefinitions(m.com)
+	m.dialog.OpenDialog(d)
+	return d.InitialCmd()
 }
 
 // openSessionsDialog opens the sessions dialog. If the dialog is already open,
@@ -6944,6 +6945,10 @@ func (m *UI) handleAgentNotification(n notify.Notification) tuiloop.Cmd {
 			Message: fmt.Sprintf("Agent's turn completed in \"%s\"", n.SessionTitle),
 		}))
 		cmds = append(cmds, m.fetchProviderUsage())
+	case notify.TypeContextBlocked, notify.TypeQueuePaused:
+		cmds = append(cmds, util.ReportWarn(n.Message))
+	case notify.TypeContextReady:
+		cmds = append(cmds, util.ReportInfo(n.Message))
 	case notify.TypeAgentError:
 		// Terminal edge like TypeAgentFinished. This is the only
 		// observable signal for a run that failed before an assistant
@@ -7018,6 +7023,8 @@ func (m *UI) newSession() tuiloop.Cmd {
 	m.setState(uiLanding, uiFocusEditor)
 	m.textarea.Focus()
 	m.chat.Blur()
+	m.clearChatSearch()
+	m.cancelNestedLoads()
 	m.chat.ClearMessages()
 	m.pillsExpanded = false
 	m.pillsAutoExpanded = false

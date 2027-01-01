@@ -642,6 +642,121 @@ func TestPromptArrivingDuringSummaryRunsAfterCheckpoint(t *testing.T) {
 	require.Zero(t, agent.QueuedPrompts(current.ID))
 }
 
+func TestCancelDuringAutomaticSummaryRecovery(t *testing.T) {
+	env := testEnv(t)
+	a := newSummaryTestAgent(env, &failingSummaryModel{})
+	current, err := env.sessions.Create(t.Context(), "automatic recovery")
+	require.NoError(t, err)
+	id := current.ID
+	_, err = env.messages.Create(t.Context(), id, message.CreateMessageParams{
+		Role: message.User, Parts: []message.ContentPart{message.TextContent{Text: "original"}},
+	})
+	require.NoError(t, err)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	owner := &activeCancel{cancel: cancel}
+	a.activeRequests.Set(id, owner)
+	admission := make(chan error, 1)
+	a.enqueueCall(SessionAgentCall{SessionID: id, Prompt: "queued", OnAdmitted: func(err error) { admission <- err }})
+	done := make(chan error, 1)
+	go func() {
+		done <- a.compactTurn(ctx, SessionAgentCall{SessionID: id}, owner, a.Runtime(), false)
+	}()
+	select {
+	case err := <-admission:
+		require.ErrorIs(t, err, ErrContextPending)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	model := &blockingSummaryModel{entered: make(chan struct{}), release: make(chan struct{})}
+	retry := newSummaryTestAgent(env, model).Runtime()
+	result := make(chan error, 1)
+	go func() { result <- a.SummarizeWithRuntime(t.Context(), id, nil, nil, retry) }()
+	select {
+	case <-model.entered:
+		a.Cancel(id)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	require.ErrorIs(t, <-result, context.Canceled)
+	require.ErrorIs(t, <-done, context.Canceled)
+	require.Zero(t, a.QueuedPrompts(id))
+}
+
+func TestSummaryRecovery(t *testing.T) {
+	for _, action := range []string{"optional", "retry", "switch", "cancel", "clear"} {
+		t.Run(action, func(t *testing.T) {
+			coord, env := sessionRuntimeTestCoordinator(t)
+			a := newSummaryTestAgent(env, &failingSummaryModel{})
+			current, err := env.sessions.Create(t.Context(), "recovery")
+			require.NoError(t, err)
+			id := current.ID
+			defer a.Cancel(id)
+			_, err = env.messages.Create(t.Context(), id, message.CreateMessageParams{
+				Role: message.User, Parts: []message.ContentPart{message.TextContent{Text: "original"}},
+			})
+			require.NoError(t, err)
+			if action != "optional" {
+				current, err = env.sessions.Get(t.Context(), id)
+				require.NoError(t, err)
+				current.PromptTokens = 200000
+				_, err = env.sessions.Save(t.Context(), current)
+				require.NoError(t, err)
+			}
+			selected := newSummaryTestAgent(env, &finishStreamModel{text: "<summary>original context</summary>"}).Runtime()
+			selected.LargeModel.ModelCfg.Model = "larger"
+			selected.LargeModel.CatalogModel.ContextWindow = 1000000
+			a.resolveSummary = func(context.Context, string) (summaryRequest, error) {
+				return summaryRequest{runtime: selected}, nil
+			}
+			admitted := make(chan error, 4)
+			call := SessionAgentCall{SessionID: id, Prompt: "first", runtime: &selected, OnAdmitted: func(err error) { admitted <- err }}
+			a.enqueueCall(call)
+			require.ErrorContains(t, a.Summarize(t.Context(), id, nil, nil), "summary failed")
+			require.Eventually(t, func() bool { return len(admitted) == 1 }, time.Second, time.Millisecond)
+			if action == "optional" {
+				require.NoError(t, <-admitted)
+				require.False(t, a.IsBusy())
+				return
+			}
+			require.ErrorIs(t, <-admitted, ErrContextPending)
+			call.Prompt = "second"
+			require.True(t, a.queueActivePrompt(call))
+			require.ErrorIs(t, <-admitted, ErrContextPending)
+			require.Equal(t, 2, a.QueuedPrompts(id))
+			switch action {
+			case "retry":
+				require.ErrorContains(t, a.Summarize(t.Context(), id, nil, nil), "summary failed")
+				require.True(t, a.IsBusy())
+				require.NoError(t, a.SummarizeWithRuntime(t.Context(), id, nil, nil, selected))
+			case "cancel":
+				a.Cancel(id)
+			case "clear":
+				a.ClearQueue(id)
+				fallthrough
+			case "switch":
+				saveNotificationModels(t, coord, id, coord.cfg.RuntimeSnapshot().AgentModelState())
+			}
+			require.Eventually(t, func() bool { return !a.IsBusy() }, 3*time.Second, time.Millisecond)
+			require.Zero(t, a.QueuedPrompts(id))
+			require.Empty(t, admitted)
+			messages, err := env.messages.List(t.Context(), id)
+			require.NoError(t, err)
+			var prompts []string
+			for _, msg := range messages {
+				if msg.Role == message.User {
+					prompts = append(prompts, msg.Content().Text)
+				}
+			}
+			if action == "cancel" || action == "clear" {
+				require.Equal(t, []string{"original"}, prompts)
+			} else {
+				require.Equal(t, []string{"original", "first", "second"}, prompts)
+			}
+		})
+	}
+}
+
 func TestSummarizeRemovesPlaceholderAfterFailure(t *testing.T) {
 	env := testEnv(t)
 	model := &failingSummaryModel{}

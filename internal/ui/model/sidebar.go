@@ -7,8 +7,8 @@ import (
 	"image/color"
 	"strings"
 
-	"github.com/charmbracelet/x/ansi"
-	"github.com/charmbracelet/x/exp/charmtone"
+	"github.com/example-git/crux/foundation/ansi"
+	"github.com/example-git/crux/foundation/blacksite"
 	"github.com/example-git/crux/foundation/termbuf"
 	"github.com/example-git/crux/foundation/termbuf/layout"
 	"github.com/example-git/crux/foundation/termstyle"
@@ -546,16 +546,16 @@ func (m *UI) usageBars(width int, withPercent bool) string {
 		}
 		filled := barWidth * remaining / 100
 		bar := strings.Repeat("█", filled) + strings.Repeat("░", barWidth-filled)
-		var barColor color.Color = charmtone.Guac
+		var barColor color.Color = blacksite.Guac
 		if m.brand != nil {
 			barColor = m.brand.Accent
 		}
 		barStyle := termstyle.NewStyle().Foreground(barColor)
 		switch {
 		case remaining <= 10:
-			barStyle = barStyle.Foreground(charmtone.Sriracha)
+			barStyle = barStyle.Foreground(blacksite.Sriracha)
 		case remaining <= 25:
-			barStyle = barStyle.Foreground(charmtone.Mustard)
+			barStyle = barStyle.Foreground(blacksite.Mustard)
 		}
 		name := ansi.Truncate(w.Name, nameWidth, "…")
 		name += strings.Repeat(" ", max(0, nameWidth-termstyle.Width(name)))

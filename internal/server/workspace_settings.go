@@ -11,6 +11,7 @@ import (
 )
 
 type WorkspaceSettings interface {
+	SettingsMenu(context.Context, string) (config.SettingsDocument, error)
 	RuntimeControlState(context.Context, string, config.Scope, config.RuntimeControlTarget) (config.RuntimeControlState, error)
 	SetRuntimeControl(context.Context, string, config.Scope, config.RuntimeControlTarget, json.RawMessage) (config.RuntimeControlState, error)
 	RemoveRuntimeControl(context.Context, string, config.Scope, config.RuntimeControlTarget) (config.RuntimeControlState, error)
@@ -28,6 +29,15 @@ type WorkspaceSettings interface {
 	RefreshOAuthToken(context.Context, string, config.Scope, providerregistry.RegistrationOwner) error
 }
 
+func (c *controllerV1) handleSettingsMenu(w http.ResponseWriter, r *http.Request) {
+	doc, err := c.workspaceSettings().SettingsMenu(r.Context(), r.PathValue("id"))
+	if err != nil {
+		c.handleError(w, r, err)
+		return
+	}
+	jsonEncode(w, doc)
+}
+
 func (c *controllerV1) workspaceSettings() WorkspaceSettings {
 	if c.settings != nil {
 		return c.settings
@@ -43,6 +53,7 @@ func (s *Server) WorkspaceSettingsHandler(settings WorkspaceSettings) http.Handl
 	}
 	controller := &controllerV1{backend: s.backend, server: s, settings: settings}
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/workspaces/{id}/config/menu", controller.handleSettingsMenu)
 	mux.HandleFunc("POST /v1/workspaces/{id}/config/set", controller.handlePostWorkspaceConfigSet)
 	mux.HandleFunc("POST /v1/workspaces/{id}/config/remove", controller.handlePostWorkspaceConfigRemove)
 	mux.HandleFunc("POST /v1/workspaces/{id}/config/model", controller.handlePostWorkspaceConfigModel)

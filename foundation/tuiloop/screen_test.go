@@ -5,8 +5,8 @@ import (
 	"image/color"
 	"testing"
 
-	"github.com/charmbracelet/colorprofile"
-	"github.com/charmbracelet/x/exp/golden"
+	"github.com/example-git/crux/foundation/golden"
+	"github.com/example-git/crux/foundation/spectrum"
 )
 
 type testViewOpts struct {
@@ -145,7 +145,7 @@ func TestViewModel(t *testing.T) {
 				// Set the initial window size for the program.
 				WithWindowSize(80, 24),
 				// Use ANSI256 to increase test coverage.
-				WithColorProfile(colorprofile.ANSI256),
+				WithColorProfile(spectrum.ANSI256),
 				// always use xterm and 256 colors for tests
 				WithEnvironment([]string{"TERM=xterm-256color"}),
 				WithInput(&in),
@@ -195,7 +195,7 @@ func TestClearMsg(t *testing.T) {
 				// Set the initial window size for the program.
 				WithWindowSize(80, 24),
 				// Use ANSI256 to increase test coverage.
-				WithColorProfile(colorprofile.ANSI256),
+				WithColorProfile(spectrum.ANSI256),
 				// always use xterm and 256 colors for tests
 				WithEnvironment([]string{"TERM=xterm-256color"}),
 				WithInput(&in),

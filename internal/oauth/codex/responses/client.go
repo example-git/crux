@@ -523,6 +523,7 @@ func (c *client) streamWithProfile(ctx context.Context, logical *requestFrame, p
 		profile.turnState = &turnState
 		forceFull := false
 		messageTooBigRetryUsed := false
+		resetStaged := false
 		connectionRecoveryAttempts := 0
 		attempt := 0
 		var budgetStats requestBudgetStats
@@ -709,6 +710,11 @@ func (c *client) streamWithProfile(ctx context.Context, logical *requestFrame, p
 			receivedEvent := false
 			var completedOutput []json.RawMessage
 			var checkpoint responseCheckpoint
+			resumeFrom := func(items []inputItem) {
+				logical.Input = append(logical.Input, items...)
+				budgetStats = requestBudgetStats{}
+				resumed = true
+			}
 			recoverLimit := func(err error) bool {
 				if !fantasy.IsConnectionLimitError(err) || logical.RequestKind != "turn" {
 					return false
@@ -717,9 +723,7 @@ func (c *client) streamWithProfile(ctx context.Context, logical *requestFrame, p
 				if !ok {
 					return false
 				}
-				logical.Input = append(logical.Input, items...)
-				budgetStats = requestBudgetStats{}
-				resumed = true
+				resumeFrom(items)
 				slog.Debug("Codex reconnecting at completed output boundary", "items", len(items))
 				return true
 			}
@@ -777,6 +781,26 @@ func (c *client) streamWithProfile(ctx context.Context, logical *requestFrame, p
 					if errors.Is(err, websocket.ErrReadLimit) {
 						yield(nil, fmt.Errorf("codex: WebSocket event exceeds %d bytes", profile.effectiveMaxEventBytes()))
 						return
+					}
+					if websocket.IsCloseError(err, websocket.CloseServiceRestart) && logical.RequestKind == "turn" {
+						items, ok := responseInputItems(completedOutput)
+						if !ok || checkpoint.restartUnsafe || !policy.TransportErrors || policy.ReplayRequirement == "never" || attempt >= retryPolicyAttempts(policy) {
+							yield(nil, protectCodexPostEventError(fantasy.WrapTransportError(err), receivedEvent))
+							return
+						}
+						slog.Debug("Codex reconnecting after service restart", "attempt", attempt, "completed_items", len(items))
+						delay := max(connectionRecoveryRetryDelay(attempt), providertransport.RetryDelay(policy, attempt, ""))
+						if waitErr := providertransport.WaitForRetry(ctx, delay); waitErr != nil {
+							yield(nil, waitErr)
+							return
+						}
+						if len(items) > 0 {
+							resumeFrom(items)
+						}
+						resetStaged = true
+						forceFull = true
+						retry = true
+						break
 					}
 					if retryErr := classifyCodexCloseError(err); retryErr != nil {
 						if (!receivedEvent && isCodexConnectionRecoveryError(retryErr)) || recoverLimit(retryErr) {
@@ -915,6 +939,8 @@ func (c *client) streamWithProfile(ctx context.Context, logical *requestFrame, p
 					}
 					event.mappedError = protectCodexPostEventError(providerErr, receivedEvent || resumed)
 				}
+				event.resetStaged = resetStaged
+				resetStaged = false
 				checkpoint.observe(&event)
 				receivedEvent = true
 				if event.Type == "response.output_item.done" && len(event.Item) > 0 {

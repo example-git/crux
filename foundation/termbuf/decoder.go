@@ -12,9 +12,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/charmbracelet/x/ansi"
-	"github.com/charmbracelet/x/ansi/parser"
-	xwindows "github.com/charmbracelet/x/windows"
+	"github.com/example-git/crux/foundation/ansi"
+	"github.com/example-git/crux/foundation/ansi/parser"
+	xwindows "github.com/example-git/crux/foundation/windows"
 	"github.com/rivo/uniseg"
 )
 

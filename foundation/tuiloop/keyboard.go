@@ -1,7 +1,7 @@
 package tuiloop
 
 import (
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
 )
 
 // KeyboardEnhancementsMsg is a message that gets sent when the terminal

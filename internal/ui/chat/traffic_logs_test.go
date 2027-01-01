@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
 	"github.com/example-git/crux/internal/agent/tools"
 	"github.com/example-git/crux/internal/message"
 	"github.com/example-git/crux/internal/ui/styles"

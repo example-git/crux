@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
 	"github.com/example-git/crux/foundation/termbuf"
 	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/foundation/tuiloop"
@@ -32,14 +32,22 @@ const (
 )
 
 type codebaseIndexResultMsg struct {
+	target *CodebaseIndex
 	status proto.CodebaseIndexStatus
 	err    error
 	saved  bool
 }
 
-type codebaseIndexPollMsg struct{}
+type codebaseIndexPollMsg struct{ target *CodebaseIndex }
+
+var indexFields = [...]string{"enabled", "database_path", "store_directory", "include_paths", "exclude_paths", "save", "reindex", "refresh"}
+
+func (d *CodebaseIndex) editable(row int) bool {
+	return d.fields == nil || d.fields[indexFields[row]]
+}
 
 type CodebaseIndex struct {
+	fields      map[string]bool
 	com         *common.Common
 	help        help.Model
 	database    textinput.Model
@@ -99,6 +107,9 @@ func (*CodebaseIndex) ID() string {
 func (d *CodebaseIndex) HandleMsg(msg tuiloop.Msg) Action {
 	switch msg := msg.(type) {
 	case codebaseIndexResultMsg:
+		if msg.target != nil && msg.target != d {
+			return nil
+		}
 		d.busy = false
 		if msg.err != nil {
 			d.lastError = msg.err.Error()
@@ -116,11 +127,14 @@ func (d *CodebaseIndex) HandleMsg(msg tuiloop.Msg) Action {
 		}
 		if msg.status.State == "indexing" {
 			return ActionCmd{Cmd: tuiloop.Tick(1500*time.Millisecond, func(time.Time) tuiloop.Msg {
-				return codebaseIndexPollMsg{}
+				return codebaseIndexPollMsg{target: d}
 			})}
 		}
 	case codebaseIndexPollMsg:
-		return ActionCmd{Cmd: d.refreshCmd()}
+		if msg.target != nil && msg.target != d {
+			return nil
+		}
+		return d.refresh()
 	case tuiloop.KeyPressMsg:
 		switch {
 		case key.Matches(msg, d.keyMap.Close):
@@ -130,12 +144,17 @@ func (d *CodebaseIndex) HandleMsg(msg tuiloop.Msg) Action {
 		case key.Matches(msg, d.keyMap.Index):
 			return d.save(true)
 		case key.Matches(msg, d.keyMap.Refresh):
-			return d.refresh()
+			if d.editable(codebaseIndexRefresh) {
+				return d.refresh()
+			}
+			return nil
 		case key.Matches(msg, d.keyMap.Up):
 			d.setFocus((d.focus - 1 + codebaseIndexFieldCount) % codebaseIndexFieldCount)
 			return nil
 		case key.Matches(msg, d.keyMap.Down):
 			d.setFocus((d.focus + 1) % codebaseIndexFieldCount)
+			return nil
+		case !d.editable(d.focus):
 			return nil
 		case msg.String() == "enter":
 			switch d.focus {
@@ -175,6 +194,17 @@ func (d *CodebaseIndex) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloo
 	t := d.com.Styles
 	width := max(0, min(88, area.Dx()-t.Dialog.View.GetHorizontalBorderSize()))
 	innerWidth := max(0, width-t.Dialog.View.GetHorizontalFrameSize())
+	rows, _ := d.contentRows(innerWidth)
+	rc := NewRenderContext(t, width)
+	rc.Title = "Codebase Index"
+	rc.AddPart(termstyle.JoinVertical(termstyle.Left, rows...))
+	rc.Help = renderDialogHelp(t, &d.help, d, innerWidth)
+	DrawCenter(scr, area, rc.Render())
+	return nil
+}
+
+func (d *CodebaseIndex) contentRows(innerWidth int) ([]string, int) {
+	t := d.com.Styles
 	labelWidth := 11
 	inputWidth := max(1, innerWidth-labelWidth)
 	d.database.SetWidth(inputWidth)
@@ -222,17 +252,17 @@ func (d *CodebaseIndex) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloo
 	if d.status.CurrentPath != "" {
 		rows = append(rows, t.Dialog.SecondaryText.Render(ansi.Truncate("Current: "+d.status.CurrentPath, innerWidth, "…")))
 	}
-	rows = append(rows, "", enabledLine, databaseLine, storeLine, includeLine, excludeLine, "", saveLine, indexLine, refreshLine)
+	start := len(rows) + 1
+	rows = append(rows, "", enabledLine, databaseLine, storeLine, includeLine, excludeLine, saveLine, indexLine, refreshLine)
 	if d.lastError != "" {
 		rows = append(rows, "", t.Dialog.TitleError.Render(ansi.Truncate(d.lastError, innerWidth, "…")))
 	}
-
-	rc := NewRenderContext(t, width)
-	rc.Title = "Codebase Index"
-	rc.AddPart(termstyle.JoinVertical(termstyle.Left, rows...))
-	rc.Help = renderDialogHelp(t, &d.help, d, innerWidth)
-	DrawCenter(scr, area, rc.Render())
-	return nil
+	for i := range indexFields {
+		if !d.editable(i) {
+			rows[start+i] = t.Dialog.SecondaryText.Render("[read only] " + ansi.Strip(rows[start+i]))
+		}
+	}
+	return rows, start
 }
 
 func (d *CodebaseIndex) ShortHelp() []key.Binding {
@@ -278,7 +308,7 @@ func (d *CodebaseIndex) inputLine(row int, label, value string) string {
 }
 
 func (d *CodebaseIndex) save(reindex bool) Action {
-	if d.busy || !d.initialized {
+	if d.busy || !d.initialized || (reindex && !d.editable(codebaseIndexNow)) || (!reindex && !d.editable(codebaseIndexSave)) {
 		return nil
 	}
 	d.busy = true
@@ -306,14 +336,14 @@ func (d *CodebaseIndex) refresh() Action {
 func (d *CodebaseIndex) refreshCmd() tuiloop.Cmd {
 	return func() tuiloop.Msg {
 		status, err := d.com.Workspace.CodebaseIndexStatus(context.Background())
-		return codebaseIndexResultMsg{status: status, err: err}
+		return codebaseIndexResultMsg{target: d, status: status, err: err}
 	}
 }
 
 func (d *CodebaseIndex) updateCmd(update proto.CodebaseIndexUpdate) tuiloop.Cmd {
 	return func() tuiloop.Msg {
 		status, err := d.com.Workspace.UpdateCodebaseIndex(context.Background(), update)
-		return codebaseIndexResultMsg{status: status, err: err, saved: err == nil}
+		return codebaseIndexResultMsg{target: d, status: status, err: err, saved: err == nil}
 	}
 }
 

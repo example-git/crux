@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/x/term"
+	"github.com/example-git/crux/foundation/outpost"
 	"github.com/example-git/crux/internal/connection"
 	"github.com/muesli/cancelreader"
 	"github.com/spf13/cobra"
@@ -79,7 +79,7 @@ func readEnrollmentApproval(ctx context.Context, input io.Reader) (string, error
 			// pipe. Never silently replace redirected input with the console.
 			switch runtime.GOOS {
 			case "windows":
-				if value.Fd() != os.Stdin.Fd() || !term.IsTerminal(value.Fd()) {
+				if value.Fd() != os.Stdin.Fd() || !outpost.IsTerminal(value.Fd()) {
 					return "", errors.New("approval input cannot be canceled; use an interactive terminal or a regular input file")
 				}
 			case "darwin", "linux", "solaris", "freebsd", "netbsd", "openbsd", "dragonfly":

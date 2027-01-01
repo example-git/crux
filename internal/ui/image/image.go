@@ -16,8 +16,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/charmbracelet/x/ansi"
-	"github.com/charmbracelet/x/ansi/kitty"
+	"github.com/example-git/crux/foundation/ansi"
+	"github.com/example-git/crux/foundation/ansi/kitty"
 	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/imageutil"
 	"github.com/example-git/crux/internal/ui/util"
@@ -96,6 +96,8 @@ const (
 	maxKittyDiacriticCoord    = 297
 	maxCachedSourceImages     = 24
 	maxCachedPreviewImages    = 32
+	maxSourceBytes            = 48 << 20
+	maxPreviewBytes           = 24 << 20
 	maxKittyTransmitted       = 64
 	maxFailedImages           = 64
 )
@@ -112,6 +114,23 @@ var (
 	cachedMutex           sync.RWMutex
 )
 
+func pixelBytes(img image.Image) int {
+	switch p := img.(type) {
+	case nil:
+		return 0
+	case *image.Gray:
+		return cap(p.Pix)
+	case *image.YCbCr:
+		return cap(p.Y) + cap(p.Cb) + cap(p.Cr)
+	case *image.RGBA:
+		return cap(p.Pix)
+	case *image.NRGBA:
+		return cap(p.Pix)
+	default:
+		return img.Bounds().Dx() * img.Bounds().Dy() * 8
+	}
+}
+
 func putSourceImageLocked(id string, img image.Image) {
 	if _, exists := sourceImages[id]; !exists {
 		if len(sourceImages) >= maxCachedSourceImages && len(sourceImageOrder) > 0 {
@@ -122,6 +141,16 @@ func putSourceImageLocked(id string, img image.Image) {
 		sourceImageOrder = append(sourceImageOrder, id)
 	}
 	sourceImages[id] = img
+	bytes := 0
+	for _, src := range sourceImages {
+		bytes += pixelBytes(src)
+	}
+	for bytes > maxSourceBytes && len(sourceImageOrder) > 1 {
+		old := sourceImageOrder[0]
+		sourceImageOrder = sourceImageOrder[1:]
+		bytes -= pixelBytes(sourceImages[old])
+		delete(sourceImages, old)
+	}
 }
 
 func putCachedImageLocked(key imageKey, entry cachedImage) {
@@ -129,11 +158,35 @@ func putCachedImageLocked(key imageKey, entry cachedImage) {
 		if len(cachedImages) >= maxCachedPreviewImages && len(cachedImageOrder) > 0 {
 			evict := cachedImageOrder[0]
 			cachedImageOrder = cachedImageOrder[1:]
-			delete(cachedImages, evict)
+			evictPreviewLocked(evict)
 		}
 		cachedImageOrder = append(cachedImageOrder, key)
 	}
 	cachedImages[key] = entry
+	bytes := 0
+	for _, preview := range cachedImages {
+		bytes += pixelBytes(preview.img) + len(preview.inlineRendered)
+	}
+	for bytes > maxPreviewBytes && len(cachedImageOrder) > 1 {
+		old := cachedImageOrder[0]
+		cachedImageOrder = cachedImageOrder[1:]
+		preview := cachedImages[old]
+		bytes -= pixelBytes(preview.img) + len(preview.inlineRendered)
+		evictPreviewLocked(old)
+	}
+}
+
+func evictPreviewLocked(key imageKey) {
+	delete(cachedImages, key)
+	if kittyTransmitted[key] {
+		delete(kittyTransmitted, key)
+		for i, k := range kittyTransmittedOrder {
+			if k == key {
+				kittyTransmittedOrder = append(kittyTransmittedOrder[:i], kittyTransmittedOrder[i+1:]...)
+				break
+			}
+		}
+	}
 }
 
 func putKittyTransmittedLocked(key imageKey) {
@@ -263,7 +316,7 @@ func CachePreviewBytes(id string, raw []byte, cols, rows int) bool {
 	if !ok {
 		return false
 	}
-	fitImage(id, src, CellSize{Width: 10, Height: 20}, cols, rows)
+	fitImage(id, src, CellSize{}, cols, rows)
 	return true
 }
 
@@ -308,6 +361,69 @@ func RenderInlinePreview(id string, cols, rows int) string {
 	return rendered
 }
 
+// PreviewInfo keeps layout independent of the encoded tool payload.
+type PreviewInfo struct {
+	Width, Height, EncodedSize int
+}
+
+func PreviewHeader(data string) PreviewInfo {
+	cfg, _, err := image.DecodeConfig(base64.NewDecoder(base64.StdEncoding, strings.NewReader(data)))
+	if err != nil {
+		return PreviewInfo{EncodedSize: len(data)}
+	}
+	return PreviewInfo{Width: cfg.Width, Height: cfg.Height, EncodedSize: len(data)}
+}
+
+// InlinePreviewRows measures a tool preview without decoding or caching pixels.
+func InlinePreviewRows(id, data string, cols, rows int) int {
+	return PreviewInfo{}.Rows(id, data, cols, rows)
+}
+
+func (info PreviewInfo) Rows(id, data string, cols, rows int) int {
+	key := imageKey{id: id, cols: cols, rows: rows}
+	cachedMutex.RLock()
+	cached, ok := cachedImages[key]
+	src := sourceImages[id]
+	kitty := kittyTransmitted[key]
+	_, failed := failedImages[id]
+	cachedMutex.RUnlock()
+	if kitty {
+		if !ok {
+			return 0
+		}
+		if cached.kittyCols > 0 && cached.kittyRows > 0 {
+			rows = min(rows, cached.kittyRows)
+		}
+		return min(rows, maxKittyDiacriticCoord)
+	}
+	if cached.inlineRendered != "" {
+		return strings.Count(cached.inlineRendered, "\n") + 1
+	}
+	var w, h int
+	if cached.img != nil {
+		src = cached.img
+	}
+	if src != nil {
+		w, h = src.Bounds().Dx(), src.Bounds().Dy()
+	} else {
+		if failed {
+			return 0
+		}
+		if info.EncodedSize == 0 {
+			info = PreviewHeader(data)
+		}
+		if info.Width <= 0 || info.Height <= 0 {
+			return 0
+		}
+		// Match the source and preview fits performed on a cold CachePreviewBytes.
+		w, h = imageutil.FitSize(info.Width, info.Height, maxCachedSourceDim, maxCachedSourceDim)
+		cs := effectiveCellSize(CellSize{})
+		w, h = imageutil.FitSize(w, h, cols*cs.Width, rows*cs.Height)
+	}
+	_, drawH := halfBlockSize(w, h, cols, rows)
+	return drawH / 2
+}
+
 func renderHalfBlocks(img image.Image, cols, rows int) string {
 	if img == nil || cols <= 0 || rows <= 0 {
 		return ""
@@ -317,20 +433,7 @@ func renderHalfBlocks(img image.Image, cols, rows int) string {
 	if srcW <= 0 || srcH <= 0 {
 		return ""
 	}
-	// Preserve aspect ratio within (cols, rows*2) virtual pixel grid.
-	targetH := rows * 2
-	drawW := cols
-	drawH := (srcH * drawW) / max(1, srcW)
-	if drawH > targetH {
-		drawH = targetH
-		drawW = max(1, (srcW*drawH)/max(1, srcH))
-	}
-	if drawH < 2 {
-		drawH = 2
-	}
-	if drawH%2 == 1 {
-		drawH++
-	}
+	drawW, drawH := halfBlockSize(srcW, srcH, cols, rows)
 	scaled := imageutil.Resize(img, drawW, drawH)
 	sb := scaled.Bounds()
 	outRows := drawH / 2
@@ -353,6 +456,24 @@ func renderHalfBlocks(img image.Image, cols, rows int) string {
 	return b.String()
 }
 
+func halfBlockSize(srcW, srcH, cols, rows int) (int, int) {
+	drawW, drawH := cols, srcH*cols/max(1, srcW)
+	if drawH > rows*2 {
+		drawH = rows * 2
+		drawW = max(1, srcW*drawH/max(1, srcH))
+	}
+	drawH = max(2, drawH)
+	return drawW, drawH + drawH%2
+}
+
+// Limit concurrent pixel and scaler scratch buffers across asynchronous previews.
+var previewWorkers = make(chan struct{}, 2)
+
+func acquirePreviewWorker() func() {
+	previewWorkers <- struct{}{}
+	return func() { <-previewWorkers }
+}
+
 // PreloadFilePreviewCmd loads an image file off-thread and caches inline preview
 // sizes so chat card rendering never performs disk IO during Draw/Update.
 func PreloadFilePreviewCmd(path string, sizes ...[2]int) tuiloop.Cmd {
@@ -371,6 +492,7 @@ func PreloadFilePreviewCmd(path string, sizes ...[2]int) tuiloop.Cmd {
 		return nil
 	}
 	return func() tuiloop.Msg {
+		defer acquirePreviewWorker()()
 		src, ok := loadOrCachedFileSource(id, path)
 		if !ok {
 			return nil
@@ -467,11 +589,12 @@ func TransmitPreviewBase64Cmd(enc Encoding, id, b64Data string, cs CellSize, tmu
 	if id == "" || b64Data == "" || len(sizes) == 0 {
 		return nil
 	}
-	if allSizesReady(enc, id, sizes) {
+	if PreviewSizesReady(enc, id, sizes) {
 		return nil
 	}
 	if enc != EncodingKitty {
 		return func() tuiloop.Msg {
+			defer acquirePreviewWorker()()
 			src, ok := decodeOrCachedBase64Source(id, b64Data)
 			if !ok {
 				return nil
@@ -494,6 +617,7 @@ func TransmitPreviewBase64Cmd(enc Encoding, id, b64Data string, cs CellSize, tmu
 	var notifyID string
 	return tuiloop.Sequence(
 		func() tuiloop.Msg {
+			defer acquirePreviewWorker()()
 			src, ok := decodeOrCachedBase64Source(id, b64Data)
 			if !ok {
 				return nil
@@ -533,13 +657,14 @@ func TransmitPreviewFileCmd(enc Encoding, path string, cs CellSize, tmux bool, s
 		return PreloadFilePreviewCmd(path, sizes...)
 	}
 	id := "file:" + path
-	if allSizesReady(enc, id, sizes) {
+	if PreviewSizesReady(enc, id, sizes) {
 		return nil
 	}
 
 	var notifyID string
 	return tuiloop.Sequence(
 		func() tuiloop.Msg {
+			defer acquirePreviewWorker()()
 			src, ok := loadOrCachedFileSource(id, path)
 			if !ok {
 				return nil
@@ -591,7 +716,7 @@ func decodeOrCachedBase64Source(id, b64Data string) (image.Image, bool) {
 	return decodeAndCacheSource(id, raw)
 }
 
-func allSizesReady(enc Encoding, id string, sizes [][2]int) bool {
+func PreviewSizesReady(enc Encoding, id string, sizes [][2]int) bool {
 	for _, sz := range sizes {
 		if sz[0] <= 0 || sz[1] <= 0 {
 			continue

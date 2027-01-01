@@ -48,5 +48,15 @@ jobs:
           go mod tidy
           git diff --exit-code
 
+      - name: Check foundation dependency ownership
+        shell: bash
+        run: |
+          modules=$(go list -mod=readonly -m -f '{{.Path}}{{with .Replace}} {{.Path}}{{end}}' all)
+          packages=$(go list -mod=readonly -deps -test ./...)
+          if grep -Ei '(^|[[:space:]])(github\.com/charmbracelet|charm\.land)(/|$)' <<< "$modules"$'\n'"$packages"; then
+            echo '::error::Use the local foundation packages instead of external Charmbracelet dependencies.'
+            exit 1
+          fi
+
       - name: Build
         run: go build ./...

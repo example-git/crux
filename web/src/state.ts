@@ -1,4 +1,5 @@
 import { batch } from 'solid-js';
+import { TranscriptIndex } from './transcript-index.ts';
 import { createStore, reconcile, unwrap } from 'solid-js/store';
 import { CruxClient } from './api.ts';
 import { coalesceEvents, resolveSession } from './events.ts';
@@ -35,6 +36,7 @@ export function goalNotice(command: GoalCommand, session: Session) {
 }
 
 export function createCruxState() {
+  const transcriptIndex = new TranscriptIndex();
   const api = new CruxClient();
   const [state, set] = createStore({
     startup: undefined as Startup | undefined,
@@ -225,6 +227,7 @@ export function createCruxState() {
         if (event.payload.type !== 'deleted') recordMessageError(value);
         if (event.payload.type === 'created' && ['user', 'assistant'].includes(value.role)) refreshSoon('sessions', refreshSessions);
         if (value.session_id !== state.sessionID) break;
+        transcriptIndex.invalidate(value.id);
         if (event.payload.type === 'deleted') {
           set('messageIDs', ids => ids.filter(id => id !== value.id));
           set('messages', value.id, undefined!);
@@ -281,6 +284,11 @@ export function createCruxState() {
         set('activityRevision', revision => revision + 1);
         break;
       case 'agent_event':
+        if (value.session_id === state.sessionID && (value.type === 'queue_paused' || value.type === 'context_blocked' || value.type === 'context_ready')) {
+          toast(value.progress, value.type === 'context_ready' ? 'success' : 'error');
+          refreshSoon('queue', refreshQueue);
+          refreshSoon('sessions', refreshSessions);
+        }
         if (value.type === 'usage' && value.provider_id && value.owner?.provider_id === value.provider_id && value.usage && state.workspace) {
           set('providerUsage', value.provider_id, reconcile({ connection: api.connection, workspaceID: state.workspace.id, owner: value.owner, revision: value.usage.revision ?? 0, digest: value.usage.digest ?? '', usage: value.usage.usage ?? undefined }));
         }
@@ -458,6 +466,8 @@ export function createCruxState() {
       const anchor = latest.length ? state.messageIDs.indexOf(latest[0].id) : -1;
       const kept = more && anchor > 0 ? state.messageIDs.slice(0, anchor) : [];
       batch(() => {
+        if (!kept.length) transcriptIndex.clear();
+        else for (const key of state.messageIDs.slice(anchor)) transcriptIndex.invalidate(key);
         latest.forEach(recordMessageError);
         set('messages', reconcile(Object.fromEntries([...kept.map(key => [key, unwrap(state.messages[key])]), ...latest.map(message => [message.id, message])])));
         set('messageIDs', [...kept, ...latest.map(message => message.id)]);
@@ -499,6 +509,7 @@ export function createCruxState() {
     const workspaceID = api.workspace?.id;
     const currentSelection = ++selection;
     const current = () => currentSelection === selection && workspaceID === api.workspace?.id;
+    transcriptIndex.clear();
     batch(() => { set('createdSessionID', created ? id : ''); set('currentSession', state.sessions.find(item => item.id === id)); set('sessionID', id); set('messageIDs', []); set('hasOlderMessages', false); set('messages', {}); set('queued', []); });
     history.replaceState(null, '', id ? `#session=${encodeURIComponent(id)}` : location.pathname);
     await api.selectSession(id);
@@ -932,7 +943,8 @@ export function createCruxState() {
       try { await api.release(); }
       catch (error) { scheduleReconnect(); throw error; }
       closeNotifications();
-      batch(() => { set('workspace', undefined); set('sessionID', ''); set('currentSession', undefined); set('queued', []); set('messages', {}); set('messageIDs', []); set('sessions', []); set('tasks', []); set('tasksError', ''); set('permission', null); set('question', null); });
+      transcriptIndex.clear();
+    batch(() => { set('workspace', undefined); set('sessionID', ''); set('currentSession', undefined); set('queued', []); set('messages', {}); set('messageIDs', []); set('sessions', []); set('tasks', []); set('tasksError', ''); set('permission', null); set('question', null); });
       await connect(false, path, dataDir, connection);
     } finally { switching = false; }
   }
@@ -948,7 +960,7 @@ export function createCruxState() {
   }
 
   return {
-    state, set, api, fail, attempt, toast, dismissToast, clearErrors, setNotifications, testNotification, connect, dispose, selectSession, newSession, send, chooseModel, selectedModel, setModelControl,
+    state, set, api, transcriptIndex, fail, attempt, toast, dismissToast, clearErrors, setNotifications, testNotification, connect, dispose, selectSession, newSession, send, chooseModel, selectedModel, setModelControl,
     refreshWorkspace, refreshSessions, refreshTasks, refreshPending, switchWorkspace, loadMessages, loadOlderMessages, setDeliveryMode, refreshQueue, clearQueue,
     updateSession, forkSession, archiveSession, rewind, rollback, runGoal, togglePlan, setInteractionMode, suggest, promptHistory, summarize, cancelRun, deleteSession, initializeProject,
   };

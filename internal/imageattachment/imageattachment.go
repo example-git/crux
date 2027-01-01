@@ -186,7 +186,7 @@ func Normalize(policy Policy, attachment message.Attachment) (message.Attachment
 	}
 	width, height := targetDimensions(config.Width, config.Height, policy)
 	if width != config.Width || height != config.Height {
-		decoded = imageutil.Resize(decoded, width, height)
+		decoded = imageutil.Downscale(decoded, width, height)
 	}
 	return encodeWithinPolicy(attachment, decoded, policy)
 }
@@ -226,9 +226,11 @@ func encodeWithinPolicy(attachment message.Attachment, value image.Image, policy
 	if outputMediaType == "image/jpeg" {
 		current := value
 		for {
+			input := jpegInput(current)
+			var output bytes.Buffer
 			for _, quality := range policy.QualitySteps {
-				var output bytes.Buffer
-				if err := jpeg.Encode(&output, current, &jpeg.Options{Quality: quality}); err != nil {
+				output.Reset()
+				if err := jpeg.Encode(&output, input, &jpeg.Options{Quality: quality}); err != nil {
 					return message.Attachment{}, err
 				}
 				if policy.MaxRawBytes == 0 || output.Len() <= policy.MaxRawBytes {
@@ -242,7 +244,7 @@ func encodeWithinPolicy(attachment message.Attachment, value image.Image, policy
 			if bounds.Dx() <= 1 && bounds.Dy() <= 1 {
 				break
 			}
-			current = imageutil.Resize(current, max(1, bounds.Dx()*policy.ResizePercent/100), max(1, bounds.Dy()*policy.ResizePercent/100))
+			current = imageutil.Downscale(current, max(1, bounds.Dx()*policy.ResizePercent/100), max(1, bounds.Dy()*policy.ResizePercent/100))
 		}
 	} else {
 		current := value
@@ -261,7 +263,7 @@ func encodeWithinPolicy(attachment message.Attachment, value image.Image, policy
 			if bounds.Dx() <= 1 && bounds.Dy() <= 1 {
 				break
 			}
-			current = imageutil.Resize(current, max(1, bounds.Dx()*policy.ResizePercent/100), max(1, bounds.Dy()*policy.ResizePercent/100))
+			current = imageutil.Downscale(current, max(1, bounds.Dx()*policy.ResizePercent/100), max(1, bounds.Dy()*policy.ResizePercent/100))
 		}
 	}
 	return message.Attachment{}, fmt.Errorf("image cannot be reduced below the provider payload limit")
@@ -306,7 +308,41 @@ func mimeForFormat(format string) string {
 	}
 }
 
+// JPEG's generic encoder boxes every NRGBA pixel. Its RGBA fast path reads
+// the same premultiplied RGB bytes. Keep the original for any further resize.
+func jpegInput(value image.Image) image.Image {
+	p, ok := value.(*image.NRGBA)
+	if !ok {
+		return value
+	}
+	if p.Opaque() {
+		return opaqueRGBA(p)
+	}
+	out := image.NewRGBA(p.Rect)
+	for y := p.Rect.Min.Y; y < p.Rect.Max.Y; y++ {
+		for x := p.Rect.Min.X; x < p.Rect.Max.X; x++ {
+			out.SetRGBA64(x, y, p.RGBA64At(x, y))
+		}
+	}
+	return out
+}
+
+// At full alpha the two layouts are identical. Encoders only read the view.
+func opaqueRGBA(p *image.NRGBA) *image.RGBA {
+	return &image.RGBA{Pix: p.Pix, Stride: p.Stride, Rect: p.Rect}
+}
+
 func flattenAlpha(value image.Image, mode string) image.Image {
+	switch p := value.(type) {
+	case *image.NRGBA:
+		if p.Opaque() {
+			return opaqueRGBA(p)
+		}
+	case *image.RGBA:
+		if p.Opaque() {
+			return p
+		}
+	}
 	background := color.White
 	if mode == "black" {
 		background = color.Black

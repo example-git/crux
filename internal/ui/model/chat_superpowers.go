@@ -7,7 +7,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
 	"github.com/example-git/crux/foundation/termbuf"
 	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/foundation/tuiloop"
@@ -77,11 +77,16 @@ func (m *UI) openChatSearchFromEditor(query string) tuiloop.Cmd {
 
 func (m *UI) clearChatSearch() {
 	m.chatSearchActive = false
+	m.chatSearchInput.SetValue("")
+	m.chatSearchInput.Blur()
+	m.clearChatSearchResults()
+}
+
+func (m *UI) clearChatSearchResults() {
+	m.pendingSearch = nil
 	m.chatSearchQuery = ""
 	m.chatSearchMatches = nil
 	m.chatSearchIdx = 0
-	m.chatSearchInput.SetValue("")
-	m.chatSearchInput.Blur()
 	m.chat.ClearSearchMatch()
 }
 
@@ -91,7 +96,7 @@ func nearestSearchMatchIndex(matches []chatSearchMatch, anchorItem, anchorLine i
 	}
 	chosen := -1
 	for i, match := range matches {
-		if match.itemIdx < anchorItem || (match.itemIdx == anchorItem && match.startLine <= anchorLine) {
+		if match.ItemIdx < anchorItem || (match.ItemIdx == anchorItem && match.Line <= anchorLine) {
 			chosen = i
 		}
 	}
@@ -102,18 +107,25 @@ func nearestSearchMatchIndex(matches []chatSearchMatch, anchorItem, anchorLine i
 }
 
 func (m *UI) updateChatSearch(query string) tuiloop.Cmd {
+	m.clearChatSearchResults()
 	m.chatSearchQuery = query
-	m.chatSearchMatches = m.chat.SearchMatches(query)
-	if len(m.chatSearchMatches) == 0 {
-		m.chatSearchIdx = 0
-		m.chat.ClearSearchMatch()
+	q := strings.ToLower(strings.TrimSpace(query))
+	if q == "" {
 		return nil
 	}
-	m.chatSearchIdx = nearestSearchMatchIndex(m.chatSearchMatches, m.chatSearchAnchorItem, m.chatSearchAnchorLine)
-	return m.focusChatSearchMatch(m.chatSearchIdx)
+	c := m.chat
+	n := c.list.Len()
+	if len(c.searchIndex) < n {
+		c.searchIndex = append(c.searchIndex, make([]searchEntry, n-len(c.searchIndex))...)
+	}
+	m.pendingSearch = &transcriptSearch{epoch: c.searchEpoch, width: c.searchWidth(), limit: n, query: q}
+	return m.continueTranscriptSearch()
 }
 
 func (m *UI) stepChatSearch(delta int) tuiloop.Cmd {
+	if m.chatSearchActive && m.chatSearchInput.Value() != m.chatSearchQuery {
+		return m.updateChatSearch(m.chatSearchInput.Value())
+	}
 	if len(m.chatSearchMatches) == 0 {
 		return nil
 	}
@@ -127,33 +139,19 @@ func (m *UI) focusChatSearchMatch(index int) tuiloop.Cmd {
 		return nil
 	}
 	match := m.chatSearchMatches[index]
-	if match.needsExpand && m.chat.ExpandItemForSearch(match.itemIdx) {
-		targetItem := match.itemIdx
-		targetOcc := match.occurrenceInItem
-		m.chatSearchMatches = m.chat.SearchMatches(m.chatSearchQuery)
-		if len(m.chatSearchMatches) == 0 {
-			m.chatSearchIdx = 0
-			m.chat.ClearSearchMatch()
-			return nil
+	if match.NeedsExpand && m.chat.ExpandItemForSearch(match.ItemIdx) {
+		// The expanded render already supplied the match coordinates.
+		first := index
+		for first > 0 && m.chatSearchMatches[first-1].ItemIdx == match.ItemIdx {
+			first--
 		}
-		found := -1
-		for i, candidate := range m.chatSearchMatches {
-			if candidate.itemIdx == targetItem && candidate.occurrenceInItem == targetOcc {
-				found = i
-				break
-			}
+		for i := first; i < len(m.chatSearchMatches) && m.chatSearchMatches[i].ItemIdx == match.ItemIdx; i++ {
+			m.chatSearchMatches[i].NeedsExpand = false
 		}
-		if found >= 0 {
-			index = found
-		} else if index >= len(m.chatSearchMatches) {
-			index = len(m.chatSearchMatches) - 1
-		}
-		m.chatSearchIdx = index
-		match = m.chatSearchMatches[index]
 	}
 	m.chat.SetSearchMatches(m.chatSearchMatches, index)
-	m.chat.SetSelected(match.itemIdx)
-	return m.chat.ScrollToItemLineAndAnimate(match.itemIdx, match.startLine)
+	m.chat.SetSelected(match.ItemIdx)
+	return m.chat.ScrollToItemLineAndAnimate(match.ItemIdx, match.Line)
 }
 
 func isChatSearchNextKey(msg tuiloop.KeyPressMsg, inputFocused bool) bool {
@@ -193,7 +191,9 @@ func (m *UI) drawChatSearchBar(scr termbuf.Screen, area termbuf.Rectangle) {
 	var status string
 	switch {
 	case strings.TrimSpace(m.chatSearchQuery) == "":
-		status = "type to search · esc cancel"
+		status = "enter search · esc cancel"
+	case m.pendingSearch != nil:
+		status = fmt.Sprintf("searching %d/%d · esc cancel", m.pendingSearch.next, m.pendingSearch.limit)
 	case len(m.chatSearchMatches) == 0:
 		status = "no matches · esc clear"
 	case m.chatSearchActive:
@@ -204,6 +204,16 @@ func (m *UI) drawChatSearchBar(scr termbuf.Screen, area termbuf.Rectangle) {
 	left := "/ " + m.chatSearchQuery
 	if m.chatSearchActive {
 		left = m.chatSearchInput.View()
+	}
+	scope := "tools on"
+	if m.chat.excludeToolsFromSearch {
+		scope = "tools off"
+	}
+	for _, hint := range []string{scope + " · Global Settings → Preferences", scope + " · Settings", scope} {
+		if ansi.StringWidth(status)+ansi.StringWidth(hint)+max(14, ansi.StringWidth(m.chatSearchQuery)+2)+6 <= area.Dx() {
+			status += " · " + hint
+			break
+		}
 	}
 	rightStyled := t.Resource.AdditionalText.Render(status)
 	availLeft := max(1, area.Dx()-termstyle.Width(rightStyled)-3)

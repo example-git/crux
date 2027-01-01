@@ -3,7 +3,7 @@ package chat
 import (
 	"strings"
 
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
 	"github.com/example-git/crux/foundation/mdrender"
 	"github.com/example-git/crux/internal/ui/common"
 )

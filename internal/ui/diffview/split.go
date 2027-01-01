@@ -4,7 +4,7 @@ import (
 	"slices"
 
 	"github.com/aymanbagabas/go-udiff"
-	"github.com/charmbracelet/x/exp/slice"
+	"github.com/example-git/crux/foundation/partition"
 )
 
 type splitHunk struct {
@@ -29,7 +29,7 @@ func hunkToSplit(h *udiff.Hunk) (sh splitHunk) {
 	for {
 		var ul udiff.Line
 		var ok bool
-		ul, lines, ok = slice.Shift(lines)
+		ul, lines, ok = partition.Shift(lines)
 		if !ok {
 			break
 		}
@@ -57,7 +57,7 @@ func hunkToSplit(h *udiff.Hunk) (sh splitHunk) {
 				switch l.Kind {
 				case udiff.Insert:
 					var ll udiff.Line
-					ll, lines, _ = slice.DeleteAt(lines, i)
+					ll, lines, _ = partition.DeleteAt(lines, i)
 					sl.after = &ll
 					break inner
 				case udiff.Equal:

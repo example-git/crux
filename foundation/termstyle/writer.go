@@ -6,12 +6,12 @@ import (
 	"io"
 	"os"
 
-	"github.com/charmbracelet/colorprofile"
+	"github.com/example-git/crux/foundation/spectrum"
 )
 
 // Writer is the default writer that prints to stdout, automatically
 // downsampling colors when necessary.
-var Writer = colorprofile.NewWriter(os.Stdout, os.Environ())
+var Writer = spectrum.NewWriter(os.Stdout, os.Environ())
 
 // Println to stdout, automatically downsampling colors when necessary, ending
 // with a trailing newline.
@@ -65,7 +65,7 @@ func Print(v ...any) (int, error) {
 //
 //	Fprint(os.Stderr, "I %s horchata pretty much all the time.\n", str)
 func Fprint(w io.Writer, v ...any) (int, error) {
-	return fmt.Fprint(colorprofile.NewWriter(w, os.Environ()), v...) //nolint:wrapcheck
+	return fmt.Fprint(spectrum.NewWriter(w, os.Environ()), v...) //nolint:wrapcheck
 }
 
 // Fprintln prints to the given writer, automatically downsampling colors when
@@ -79,7 +79,7 @@ func Fprint(w io.Writer, v ...any) (int, error) {
 //
 //	Fprintln(os.Stderr, str)
 func Fprintln(w io.Writer, v ...any) (int, error) {
-	return fmt.Fprintln(colorprofile.NewWriter(w, os.Environ()), v...) //nolint:wrapcheck
+	return fmt.Fprintln(spectrum.NewWriter(w, os.Environ()), v...) //nolint:wrapcheck
 }
 
 // Fprintf prints text to a writer, against the given format, automatically
@@ -93,7 +93,7 @@ func Fprintln(w io.Writer, v ...any) (int, error) {
 //
 //	Fprintf(os.Stderr, "I really love %s!\n", food)
 func Fprintf(w io.Writer, format string, v ...any) (int, error) {
-	return fmt.Fprintf(colorprofile.NewWriter(w, os.Environ()), format, v...) //nolint:wrapcheck
+	return fmt.Fprintf(spectrum.NewWriter(w, os.Environ()), format, v...) //nolint:wrapcheck
 }
 
 // Sprint returns a string for stdout, automatically downsampling colors when
@@ -109,7 +109,7 @@ func Fprintf(w io.Writer, format string, v ...any) (int, error) {
 //	str = Sprint(str)
 func Sprint(v ...any) string {
 	var buf bytes.Buffer
-	w := colorprofile.Writer{
+	w := spectrum.Writer{
 		Forward: &buf,
 		Profile: Writer.Profile,
 	}
@@ -130,7 +130,7 @@ func Sprint(v ...any) string {
 //	str = Sprintln(str)
 func Sprintln(v ...any) string {
 	var buf bytes.Buffer
-	w := colorprofile.Writer{
+	w := spectrum.Writer{
 		Forward: &buf,
 		Profile: Writer.Profile,
 	}
@@ -151,7 +151,7 @@ func Sprintln(v ...any) string {
 //	str = Sprintf("I really love %s!", str)
 func Sprintf(format string, v ...any) string {
 	var buf bytes.Buffer
-	w := colorprofile.Writer{
+	w := spectrum.Writer{
 		Forward: &buf,
 		Profile: Writer.Profile,
 	}

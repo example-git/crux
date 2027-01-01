@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/charmbracelet/colorprofile"
+	"github.com/example-git/crux/foundation/spectrum"
 	"github.com/example-git/crux/foundation/termbuf"
 	"github.com/stretchr/testify/require"
 )
@@ -31,7 +31,7 @@ func TestTerminalWidthGuardPreservesAdjacentCells(t *testing.T) {
 				}
 				var output bytes.Buffer
 				renderer := termbuf.NewTerminalRenderer(&output, []string{"TERM=xterm-256color"})
-				renderer.SetColorProfile(colorprofile.TrueColor)
+				renderer.SetColorProfile(spectrum.TrueColor)
 				renderer.SetFullscreen(fullscreen)
 				renderer.SetRelativeCursor(!fullscreen)
 				renderer.SetScrollOptim(true)

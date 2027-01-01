@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
 	"github.com/example-git/crux/foundation/termbuf"
 	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/foundation/tuiloop"
@@ -42,6 +42,7 @@ type agentDefinitionResultMsg struct {
 }
 
 type AgentDefinitions struct {
+	agentBrowser
 	com       *common.Common
 	help      help.Model
 	inputs    map[int]textinput.Model
@@ -93,6 +94,12 @@ func (*AgentDefinitions) ID() string {
 }
 
 func (d *AgentDefinitions) HandleMsg(msg tuiloop.Msg) Action {
+	if result, ok := msg.(agentFilesMsg); ok {
+		return d.finishFiles(result)
+	}
+	if d.browsing || d.editor != nil {
+		return d.handleBrowser(msg)
+	}
 	switch msg := msg.(type) {
 	case agentDefinitionResultMsg:
 		d.busy = false
@@ -119,7 +126,15 @@ func (d *AgentDefinitions) HandleMsg(msg tuiloop.Msg) Action {
 func (d *AgentDefinitions) handleKey(msg tuiloop.KeyPressMsg) Action {
 	fields := d.fields()
 	switch {
+	case msg.String() == "alt+i":
+		d.editor = newSettingsText(d.com, d.instructions)
+		return nil
 	case key.Matches(msg, d.keyMap.Close):
+		if d.filesLoaded {
+			d.browsing = true
+			d.lastError = ""
+			return nil
+		}
 		return ActionClose{}
 	case key.Matches(msg, d.keyMap.Save):
 		return d.save()
@@ -153,8 +168,11 @@ func (d *AgentDefinitions) handleKey(msg tuiloop.KeyPressMsg) Action {
 }
 
 func (d *AgentDefinitions) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
-	t := d.com.Styles
-	width := max(0, min(88, area.Dx()-t.Dialog.View.GetHorizontalBorderSize()))
+	if d.browsing || d.editor != nil {
+		return d.drawBrowser(scr, area)
+	}
+	t := paneStyles(scr, d.com.Styles)
+	width := max(0, area.Dx()-t.Dialog.View.GetHorizontalBorderSize())
 	innerWidth := max(0, width-t.Dialog.View.GetHorizontalFrameSize())
 	labelWidth := 14
 	inputWidth := max(1, innerWidth-labelWidth)
@@ -181,6 +199,7 @@ func (d *AgentDefinitions) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tui
 	rc := NewRenderContext(t, width)
 	rc.Title = "Create Agent Definition"
 	rc.TitleInfo = t.Dialog.SecondaryText.Render("Markdown preset")
+	rows = append(rows, "", t.Dialog.SecondaryText.Width(innerWidth).Render(agentFieldHelp[d.focus]), t.Dialog.TitleText.Render("Alt+I · Edit instructions"))
 	rc.AddPart(termstyle.JoinVertical(termstyle.Left, rows...))
 	rc.Help = renderDialogHelp(t, &d.help, d, innerWidth)
 	view := rc.Render()
@@ -368,12 +387,13 @@ func (d *AgentDefinitions) request() (proto.CreateAgentDefinitionRequest, error)
 		return proto.CreateAgentDefinitionRequest{}, errors.New("enable script configuration to use the script tool")
 	}
 	return proto.CreateAgentDefinitionRequest{
-		Scope:       d.scope,
-		Name:        name,
-		Description: description,
-		Model:       d.models[d.model],
-		Tools:       selectedTools,
-		Script:      script,
+		Instructions: d.instructions,
+		Scope:        d.scope,
+		Name:         name,
+		Description:  description,
+		Model:        d.models[d.model],
+		Tools:        selectedTools,
+		Script:       script,
 	}, nil
 }
 

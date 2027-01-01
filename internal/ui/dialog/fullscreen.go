@@ -5,7 +5,7 @@ import (
 	"image/color"
 	"strings"
 
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
 	"github.com/example-git/crux/foundation/termbuf"
 	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/foundation/tuiloop"
@@ -29,6 +29,9 @@ type PointerTargetDialog interface {
 // full-screen view.
 func (d *Overlay) HasFullScreenDialog() bool {
 	for _, dlg := range d.dialogs {
+		if _, i := settingsEditor(dlg); i >= 0 {
+			return true
+		}
 		if fs, ok := dlg.(FullScreenDialog); ok && fs.FullScreen() {
 			return true
 		}

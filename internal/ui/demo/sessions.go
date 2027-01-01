@@ -25,7 +25,7 @@ type sessionSource struct {
 	snapshots                  map[string]*model.Preview
 }
 
-func newSessionSource(project, initial string) (*sessionSource, error) {
+func newSessionSource(project, initial string, loadRuntime bool) (*sessionSource, error) {
 	s := &sessionSource{initial: initial, snapshots: map[string]*model.Preview{}}
 	if project == "" {
 		if initial != "" {
@@ -37,7 +37,21 @@ func newSessionSource(project, initial string) (*sessionSource, error) {
 	if err != nil {
 		return nil, err
 	}
-	path := filepath.Join(root, ".crux", "crux.db")
+	var dataDir string
+	if loadRuntime {
+		store, err := config.LoadPreview(root, "")
+		if err != nil {
+			return nil, fmt.Errorf("load preview project: %w", err)
+		}
+		s.runtimeConfig = store.Config()
+		dataDir = s.runtimeConfig.Options.DataDirectory
+	} else {
+		dataDir, err = config.CompletionDataDirectory(context.Background(), root, "")
+		if err != nil {
+			return nil, fmt.Errorf("resolve preview workspace: %w", err)
+		}
+	}
+	path := filepath.Join(dataDir, "crux.db")
 	info, err := os.Stat(path)
 	if err != nil {
 		return nil, fmt.Errorf("project database: %w", err)

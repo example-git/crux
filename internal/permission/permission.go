@@ -81,6 +81,29 @@ func IsSubagent(ctx context.Context) bool {
 	return subagent
 }
 
+// RunOverrides carries only submission-scoped authority across queue handoffs.
+// Keep a detachable agent's live flag rather than freezing its current value.
+type RunOverrides struct {
+	approved bool
+	detached bool
+	live     *atomic.Bool
+}
+
+func CaptureRunOverrides(ctx context.Context) RunOverrides {
+	detached, _ := ctx.Value(detachedAgentKey{}).(bool)
+	live, _ := ctx.Value(detachedAgentKey{}).(*atomic.Bool)
+	return RunOverrides{approved: runApproved(ctx), detached: detached, live: live}
+}
+
+// Apply masks both inherited overrides even when the submission has none.
+func (r RunOverrides) Apply(ctx context.Context) context.Context {
+	ctx = context.WithValue(ctx, runApprovalKey{}, r.approved)
+	if r.live != nil {
+		return context.WithValue(ctx, detachedAgentKey{}, r.live)
+	}
+	return context.WithValue(ctx, detachedAgentKey{}, r.detached)
+}
+
 func WithDetachedAgent(ctx context.Context) context.Context {
 	return context.WithValue(ctx, detachedAgentKey{}, true)
 }

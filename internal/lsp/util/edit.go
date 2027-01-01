@@ -7,11 +7,11 @@ import (
 	"sort"
 	"strings"
 
-	powernap "github.com/charmbracelet/x/powernap/pkg/lsp"
-	"github.com/charmbracelet/x/powernap/pkg/lsp/protocol"
+	"github.com/example-git/crux/foundation/liaison"
+	"github.com/example-git/crux/foundation/liaison/protocol"
 )
 
-func applyTextEdits(uri protocol.DocumentURI, edits []protocol.TextEdit, encoding powernap.OffsetEncoding) error {
+func applyTextEdits(uri protocol.DocumentURI, edits []protocol.TextEdit, encoding liaison.OffsetEncoding) error {
 	path, err := uri.Path()
 	if err != nil {
 		return fmt.Errorf("invalid URI: %w", err)
@@ -86,7 +86,7 @@ func applyTextEdits(uri protocol.DocumentURI, edits []protocol.TextEdit, encodin
 	return nil
 }
 
-func applyTextEdit(lines []string, edit protocol.TextEdit, encoding powernap.OffsetEncoding) ([]string, error) {
+func applyTextEdit(lines []string, edit protocol.TextEdit, encoding liaison.OffsetEncoding) ([]string, error) {
 	startLine := int(edit.Range.Start.Line)
 	endLine := int(edit.Range.End.Line)
 
@@ -100,16 +100,16 @@ func applyTextEdit(lines []string, edit protocol.TextEdit, encoding powernap.Off
 
 	var startChar, endChar int
 	switch encoding {
-	case powernap.UTF8:
+	case liaison.UTF8:
 		// UTF-8: Character offset is already a byte offset
 		startChar = int(edit.Range.Start.Character)
 		endChar = int(edit.Range.End.Character)
-	case powernap.UTF16:
+	case liaison.UTF16:
 		// UTF-16 (default): Convert to byte offset
 		startLineContent := lines[startLine]
 		endLineContent := lines[endLine]
-		startChar = powernap.PositionToByteOffset(startLineContent, edit.Range.Start.Character)
-		endChar = powernap.PositionToByteOffset(endLineContent, edit.Range.End.Character)
+		startChar = liaison.PositionToByteOffset(startLineContent, edit.Range.Start.Character)
+		endChar = liaison.PositionToByteOffset(endLineContent, edit.Range.End.Character)
 	default:
 		// UTF-32: Character offset is codepoint count, convert to byte offset
 		startLineContent := lines[startLine]
@@ -168,7 +168,7 @@ func applyTextEdit(lines []string, edit protocol.TextEdit, encoding powernap.Off
 }
 
 // applyDocumentChange applies a DocumentChange (create/rename/delete operations)
-func applyDocumentChange(change protocol.DocumentChange, encoding powernap.OffsetEncoding) error {
+func applyDocumentChange(change protocol.DocumentChange, encoding liaison.OffsetEncoding) error {
 	if change.CreateFile != nil {
 		path, err := change.CreateFile.URI.Path()
 		if err != nil {
@@ -266,7 +266,7 @@ func utf32ToByteOffset(lineText string, codepointOffset uint32) int {
 // ApplyWorkspaceEdit applies the given WorkspaceEdit to the filesystem.
 // The encoding parameter specifies the position encoding used by the LSP server
 // (UTF8, UTF16, or UTF32). This affects how character offsets are interpreted.
-func ApplyWorkspaceEdit(edit protocol.WorkspaceEdit, encoding powernap.OffsetEncoding) error {
+func ApplyWorkspaceEdit(edit protocol.WorkspaceEdit, encoding liaison.OffsetEncoding) error {
 	// Handle Changes field
 	for uri, textEdits := range edit.Changes {
 		if err := applyTextEdits(uri, textEdits, encoding); err != nil {

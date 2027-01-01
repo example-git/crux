@@ -10,7 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/charmbracelet/x/term"
+	"github.com/example-git/crux/foundation/outpost"
 	"github.com/example-git/crux/internal/redact"
 	"gopkg.in/natefinch/lumberjack.v2"
 )
@@ -49,7 +49,7 @@ func Setup(logFile string, debug bool, ws ...io.Writer) func() error {
 			if w == nil {
 				continue
 			}
-			if f, ok := w.(term.File); ok && term.IsTerminal(f.Fd()) {
+			if f, ok := w.(outpost.File); ok && outpost.IsTerminal(f.Fd()) {
 				handlers = append(handlers, redactingHandler{handler: slog.NewTextHandler(w, opts)})
 			} else {
 				handlers = append(handlers, redactingHandler{handler: slog.NewJSONHandler(w, opts)})

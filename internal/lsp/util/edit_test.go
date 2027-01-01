@@ -3,8 +3,8 @@ package util
 import (
 	"testing"
 
-	powernap "github.com/charmbracelet/x/powernap/pkg/lsp"
-	"github.com/charmbracelet/x/powernap/pkg/lsp/protocol"
+	"github.com/example-git/crux/foundation/liaison"
+	"github.com/example-git/crux/foundation/liaison/protocol"
 	"github.com/stretchr/testify/require"
 )
 
@@ -109,7 +109,7 @@ func TestPositionToByteOffset(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result := powernap.PositionToByteOffset(tt.lineText, tt.utf16Char)
+			result := liaison.PositionToByteOffset(tt.lineText, tt.utf16Char)
 			if result != tt.expected {
 				t.Errorf("PositionToByteOffset(%q, %d) = %d, want %d",
 					tt.lineText, tt.utf16Char, result, tt.expected)
@@ -245,7 +245,7 @@ func TestApplyTextEdit_UTF16(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result, err := applyTextEdit(tt.lines, tt.edit, powernap.UTF16)
+			result, err := applyTextEdit(tt.lines, tt.edit, liaison.UTF16)
 			if err != nil {
 				t.Fatalf("applyTextEdit failed: %v", err)
 			}
@@ -299,7 +299,7 @@ func TestApplyTextEdit_UTF8(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result, err := applyTextEdit(tt.lines, tt.edit, powernap.UTF8)
+			result, err := applyTextEdit(tt.lines, tt.edit, liaison.UTF8)
 			if err != nil {
 				t.Fatalf("applyTextEdit failed: %v", err)
 			}

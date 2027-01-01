@@ -42,6 +42,7 @@ type CustomProviderSpec struct {
 	ProviderID    string
 	BaseURL       string
 	RequireAPIKey bool
+	OAuth         *OAuthSpec
 	EnvVar        string // optional $ENV_VAR for openai-compat presets
 	ModelIDs      []string
 	ContextWindow int64
@@ -158,6 +159,9 @@ func MaterializeCustomBundle(destRoot string, spec CustomProviderSpec) (bundleDi
 
 	var manifestBytes []byte
 	if spec.Protocol == ProtocolOpenAICompat {
+		if spec.OAuth != nil {
+			return "", "", "", errors.New("OAuth needs a full provider protocol, not an OpenAI-compatible preset")
+		}
 		apiKey := ""
 		if spec.RequireAPIKey {
 			envVar := strings.TrimSpace(spec.EnvVar)
@@ -212,6 +216,11 @@ func MaterializeCustomBundle(destRoot string, spec CustomProviderSpec) (bundleDi
 		m, buildErr := buildNativeCustomManifest(pluginID, providerID, name, baseURL, parsed, spec.Protocol, spec.RequireAPIKey, models, ctxWindow, maxOut)
 		if buildErr != nil {
 			return "", "", "", buildErr
+		}
+		if spec.OAuth != nil {
+			if err := spec.OAuth.apply(&m); err != nil {
+				return "", "", "", err
+			}
 		}
 		manifestBytes, err = marshalStrictManifest(m)
 		if err != nil {

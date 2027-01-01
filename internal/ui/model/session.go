@@ -9,11 +9,9 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
 	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/foundation/tuiloop"
-	"github.com/example-git/crux/internal/agent"
-	"github.com/example-git/crux/internal/agent/tools"
 	"github.com/example-git/crux/internal/diff"
 	"github.com/example-git/crux/internal/fsext"
 	"github.com/example-git/crux/internal/history"
@@ -31,7 +29,7 @@ type loadSessionMsg struct {
 	workspaceID string
 	generation  uint64
 	messages    []message.Message
-	nested      map[string][]message.Message
+	previews    map[string]storedPreview
 	err         error
 	session     *session.Session
 	files       []SessionFile
@@ -105,41 +103,16 @@ func loadSessionCommand(ws workspace.Workspace, id string, generation uint64, se
 		if err != nil {
 			slog.Error("Failed to load read files for session", "error", err)
 		}
-		result.messages, result.err = ws.ListMessages(ctx, sessionID)
-		if result.err != nil {
-			return result
+		if store, ok := ws.(previewStore); ok {
+			result.previews = make(map[string]storedPreview)
+			result.err = store.VisitSessionMessages(ctx, sessionID, func(msg message.Message) {
+				result.messages = append(result.messages, detachPreviews(msg, result.previews))
+			})
+		} else {
+			result.messages, result.err = ws.ListMessages(ctx, sessionID)
 		}
-		result.nested = loadNestedSessionMessages(ctx, ws, result.messages)
 		return result
 	}
-}
-
-// Preload nested history under the same captured Workspace ID. Rendering only
-// consumes these returned messages; it performs no Workspace IO in Update.
-func loadNestedSessionMessages(ctx context.Context, ws workspace.Workspace, messages []message.Message) map[string][]message.Message {
-	result := map[string][]message.Message{}
-	queue := append([]message.Message(nil), messages...)
-	for len(queue) > 0 {
-		current := queue[0]
-		queue = queue[1:]
-		for _, call := range current.ToolCalls() {
-			if call.Name != agent.AgentToolName && call.Name != tools.AgenticFetchToolName {
-				continue
-			}
-			id := ws.CreateAgentToolSessionID(current.ID, call.ID)
-			if _, seen := result[id]; seen {
-				continue
-			}
-			result[id] = nil
-			nested, err := ws.ListMessages(ctx, id)
-			if err != nil {
-				continue
-			}
-			result[id] = nested
-			queue = append(queue, nested...)
-		}
-	}
-	return result
 }
 
 // reportCurrentSession returns a fire-and-forget tea.Cmd that

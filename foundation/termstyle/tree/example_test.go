@@ -3,7 +3,7 @@ package tree_test
 import (
 	"fmt"
 
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
 	"github.com/example-git/crux/foundation/termstyle/tree"
 )
 

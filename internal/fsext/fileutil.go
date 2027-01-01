@@ -12,7 +12,7 @@ import (
 
 	"github.com/bmatcuk/doublestar/v4"
 	"github.com/charlievieth/fastwalk"
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
 	"github.com/example-git/crux/internal/csync"
 	"github.com/example-git/crux/internal/home"
 )
@@ -102,7 +102,21 @@ func GlobGitignoreAwareCtx(ctx context.Context, pattern, cwd string, limit int) 
 	return globWithDoubleStar(ctx, pattern, cwd, limit, true)
 }
 
-func globWithDoubleStar(ctx context.Context, pattern, searchPath string, limit int, gitignore bool) ([]string, bool, error) {
+// GlobExcluding applies exclusions before limiting the result set.
+func GlobExcluding(ctx context.Context, pattern, cwd string, limit int, excludes []string) ([]string, bool, error) {
+	return globWithDoubleStar(ctx, pattern, cwd, limit, true, excludes...)
+}
+
+// MatchFileGlob matches slashless ripgrep globs against the basename at any depth.
+func MatchFileGlob(glob, path string) bool {
+	if !strings.Contains(glob, "/") {
+		path = filepath.Base(path)
+	}
+	matched, _ := doublestar.Match(strings.TrimPrefix(glob, "/"), filepath.ToSlash(path))
+	return matched
+}
+
+func globWithDoubleStar(ctx context.Context, pattern, searchPath string, limit int, gitignore bool, excludes ...string) ([]string, bool, error) {
 	// Normalize pattern to forward slashes on Windows so their config can use
 	// backslashes
 	pattern = filepath.ToSlash(pattern)
@@ -145,6 +159,11 @@ func globWithDoubleStar(ctx context.Context, pattern, searchPath string, limit i
 		// Normalize separators to forward slashes
 		relPath = filepath.ToSlash(relPath)
 
+		for _, glob := range excludes {
+			if MatchFileGlob(glob, relPath) {
+				return nil
+			}
+		}
 		// Check if path matches the pattern
 		matched, err := doublestar.Match(pattern, relPath)
 		if err != nil || !matched {

@@ -4,7 +4,7 @@ import (
 	"image/color"
 	"math"
 
-	"github.com/charmbracelet/x/exp/charmtone"
+	"github.com/example-git/crux/foundation/blacksite"
 	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/internal/ui/brand"
 	"github.com/example-git/crux/internal/ui/diffview"
@@ -145,7 +145,7 @@ func CharmtoneLight() Styles {
 	s.TaskPanel.Title = termstyle.NewStyle().Foreground(ink).Background(panelBackground).Bold(true)
 	s.TaskPanel.Metadata = termstyle.NewStyle().Foreground(inkMoreSubtle).Background(panelBackground)
 
-	ApplyBrandAccents(&s, s.Logo.TitleColorA, s.Logo.TitleColorB, charmtone.Charple)
+	ApplyBrandAccents(&s, s.Logo.TitleColorA, s.Logo.TitleColorB, blacksite.Charple)
 	return s
 }
 
@@ -154,77 +154,77 @@ func CharmtoneLight() Styles {
 func CharmtonePantera() Styles {
 	panelBackground := color.NRGBA{R: 0x18, G: 0x17, B: 0x1D, A: 0xFF}
 	s := quickStyle(quickStyleOpts{
-		primary:   charmtone.Charple,
-		secondary: charmtone.Dolly,
-		accent:    charmtone.Bok,
-		keyword:   charmtone.Blush,
+		primary:   blacksite.Charple,
+		secondary: blacksite.Dolly,
+		accent:    blacksite.Bok,
+		keyword:   blacksite.Blush,
 
-		fgBase:       charmtone.Sash,
-		fgMoreSubtle: charmtone.Squid,
-		fgSubtle:     charmtone.Smoke,
-		fgMostSubtle: charmtone.Oyster,
+		fgBase:       blacksite.Sash,
+		fgMoreSubtle: blacksite.Squid,
+		fgSubtle:     blacksite.Smoke,
+		fgMostSubtle: blacksite.Oyster,
 
-		onPrimary: charmtone.Butter,
+		onPrimary: blacksite.Butter,
 
-		bgBase:         charmtone.Pepper,
+		bgBase:         blacksite.Pepper,
 		bgLeastVisible: panelBackground,
-		bgLessVisible:  charmtone.Char,
-		bgMostVisible:  charmtone.Iron,
+		bgLessVisible:  blacksite.Char,
+		bgMostVisible:  blacksite.Iron,
 
-		separator: charmtone.Char,
+		separator: blacksite.Char,
 
-		destructive:       charmtone.Coral,
-		error:             charmtone.Sriracha,
-		warningSubtle:     charmtone.Zest,
-		warning:           charmtone.Mustard,
-		attention:         charmtone.Tang,
-		busy:              charmtone.Citron,
-		info:              charmtone.Malibu,
-		infoMoreSubtle:    charmtone.Sardine,
-		infoMostSubtle:    charmtone.Damson,
-		success:           charmtone.Julep,
-		successMoreSubtle: charmtone.Bok,
-		successMostSubtle: charmtone.Guac,
+		destructive:       blacksite.Coral,
+		error:             blacksite.Sriracha,
+		warningSubtle:     blacksite.Zest,
+		warning:           blacksite.Mustard,
+		attention:         blacksite.Tang,
+		busy:              blacksite.Citron,
+		info:              blacksite.Malibu,
+		infoMoreSubtle:    blacksite.Sardine,
+		infoMostSubtle:    blacksite.Damson,
+		success:           blacksite.Julep,
+		successMoreSubtle: blacksite.Bok,
+		successMostSubtle: blacksite.Guac,
 
 		// ANSI 16-color palette for remapping raw terminal output
 		// (e.g. bang-mode shell commands) onto legible Charmtone colors.
-		ansiBlack:   charmtone.BBQ,
-		ansiRed:     charmtone.Coral,
-		ansiGreen:   charmtone.Guac,
-		ansiYellow:  charmtone.Mustard,
-		ansiBlue:    charmtone.Charple,
-		ansiMagenta: charmtone.Dolly,
-		ansiCyan:    charmtone.Malibu,
-		ansiWhite:   charmtone.Smoke,
+		ansiBlack:   blacksite.BBQ,
+		ansiRed:     blacksite.Coral,
+		ansiGreen:   blacksite.Guac,
+		ansiYellow:  blacksite.Mustard,
+		ansiBlue:    blacksite.Charple,
+		ansiMagenta: blacksite.Dolly,
+		ansiCyan:    blacksite.Malibu,
+		ansiWhite:   blacksite.Smoke,
 
-		ansiBrightBlack:   charmtone.Iron,
-		ansiBrightRed:     charmtone.Tuna,
-		ansiBrightGreen:   charmtone.Julep,
-		ansiBrightYellow:  charmtone.Zest,
-		ansiBrightBlue:    charmtone.Guppy,
-		ansiBrightMagenta: charmtone.Blush,
-		ansiBrightCyan:    charmtone.Sardine,
-		ansiBrightWhite:   charmtone.Salt,
+		ansiBrightBlack:   blacksite.Iron,
+		ansiBrightRed:     blacksite.Tuna,
+		ansiBrightGreen:   blacksite.Julep,
+		ansiBrightYellow:  blacksite.Zest,
+		ansiBrightBlue:    blacksite.Guppy,
+		ansiBrightMagenta: blacksite.Blush,
+		ansiBrightCyan:    blacksite.Sardine,
+		ansiBrightWhite:   blacksite.Salt,
 	})
 
 	// Bang ! prompt overrides - use Salt/Hazy/Larple colors.
 	s.Editor.PromptBangIconFocused = s.Editor.PromptBangIconFocused.
-		Foreground(charmtone.Salt).
-		Background(charmtone.Hazy)
+		Foreground(blacksite.Salt).
+		Background(blacksite.Hazy)
 	s.Editor.PromptBangDotsFocused = s.Editor.PromptBangDotsFocused.
-		Foreground(charmtone.Hazy)
+		Foreground(blacksite.Hazy)
 	s.Editor.PromptBangDotsBlurred = s.Editor.PromptBangDotsBlurred.
-		Foreground(charmtone.Larple)
+		Foreground(blacksite.Larple)
 
 	// Shell bar/prompt overrides - use Charple/Iron/Hazy colors.
 	s.Messages.ShellBarFocused = s.Messages.ShellBarFocused.
-		BorderForeground(charmtone.Charple)
+		BorderForeground(blacksite.Charple)
 	s.Messages.ShellBarBlurred = s.Messages.ShellBarBlurred.
-		BorderForeground(charmtone.Iron)
+		BorderForeground(blacksite.Iron)
 	s.Messages.ShellPrompt = s.Messages.ShellPrompt.
-		Foreground(charmtone.Hazy)
+		Foreground(blacksite.Hazy)
 	s.Messages.ShellPromptBlurred = s.Messages.ShellPromptBlurred.
-		Foreground(charmtone.Hazy)
+		Foreground(blacksite.Hazy)
 
 	// Default Crux branding: dialogs and menus follow the logo gradient
 	// rather than the inherited Charmtone purple primary.
@@ -309,7 +309,7 @@ func contrastFg(background color.Color) color.Color {
 	// Perceived luminance weights in 16-bit channel space.
 	luminance := (299*r + 587*g + 114*b) / 1000
 	if luminance > 0x7FFF {
-		return charmtone.Pepper
+		return blacksite.Pepper
 	}
-	return charmtone.Butter
+	return blacksite.Butter
 }

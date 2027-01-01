@@ -64,13 +64,8 @@ func main() {
 	if exitCode, handled := compatibility.Dispatch(context.Background(), invocation); handled {
 		os.Exit(exitCode)
 	}
-	if os.Getenv("CRUX_PROFILE") != "" {
-		go func() {
-			slog.Info("Serving pprof at localhost:6060")
-			if httpErr := servePprof("localhost:6060"); httpErr != nil {
-				slog.Error("Failed to pprof listen", "error", httpErr)
-			}
-		}()
+	if profile := os.Getenv("CRUX_PROFILE"); profile != "" {
+		startPprof(profile)
 	}
 
 	cmd.Execute()

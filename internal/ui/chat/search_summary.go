@@ -7,7 +7,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
 	"github.com/example-git/crux/internal/agent/tools"
 	"github.com/example-git/crux/internal/fsext"
 	"github.com/example-git/crux/internal/message"
@@ -25,8 +25,11 @@ type searchSummaryMatch struct {
 
 func searchSummaryResult(sty *styles.Styles, params tools.SearchParams, result *message.ToolResult, workingDir string, width int, expanded bool) string {
 	content := strings.TrimSpace(summaryClean(result.Content))
-	if params.Mode == tools.SearchModeFiles {
+	if params.Mode == tools.SearchModeFiles || params.OutputMode == "files_with_matches" {
 		return searchFilesSummary(sty, content, workingDir, width, expanded)
+	}
+	if params.Multiline || params.Context > 0 || params.BeforeContext > 0 || params.AfterContext > 0 || params.OutputMode == "count" {
+		return summaryTextResult(sty, content, width, expanded)
 	}
 	lines := strings.Split(content, "\n")
 	if len(lines) < 2 || !strings.HasPrefix(lines[0], "Found ") {
@@ -56,6 +59,12 @@ func searchSummaryResult(sty *styles.Styles, params tools.SearchParams, result *
 	pattern := params.Pattern
 	if params.LiteralText {
 		pattern = regexp.QuoteMeta(pattern)
+	}
+	if params.WholeWord {
+		pattern = `\b(?:` + pattern + `)\b`
+	}
+	if params.IgnoreCase {
+		pattern = "(?i)" + pattern
 	}
 	var matcher *regexp.Regexp
 	if pattern != "" {

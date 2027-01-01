@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/aymanbagabas/go-udiff"
-	"github.com/charmbracelet/x/exp/golden"
+	"github.com/example-git/crux/foundation/golden"
 )
 
 func TestUdiff(t *testing.T) {

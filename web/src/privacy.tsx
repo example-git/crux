@@ -1,6 +1,6 @@
 import { createEffect, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
 import type { CruxState } from './state.ts';
-import { errorText, Icon, Modal, Row, Switch } from './ui.tsx';
+import { errorText, Icon, Row, Switch } from './ui.tsx';
 
 type Target = { path: string; label?: string; recursive: boolean; censor_images: boolean };
 type Policy = { scope: { kind: 'session'; session_id: string }; settings: { enabled: boolean; inherit?: boolean; censor_images?: boolean; targets: Target[] }; revision: number };
@@ -58,8 +58,9 @@ export function PathTranslation(props: { client: CruxState; close: () => void })
     } catch (reason) { if (current()) setError(`${errorText(reason)} Reload to see the current settings.`); }
     finally { if (current()) setBusy(false); }
   }
-  return <Modal title="Path privacy" subtitle="Replace real paths with stable aliases before they reach the model. Applies to this session." close={props.close} size="medium">
-    <div class="modal-body stack">
+  return <div class="settings-section">
+    <div class="section-head"><div><h2>Path Privacy</h2><p>Replace real paths with stable aliases before they reach the model. Applies to this session.</p></div></div>
+    <div class="stack">
       <Show when={error()}><p class="form-error" role="alert">{error()}</p></Show>
       <Show when={notice()}><p class="form-note" role="status">{notice()}</p></Show>
       <Show when={settings()} fallback={<p class="muted">{busy() ? 'Loading…' : 'Settings are unavailable.'}</p>}>
@@ -79,6 +80,6 @@ export function PathTranslation(props: { client: CruxState; close: () => void })
         </form>
       </Show>
     </div>
-    <footer class="modal-foot"><button onClick={() => void load()} disabled={busy()}>Reload</button><button disabled={busy() || !policy() || settings()?.inherit} onClick={() => { setPolicy(value => value && { ...value, settings: { inherit: true, enabled: false, targets: [] } }); setDirty(true); setNotice(''); setError(''); }}>Use inherited settings</button><span class="spacer" /><button onClick={props.close}>Close</button><button class="primary" disabled={busy() || !dirty()} onClick={() => void save()}>{busy() ? 'Saving…' : 'Save'}</button></footer>
-  </Modal>;
+    <footer class="actions"><button onClick={() => void load()} disabled={busy()}>Reload</button><button disabled={busy() || !policy() || settings()?.inherit} onClick={() => { setPolicy(value => value && { ...value, settings: { inherit: true, enabled: false, targets: [] } }); setDirty(true); setNotice(''); setError(''); }}>Use inherited settings</button><span class="spacer" /><button onClick={props.close}>Close</button><button class="primary" disabled={busy() || !dirty()} onClick={() => void save()}>{busy() ? 'Saving…' : 'Save'}</button></footer>
+  </div>;
 }

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
 	"github.com/example-git/crux/foundation/termbuf"
 	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/foundation/tuiloop"
@@ -117,10 +117,9 @@ type memoryTabState struct {
 	historyScroll  int
 	detailScroll   int
 
-	hoveredRow   int
-	rowSpans     []toolRowSpan
-	scopeSpans   []termbuf.Rectangle
-	subViewSpans []termbuf.Rectangle
+	hoveredRow int
+	rowSpans   []toolRowSpan
+	tabSpans   [memoryTabCount]termbuf.Rectangle
 }
 
 func (s *Settings) initMemoryState() {
@@ -477,6 +476,59 @@ func (s *Settings) memoryCapturingKeys() bool {
 	return s.mem.inputMode != memoryInputNone || s.mem.confirmKind != memoryConfirmNone
 }
 
+const (
+	memoryTabUser = iota
+	memoryTabProject
+	memoryTabConflicts
+	memoryTabHistory
+	memoryTabCount
+)
+
+func (s *Settings) activeMemoryTab() int {
+	switch s.mem.view {
+	case memoryViewConflicts:
+		return memoryTabConflicts
+	case memoryViewHistory:
+		return memoryTabHistory
+	}
+	if s.mem.scope == automemory.ScopeProject {
+		return memoryTabProject
+	}
+	return memoryTabUser
+}
+
+func (s *Settings) selectMemoryTab(tab int) Action {
+	switch tab {
+	case memoryTabUser:
+		s.mem.scope, s.mem.view = automemory.ScopeUser, memoryViewTopics
+	case memoryTabProject:
+		s.mem.scope, s.mem.view = automemory.ScopeProject, memoryViewTopics
+	case memoryTabConflicts:
+		s.mem.view = memoryViewConflicts
+		if len(s.activeMemoryOverview().Conflicts) == 0 && s.totalMemoryConflicts() > 0 {
+			s.toggleMemoryScope()
+		}
+	case memoryTabHistory:
+		s.mem.view = memoryViewHistory
+	}
+	return s.memorySelectionChanged()
+}
+
+func (s *Settings) toggleMemoryScope() {
+	if s.mem.scope == automemory.ScopeUser {
+		s.mem.scope = automemory.ScopeProject
+	} else {
+		s.mem.scope = automemory.ScopeUser
+	}
+}
+
+func (s *Settings) memorySelectionChanged() Action {
+	s.mem.detailScroll = 0
+	s.mem.hoveredRow = -1
+	s.clampMemoryCursors()
+	return s.wrapMemoryPrefetch()
+}
+
 func (s *Settings) handleMemoryKey(press tuiloop.KeyPressMsg) Action {
 	if s.mem.confirmKind != memoryConfirmNone {
 		return s.handleMemoryConfirmKey(press)
@@ -487,29 +539,22 @@ func (s *Settings) handleMemoryKey(press tuiloop.KeyPressMsg) Action {
 
 	switch press.String() {
 	case "g":
-		if s.mem.scope == automemory.ScopeUser {
-			s.mem.scope = automemory.ScopeProject
-		} else {
-			s.mem.scope = automemory.ScopeUser
-		}
-		s.mem.detailScroll = 0
-		s.clampMemoryCursors()
-		return s.wrapMemoryPrefetch()
+		s.toggleMemoryScope()
+		return s.memorySelectionChanged()
 	case "v":
-		s.mem.view = (s.mem.view + 1) % 3
-		s.mem.detailScroll = 0
-		if s.mem.view == memoryViewConflicts && len(s.activeMemoryOverview().Conflicts) == 0 {
-			other := automemory.ScopeProject
-			if s.mem.scope == automemory.ScopeProject {
-				other = automemory.ScopeUser
-			}
-			if (other == automemory.ScopeProject && len(s.mem.projectOverview.Conflicts) > 0) ||
-				(other == automemory.ScopeUser && len(s.mem.userOverview.Conflicts) > 0) {
-				s.mem.scope = other
-			}
+		switch s.mem.view {
+		case memoryViewTopics:
+			return s.selectMemoryTab(memoryTabConflicts)
+		case memoryViewConflicts:
+			return s.selectMemoryTab(memoryTabHistory)
+		default:
+			s.mem.view = memoryViewTopics
+			return s.memorySelectionChanged()
 		}
-		s.clampMemoryCursors()
-		return s.wrapMemoryPrefetch()
+	case "right":
+		return s.selectMemoryTab((s.activeMemoryTab() + 1) % memoryTabCount)
+	case "left":
+		return s.selectMemoryTab((s.activeMemoryTab() + memoryTabCount - 1) % memoryTabCount)
 	case "r":
 		s.mem.loading = true
 		return ActionCmd{Cmd: s.loadMemoryCmd()}
@@ -892,22 +937,9 @@ func (s *Settings) handleMemoryHover(x, y int) {
 
 func (s *Settings) handleMemoryClick(x, y int) Action {
 	pt := image.Pt(x, y)
-	scopes := []automemory.Scope{automemory.ScopeUser, automemory.ScopeProject}
-	for i, r := range s.mem.scopeSpans {
-		if !r.Empty() && pt.In(r) && i < len(scopes) {
-			s.mem.scope = scopes[i]
-			s.mem.detailScroll = 0
-			s.clampMemoryCursors()
-			return s.wrapMemoryPrefetch()
-		}
-	}
-	views := []memorySubView{memoryViewTopics, memoryViewConflicts, memoryViewHistory}
-	for i, r := range s.mem.subViewSpans {
-		if !r.Empty() && pt.In(r) && i < len(views) {
-			s.mem.view = views[i]
-			s.mem.detailScroll = 0
-			s.clampMemoryCursors()
-			return s.wrapMemoryPrefetch()
+	for i, r := range s.mem.tabSpans {
+		if pt.In(r) {
+			return s.selectMemoryTab(i)
 		}
 	}
 	for _, span := range s.mem.rowSpans {
@@ -929,12 +961,7 @@ func (s *Settings) handleMemoryClick(x, y int) Action {
 
 func (s *Settings) memoryPointerAt(x, y int) bool {
 	pt := image.Pt(x, y)
-	for _, r := range s.mem.scopeSpans {
-		if !r.Empty() && pt.In(r) {
-			return true
-		}
-	}
-	for _, r := range s.mem.subViewSpans {
+	for _, r := range s.mem.tabSpans {
 		if !r.Empty() && pt.In(r) {
 			return true
 		}
@@ -957,7 +984,7 @@ func (s *Settings) drawMemoryTab(innerWidth, bodyHeight, originX, bodyY int) str
 	userLabel := fmt.Sprintf("User (%d)", len(s.mem.userOverview.Entries))
 	projLabel := fmt.Sprintf("Project (%d/%d)", len(s.mem.projectOverview.Entries), automemory.ProjectMemorySlots)
 	activeOv := s.activeMemoryOverview()
-	topicsLabel := fmt.Sprintf("Topics (%d)", len(activeOv.Entries))
+	active := s.activeMemoryTab()
 	conflictsCount := len(activeOv.Conflicts)
 	conflictsLabel := fmt.Sprintf("Conflicts (%d)", conflictsCount)
 	if total := s.totalMemoryConflicts(); total > conflictsCount {
@@ -965,6 +992,13 @@ func (s *Settings) drawMemoryTab(innerWidth, bodyHeight, originX, bodyY int) str
 	}
 	historyLabel := fmt.Sprintf("History (%d)", len(s.memoryHistoryRows()))
 
+	labels := [memoryTabCount]string{userLabel, projLabel, conflictsLabel, historyLabel}
+	if ansi.StringWidth(strings.Join(labels[:], " "))+2*memoryTabCount > innerWidth {
+		labels = [memoryTabCount]string{"User", "Project", "Conflicts", "History"}
+		if innerWidth < 38 {
+			labels = [memoryTabCount]string{"User", "Proj", "Issues", "Log"}
+		}
+	}
 	pillX := originX
 	renderPill := func(label string, active, warn bool) (string, termbuf.Rectangle) {
 		var r string
@@ -982,23 +1016,14 @@ func (s *Settings) drawMemoryTab(innerWidth, bodyHeight, originX, bodyY int) str
 		return r, rect
 	}
 
-	uPill, uRect := renderPill(userLabel, s.mem.scope == automemory.ScopeUser, false)
-	pPill, pRect := renderPill(projLabel, s.mem.scope == automemory.ScopeProject, false)
-	s.mem.scopeSpans = []termbuf.Rectangle{uRect, pRect}
-
-	pillX += 2
-	tPill, tRect := renderPill(topicsLabel, s.mem.view == memoryViewTopics, false)
-	cPill, cRect := renderPill(conflictsLabel, s.mem.view == memoryViewConflicts, s.totalMemoryConflicts() > 0)
-	hPill, hRect := renderPill(historyLabel, s.mem.view == memoryViewHistory, false)
-	s.mem.subViewSpans = []termbuf.Rectangle{tRect, cRect, hRect}
-
-	controlsLine := ansi.Truncate(
-		uPill+" "+pPill+" "+t.Dialog.SecondaryText.Padding(0, 0).Render("│")+" "+tPill+" "+cPill+" "+hPill,
-		innerWidth, "…",
-	)
-
-	var headerParts []string
-	headerParts = append(headerParts, controlsLine)
+	var pills [memoryTabCount]string
+	for i, label := range labels {
+		pills[i], s.mem.tabSpans[i] = renderPill(label, active == i, i == memoryTabConflicts && s.totalMemoryConflicts() > 0)
+	}
+	headerParts := []string{ansi.Truncate(strings.Join(pills[:], " "), innerWidth, "…")}
+	if s.mem.view != memoryViewTopics {
+		headerParts = append(headerParts, wrapPaneStyle(innerWidth, t.Dialog.SecondaryText, fmt.Sprintf("Scope: %s · g to switch", s.mem.scope)))
+	}
 	if s.mem.inputMode != memoryInputNone {
 		prefix := "Filter: "
 		switch s.mem.inputMode {
@@ -1039,6 +1064,17 @@ func (s *Settings) drawMemoryTab(innerWidth, bodyHeight, originX, bodyY int) str
 	return termstyle.JoinVertical(termstyle.Left, headerBlock, twoPane)
 }
 
+func (s *Settings) memoryListRow(width, index, cursor int, text string) string {
+	style := s.com.Styles.Dialog.NormalItem
+	if index == cursor {
+		style = s.com.Styles.Dialog.SelectedItem
+	} else if index == s.mem.hoveredRow {
+		style = style.Underline(true)
+	}
+	inner := max(0, width-style.GetHorizontalFrameSize())
+	return style.Width(width).MaxWidth(width).Render(ansi.Truncate(menuText(text), inner, "…"))
+}
+
 func (s *Settings) drawMemoryTopicsView(leftW, rightW, listH, originX, listY int) (string, string) {
 	t := s.com.Styles
 	entries := s.filteredMemoryEntries()
@@ -1072,17 +1108,10 @@ func (s *Settings) drawMemoryTopicsView(leftW, rightW, listH, originX, listY int
 			if name == "" {
 				name = e.File
 			}
-			line := ansi.Truncate(fmt.Sprintf(" %s %s%s%s", pin, warn, name, suffix), max(6, leftW), "…")
+			line := fmt.Sprintf(" %s %s%s%s", pin, warn, name, suffix)
 			rowY := listY + (i - s.mem.topicScroll)
 			s.mem.rowSpans = append(s.mem.rowSpans, toolRowSpan{rowIdx: i, rect: image.Rect(originX, rowY, originX+leftW, rowY+1)})
-			switch i {
-			case s.mem.topicCursor:
-				leftLines = append(leftLines, t.Dialog.SelectedItem.Width(leftW).Render(line))
-			case s.mem.hoveredRow:
-				leftLines = append(leftLines, t.Dialog.NormalItem.Underline(true).Width(leftW).Render(line))
-			default:
-				leftLines = append(leftLines, t.Dialog.NormalItem.Width(leftW).Render(line))
-			}
+			leftLines = append(leftLines, s.memoryListRow(leftW, i, s.mem.topicCursor, line))
 		}
 	}
 
@@ -1145,7 +1174,7 @@ func (s *Settings) drawMemoryTopicsView(leftW, rightW, listH, originX, listY int
 	}
 	rightLines = append(rightLines,
 		"",
-		wrapPaneStyle(rightW, t.Dialog.SecondaryText, "Keys: e/enter edit in $EDITOR · p pin · w applies_to · m move scope · d delete · n new · / filter · g scope · v view · [/] scroll"),
+		wrapPaneStyle(rightW, t.Dialog.SecondaryText, "Keys: e/enter edit in $EDITOR · p pin · w applies_to · m move scope · d delete · n new · / filter · g scope · ←/→ tabs · [/] scroll"),
 	)
 	return strings.Join(leftLines, "\n"), s.clipDetailScroll(rightLines, listH)
 }
@@ -1166,17 +1195,10 @@ func (s *Settings) drawMemoryConflictsView(leftW, rightW, listH, originX, listY 
 		end := min(len(conflicts), s.mem.conflictScroll+listH)
 		for i := s.mem.conflictScroll; i < end; i++ {
 			c := conflicts[i]
-			line := ansi.Truncate(fmt.Sprintf(" ⚠ %s (%s)", strings.Join(c.Files, " vs "), c.Source), max(6, leftW), "…")
+			line := fmt.Sprintf(" ⚠ %s (%s)", strings.Join(c.Files, " vs "), c.Source)
 			rowY := listY + (i - s.mem.conflictScroll)
 			s.mem.rowSpans = append(s.mem.rowSpans, toolRowSpan{rowIdx: i, rect: image.Rect(originX, rowY, originX+leftW, rowY+1)})
-			switch i {
-			case s.mem.conflictCursor:
-				leftLines = append(leftLines, t.Dialog.SelectedItem.Width(leftW).Render(line))
-			case s.mem.hoveredRow:
-				leftLines = append(leftLines, t.Dialog.NormalItem.Underline(true).Width(leftW).Render(line))
-			default:
-				leftLines = append(leftLines, t.Dialog.NormalItem.Width(leftW).Render(line))
-			}
+			leftLines = append(leftLines, s.memoryListRow(leftW, i, s.mem.conflictCursor, line))
 		}
 	}
 
@@ -1215,7 +1237,7 @@ func (s *Settings) drawMemoryConflictsView(leftW, rightW, listH, originX, listY 
 	}
 	rightLines = append(rightLines,
 		"",
-		wrapPaneStyle(rightW, t.Dialog.SecondaryText, "Keys: a keep A · b keep B · m merge in $EDITOR · w narrow user applies_to · x dismiss · g scope · v view · [/] scroll"),
+		wrapPaneStyle(rightW, t.Dialog.SecondaryText, "Keys: a keep A · b keep B · m merge in $EDITOR · w narrow user applies_to · x dismiss · g scope · ←/→ tabs · [/] scroll"),
 	)
 	return strings.Join(leftLines, "\n"), s.clipDetailScroll(rightLines, listH)
 }
@@ -1236,17 +1258,10 @@ func (s *Settings) drawMemoryHistoryView(leftW, rightW, listH, originX, listY in
 			if r.revertOf != "" {
 				action = "revert"
 			}
-			line := ansi.Truncate(fmt.Sprintf(" %s  %-6s %-7s %s", r.when.Local().Format("01-02 15:04"), memorySourceBadge(r.source), action, r.change.File), max(6, leftW), "…")
+			line := fmt.Sprintf(" %s  %-6s %-7s %s", r.when.Local().Format("01-02 15:04"), memorySourceBadge(r.source), action, r.change.File)
 			rowY := listY + (i - s.mem.historyScroll)
 			s.mem.rowSpans = append(s.mem.rowSpans, toolRowSpan{rowIdx: i, rect: image.Rect(originX, rowY, originX+leftW, rowY+1)})
-			switch i {
-			case s.mem.historyCursor:
-				leftLines = append(leftLines, t.Dialog.SelectedItem.Width(leftW).Render(line))
-			case s.mem.hoveredRow:
-				leftLines = append(leftLines, t.Dialog.NormalItem.Underline(true).Width(leftW).Render(line))
-			default:
-				leftLines = append(leftLines, t.Dialog.NormalItem.Width(leftW).Render(line))
-			}
+			leftLines = append(leftLines, s.memoryListRow(leftW, i, s.mem.historyCursor, line))
 		}
 	}
 
@@ -1284,7 +1299,7 @@ func (s *Settings) drawMemoryHistoryView(leftW, rightW, listH, originX, listY in
 	}
 	rightLines = append(rightLines,
 		"",
-		wrapPaneStyle(rightW, t.Dialog.SecondaryText, "Keys: u/enter revert selected change · g scope · v view · r refresh · [/] scroll"),
+		wrapPaneStyle(rightW, t.Dialog.SecondaryText, "Keys: u/enter revert selected change · g scope · ←/→ tabs · r refresh · [/] scroll"),
 	)
 	return strings.Join(leftLines, "\n"), s.clipDetailScroll(rightLines, listH)
 }

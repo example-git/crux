@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
 	"github.com/example-git/crux/foundation/termbuf"
 	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/foundation/tuiloop"
@@ -1453,6 +1453,10 @@ func (d *ServerConnections) tabActionBar() string {
 
 // Draw implements [Dialog].
 func (d *ServerConnections) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
+	return d.drawConnections(scr, area, false)
+}
+
+func (d *ServerConnections) drawConnections(scr termbuf.Screen, area termbuf.Rectangle, embedded bool) *tuiloop.Cursor {
 	t := d.styles
 	g := fullScreenGeometry(area)
 	title := common.DialogTitle(t, "Server & Connections", g.innerWidth, t.Dialog.TitleGradFromColor, t.Dialog.TitleGradToColor)
@@ -1460,6 +1464,12 @@ func (d *ServerConnections) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tu
 	tabY := g.originY + termstyle.Height(title)
 	tabBar, spans := renderFullScreenTabs(t, serverConnTabLabels, int(d.tab), d.hoveredTab, g.innerWidth, g.originX, tabY)
 	d.tabSpans = spans
+	if embedded {
+		d.tabSpans = nil
+		tabBar = common.DialogTitle(t, strings.TrimPrefix(serverConnTabLabels[d.tab], fmt.Sprintf("%d ", d.tab+1)), g.innerWidth, t.Dialog.TitleGradFromColor, t.Dialog.TitleGradToColor)
+		title = ""
+		tabY = g.originY
+	}
 
 	divider := fullScreenDivider(t, g.innerWidth)
 
@@ -1508,7 +1518,11 @@ func (d *ServerConnections) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tu
 
 	bodyBox := termstyle.NewStyle().Width(g.innerWidth).Height(bodyHeight).MaxHeight(bodyHeight).Render(body)
 
-	content := termstyle.JoinVertical(termstyle.Left, title, tabBar, divider, banner, bodyBox, actionBar, helpLine)
+	header := tabBar
+	if !embedded {
+		header = termstyle.JoinVertical(termstyle.Left, title, tabBar)
+	}
+	content := termstyle.JoinVertical(termstyle.Left, header, divider, banner, bodyBox, actionBar, helpLine)
 	drawFullScreenView(scr, area, t.Background, g.padX, g.padY, content)
 	return nil
 }

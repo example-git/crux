@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
 	"github.com/example-git/crux/foundation/termbuf"
 	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/config"
@@ -32,7 +32,7 @@ func TestCodebaseIndexShortcutOpensDialog(t *testing.T) {
 		ui.textarea.SetValue("keep this draft")
 		cmd := ui.handleKeyPressMsg(tuiloop.KeyPressMsg{Code: 'i', Mod: tuiloop.ModCtrl})
 		require.NotNil(t, cmd)
-		require.True(t, ui.dialog.ContainsDialog(dialog.CodebaseIndexID))
+		require.True(t, ui.dialog.ContainsDialog(dialog.WorkspaceSettingsID))
 		require.Equal(t, "keep this draft", ui.textarea.Value())
 		require.Nil(t, ui.openCodebaseIndexDialog())
 	}

@@ -21,7 +21,6 @@ import (
 	anthropicprovider "github.com/example-git/crux/foundation/providers/anthropic"
 	"github.com/example-git/crux/foundation/providers/openai"
 	"github.com/example-git/crux/internal/config"
-	"github.com/example-git/crux/internal/csync"
 	"github.com/example-git/crux/internal/imageattachment"
 	"github.com/example-git/crux/internal/message"
 	codexresponses "github.com/example-git/crux/internal/oauth/codex/responses"
@@ -223,7 +222,7 @@ func makeTestTodos(n int) []session.Todo {
 }
 
 func TestQueuedPromptsListExposesOnlySubmissionMetadata(t *testing.T) {
-	sa := &sessionAgent{messageQueue: csync.NewMap[string, []SessionAgentCall]()}
+	sa, _ := newStreamTestAgent(t)
 	sa.messageQueue.Set("session", []SessionAgentCall{{
 		SubmissionID: "submission-id",
 		Prompt:       "queued prompt",
@@ -231,6 +230,34 @@ func TestQueuedPromptsListExposesOnlySubmissionMetadata(t *testing.T) {
 	}})
 
 	require.Equal(t, []QueuedPrompt{{SubmissionID: "submission-id", Prompt: "queued prompt"}}, sa.QueuedPromptsList("session"))
+}
+
+func TestQueueSnapshotsDuringDequeue(t *testing.T) {
+	sa, _ := newStreamTestAgent(t)
+	const count = 128
+	queue := make([]SessionAgentCall, count)
+	for i := range queue {
+		queue[i] = SessionAgentCall{SessionID: "session", Prompt: fmt.Sprint(i)}
+	}
+	sa.messageQueue.Set("session", queue)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		mu := sa.sessionMu("session")
+		for range count {
+			mu.Lock()
+			sa.takeNextCallLocked("session", false)
+			mu.Unlock()
+		}
+	}()
+	for range count {
+		snapshot := sa.QueuedPromptsList("session")
+		for i, prompt := range snapshot {
+			require.Equal(t, fmt.Sprint(count-len(snapshot)+i), prompt.Prompt)
+		}
+	}
+	<-done
+	require.Empty(t, sa.QueuedPromptsList("session"))
 }
 
 func TestAuxiliaryStreamCallUsesAttemptedModelRuntime(t *testing.T) {
@@ -1582,11 +1609,43 @@ func TestWorkaroundProviderMediaLimitationsAgesToolImagesByUserTurns(t *testing.
 
 		result, err := agent.workaroundProviderMediaLimitations(messages, largeModel)
 		require.NoError(t, err)
-		require.Equal(t, fantasy.MessageRoleUser, result[1].Role)
-		require.Zero(t, imageCount(result[1]))
-		marker, ok := fantasy.AsMessagePart[fantasy.TextPart](result[1].Content[1])
+		require.Len(t, result, len(messages))
+		require.Equal(t, fantasy.MessageRoleTool, result[0].Role)
+		tool, ok := fantasy.AsMessagePart[fantasy.ToolResultPart](result[0].Content[0])
 		require.True(t, ok)
-		require.Equal(t, omittedImageHistoryMessage, marker.Text)
+		require.Equal(t, "call_1", tool.ToolCallID)
+		require.Equal(t, fantasy.ToolResultOutputContentText{Text: omittedImageHistoryMessage}, tool.Output)
+	})
+
+	t.Run("without user turns only the last three image batches are decoded", func(t *testing.T) {
+		old := fantasy.ToolResultPart{
+			ToolCallID: "old",
+			Output: fantasy.ToolResultOutputContentMedia{
+				MediaType: "image/png", Data: "!invalid base64!", Text: "old sheet",
+			},
+		}
+		messages := []fantasy.Message{{Role: fantasy.MessageRoleTool, Content: []fantasy.MessagePart{old}}}
+		next := fantasy.Message{Role: fantasy.MessageRoleAssistant, Content: []fantasy.MessagePart{fantasy.TextPart{Text: "next"}}}
+		for range 3 {
+			messages = append(messages, next, toolMessage(), toolMessage())
+		}
+		messages = append(messages, next, fantasy.Message{
+			Role: fantasy.MessageRoleTool,
+			Content: []fantasy.MessagePart{fantasy.ToolResultPart{
+				ToolCallID: "done", Output: fantasy.ToolResultOutputContentText{Text: "done"},
+			}},
+		})
+
+		result, err := agent.workaroundProviderMediaLimitations(messages, largeModel)
+		require.NoError(t, err)
+		require.Equal(t, old, messages[0].Content[0])
+		require.Len(t, result, len(messages)+3)
+		tool, ok := fantasy.AsMessagePart[fantasy.ToolResultPart](result[0].Content[0])
+		require.True(t, ok)
+		require.Equal(t, fantasy.ToolResultOutputContentText{Text: "old sheet\n\n" + omittedImageHistoryMessage}, tool.Output)
+		for _, index := range []int{4, 8, 12} {
+			require.Equal(t, 2, imageCount(result[index]))
+		}
 	})
 }
 

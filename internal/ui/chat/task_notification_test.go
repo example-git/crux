@@ -3,7 +3,7 @@ package chat
 import (
 	"testing"
 
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
 	"github.com/example-git/crux/internal/message"
 	"github.com/example-git/crux/internal/ui/styles"
 	"github.com/stretchr/testify/require"

@@ -51,6 +51,14 @@ type MCPResourceContents struct {
 	Blob        []byte   `json:"blob,omitempty"`
 }
 
+func (b *Backend) SettingsMenu(ctx context.Context, id string) (config.SettingsDocument, error) {
+	ws, err := b.GetWorkspace(id)
+	if err != nil {
+		return config.SettingsDocument{}, err
+	}
+	return ws.Cfg.SettingsMenu()
+}
+
 // SetConfigField sets a key/value pair in the config file for the
 // given scope.
 func (b *Backend) SetConfigField(workspaceID string, scope config.Scope, key string, value any) error {

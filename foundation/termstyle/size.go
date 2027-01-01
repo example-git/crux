@@ -3,7 +3,7 @@ package termstyle
 import (
 	"strings"
 
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
 )
 
 // Width returns the cell width of characters in the string. ANSI sequences are

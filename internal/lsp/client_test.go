@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/charmbracelet/x/powernap/pkg/lsp/protocol"
+	"github.com/example-git/crux/foundation/liaison/protocol"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/csync"
 	"github.com/example-git/crux/internal/env"
@@ -24,14 +24,14 @@ func TestClient(t *testing.T) {
 		Env:       map[string]string{},
 	}
 
-	// Test creating a powernap client - this will likely fail with echo
+	// Test creating a liaison client - this will likely fail with echo
 	// but we can still test the basic structure
 	client, err := New("test", cfg, config.NewShellVariableResolver(env.NewFromMap(map[string]string{
 		"THE_CMD": "echo",
 	})), ".", false)
 	if err != nil {
 		// Expected to fail with echo command, skip the rest
-		t.Skipf("Powernap client creation failed as expected with dummy command: %v", err)
+		t.Skipf("Liaison client creation failed as expected with dummy command: %v", err)
 		return
 	}
 

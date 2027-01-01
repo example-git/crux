@@ -26,8 +26,8 @@ import (
 // SendMessage validates and accepts a prompt for the workspace's agent,
 // then dispatches the run on a goroutine bound to the workspace context.
 // By default it returns immediately. WaitForAdmission waits until the native
-// user message is persisted or admission fails, but never waits for the LLM
-// turn to complete. The run's lifetime is owned by the workspace, not by the
+// user message is persisted, context recovery defers it (ErrContextPending),
+// or admission fails. The run's lifetime is owned by the workspace, not by the
 // caller. Later errors reach observers through the agent event channels.
 //
 // SendMessage returns synchronously when the request cannot be accepted:
@@ -324,30 +324,31 @@ func (b *Backend) runAgent(ws *Workspace, coordinator agent.Coordinator, msg pro
 	if resolveAdmission != nil && err != nil {
 		resolveAdmission(err)
 	}
-	if err == nil || errors.Is(err, context.Canceled) {
+	if err == nil {
 		return
 	}
 
-	eventRunID := msg.RunID
-	if eventRunID == "" {
-		eventRunID = msg.MessageRunID
+	complete := notify.RunComplete{SessionID: msg.SessionID, RunID: msg.RunID, Cancelled: errors.Is(err, context.Canceled)}
+	if !complete.Cancelled {
+		complete.Error = err.Error()
+		eventRunID := msg.RunID
+		if eventRunID == "" {
+			eventRunID = msg.MessageRunID
+		}
+		ws.AgentNotifications().Publish(pubsub.CreatedEvent, notify.Notification{
+			SessionID: msg.SessionID,
+			RunID:     eventRunID,
+			Type:      notify.TypeAgentError,
+			Message:   complete.Error,
+		})
 	}
-	ws.AgentNotifications().Publish(pubsub.CreatedEvent, notify.Notification{
-		SessionID: msg.SessionID,
-		RunID:     eventRunID,
-		Type:      notify.TypeAgentError,
-		Message:   err.Error(),
-	})
 
+	// Preparation can be canceled before the session agent owns completion.
 	if msg.RunID == "" || agent.RunCompletePublished(ctx) {
 		return
 	}
 	if rc := ws.RunCompletions(); rc != nil {
-		rc.PublishMustDeliver(ctx, pubsub.UpdatedEvent, notify.RunComplete{
-			SessionID: msg.SessionID,
-			RunID:     msg.RunID,
-			Error:     err.Error(),
-		})
+		rc.PublishMustDeliver(ctx, pubsub.UpdatedEvent, complete)
 	}
 }
 
@@ -404,6 +405,14 @@ func (b *Backend) UpdateAgent(ctx context.Context, workspaceID string, expected 
 	}
 
 	return ws.UpdateAgentModel(ctx, expected)
+}
+
+func (b *Backend) AgentFiles(workspaceID string, request proto.AgentFilesRequest) ([]proto.AgentFile, error) {
+	ws, err := b.GetWorkspace(workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	return agent.AgentFiles(ws.Path, ws.Cfg.Config(), request)
 }
 
 func (b *Backend) CreateAgentDefinition(workspaceID string, request proto.CreateAgentDefinitionRequest) (string, error) {

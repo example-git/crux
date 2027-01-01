@@ -314,15 +314,49 @@ func newTestBackgroundAgentManagerWithStore(t *testing.T, workspaceID string, ba
 	return manager, err
 }
 
+func TestSubagentLimitChangesCountExistingSlots(t *testing.T) {
+	dir := t.TempDir()
+	first, err := newBackgroundAgentAdmission(dir, 0)
+	require.NoError(t, err)
+	peer, err := newBackgroundAgentAdmission(dir, 0)
+	require.NoError(t, err)
+	limit := 0
+	peer.currentLimit = func() (int, error) { return limit, nil }
+	var releases []func()
+	for range 6 {
+		release, err := first.acquire(t.Context())
+		require.NoError(t, err)
+		releases = append(releases, release)
+	}
+	for _, release := range releases[:4] {
+		release()
+	}
+	t.Cleanup(releases[4])
+	t.Cleanup(releases[5])
+	limit = 2
+	_, err = peer.acquire(t.Context())
+	require.ErrorContains(t, err, "capacity reached")
+	limit = 3
+	release, err := peer.acquire(t.Context())
+	require.NoError(t, err)
+	t.Cleanup(release)
+	_, err = peer.acquire(t.Context())
+	require.ErrorContains(t, err, "capacity reached")
+	limit = 0
+	release, err = peer.acquire(t.Context())
+	require.NoError(t, err)
+	t.Cleanup(release)
+}
+
 func TestBackgroundAgentManagerAdmissionCapacityIsAtomic(t *testing.T) {
-	admission, err := newBackgroundAgentAdmission(t.TempDir(), 16)
+	const limit = 8
+	admission, err := newBackgroundAgentAdmission(t.TempDir(), limit)
 	require.NoError(t, err)
 	manager, err := newBackgroundAgentManager("workspace", nil, nil, admission)
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		manager.StopAll(context.Background())
 	})
-	manager.maxActive = 8
 	type reservation struct {
 		task *BackgroundAgentTask
 		err  error
@@ -335,7 +369,7 @@ func TestBackgroundAgentManagerAdmissionCapacityIsAtomic(t *testing.T) {
 		}()
 	}
 
-	admitted := make([]*BackgroundAgentTask, 0, manager.maxActive)
+	admitted := make([]*BackgroundAgentTask, 0, limit)
 	for range 32 {
 		result := <-results
 		if result.err != nil {
@@ -344,8 +378,8 @@ func TestBackgroundAgentManagerAdmissionCapacityIsAtomic(t *testing.T) {
 		}
 		admitted = append(admitted, result.task)
 	}
-	require.Len(t, admitted, manager.maxActive)
-	require.Equal(t, manager.maxActive, manager.ActiveCount())
+	require.Len(t, admitted, limit)
+	require.Equal(t, limit, manager.ActiveCount())
 	for _, backgroundTask := range admitted {
 		manager.FailReservation(backgroundTask, errors.New("test cleanup"))
 	}
@@ -828,10 +862,16 @@ func TestBackgroundAgentManagerStopAndLost(t *testing.T) {
 		info, err := manager.Stop(t.Context(), backgroundTask.ID)
 		require.NoError(t, err)
 		require.Equal(t, managedtask.StatusLost, info.State.Status)
+		active := manager.ActiveCount()
 		close(release)
-		require.Eventually(t, func() bool {
-			return backgroundTask.Info().State.Status == managedtask.StatusLost
-		}, time.Second, 10*time.Millisecond)
+		require.Equal(t, 1, active, "a lost worker still occupies its slot until it returns")
+		select {
+		case <-backgroundTask.executionDone:
+		case <-time.After(time.Second):
+			t.Fatal("late worker did not exit")
+		}
+		require.Zero(t, manager.ActiveCount())
+		require.Equal(t, managedtask.StatusLost, backgroundTask.Info().State.Status)
 	})
 }
 

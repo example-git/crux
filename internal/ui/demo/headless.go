@@ -11,8 +11,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/charmbracelet/x/ansi"
 	"github.com/dop251/goja"
+	"github.com/example-git/crux/foundation/ansi"
 	"github.com/example-git/crux/internal/ui/model"
 	resvg "github.com/kanrichan/resvg-go"
 	"golang.org/x/image/font/gofont/gomono"

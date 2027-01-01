@@ -3,7 +3,7 @@ package termstyle
 import (
 	"strings"
 
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
 )
 
 // Perform text alignment. If the string is multi-lined, we also make all lines

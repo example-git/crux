@@ -6,7 +6,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/charmbracelet/x/term"
+	"github.com/example-git/crux/foundation/outpost"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/connection"
 	"github.com/example-git/crux/internal/daemon"
@@ -44,7 +44,7 @@ back up and reset global user configuration files (crux.json/cruxrc) under
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		if !serverResetForce {
 			input, ok := cmd.InOrStdin().(*os.File)
-			if !ok || !term.IsTerminal(input.Fd()) {
+			if !ok || !outpost.IsTerminal(input.Fd()) {
 				return errors.New("server reset requires confirmation; rerun with --force in non-interactive use")
 			}
 			prompt := "Reset server configuration (service, mTLS identity, authorized clients & revocation history)? [y/N] "

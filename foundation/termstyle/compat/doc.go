@@ -10,12 +10,13 @@
 //	import (
 //		"os"
 //
-//		"github.com/charmbracelet/colorprofile"
+//		"github.com/example-git/crux/foundation/spectrum"
+//		"github.com/example-git/crux/foundation/termstyle"
 //		"github.com/example-git/crux/foundation/termstyle/compat"
 //	)
 //
 //	func init() {
-//		compat.Writer = colorprofile.NewWriter(os.Stderr, os.Environ())
+//		compat.Writer = spectrum.NewWriter(os.Stderr, os.Environ())
 //		compat.HasDarkBackground, _ = termstyle.HasDarkBackground(os.Stdin, os.Stderr)
 //	}
 package compat

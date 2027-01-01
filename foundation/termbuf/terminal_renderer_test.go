@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/charmbracelet/colorprofile"
+	"github.com/example-git/crux/foundation/spectrum"
 )
 
 func TestSimpleRendererOutput(t *testing.T) {
@@ -81,27 +81,27 @@ func TestInlineRendererOutput(t *testing.T) {
 func TestRendererColorProfile(t *testing.T) {
 	tests := []struct {
 		name     string
-		profile  colorprofile.Profile
+		profile  spectrum.Profile
 		env      []string
-		expected colorprofile.Profile
+		expected spectrum.Profile
 	}{
 		{
 			name:     "truecolor",
-			profile:  colorprofile.TrueColor,
+			profile:  spectrum.TrueColor,
 			env:      []string{"COLORTERM=truecolor"},
-			expected: colorprofile.TrueColor,
+			expected: spectrum.TrueColor,
 		},
 		{
 			name:     "256 color",
-			profile:  colorprofile.ANSI256,
+			profile:  spectrum.ANSI256,
 			env:      []string{"TERM=xterm-256color"},
-			expected: colorprofile.ANSI256,
+			expected: spectrum.ANSI256,
 		},
 		{
 			name:     "16 color",
-			profile:  colorprofile.ANSI,
+			profile:  spectrum.ANSI,
 			env:      []string{"TERM=xterm"},
-			expected: colorprofile.ANSI,
+			expected: spectrum.ANSI,
 		},
 	}
 
@@ -1021,12 +1021,12 @@ func TestRendererTextAttributes(t *testing.T) {
 func TestRendererColorDownsampling(t *testing.T) {
 	tests := []struct {
 		name    string
-		profile colorprofile.Profile
+		profile spectrum.Profile
 	}{
-		{"TrueColor", colorprofile.TrueColor},
-		{"ANSI256", colorprofile.ANSI256},
-		{"ANSI", colorprofile.ANSI},
-		{"Ascii", colorprofile.Ascii},
+		{"TrueColor", spectrum.TrueColor},
+		{"ANSI256", spectrum.ANSI256},
+		{"ANSI", spectrum.ANSI},
+		{"Ascii", spectrum.Ascii},
 	}
 
 	for _, tt := range tests {
@@ -1062,7 +1062,7 @@ func TestRendererColorDownsampling(t *testing.T) {
 func TestRendererPhantomCursor(t *testing.T) {
 	var buf bytes.Buffer
 	r := NewTerminalRenderer(&buf, []string{"TERM=xterm-256color"})
-	r.SetColorProfile(colorprofile.TrueColor)
+	r.SetColorProfile(spectrum.TrueColor)
 
 	r.SetFullscreen(true) // Use fullscreen rendering optimizations
 	r.SetRelativeCursor(false)

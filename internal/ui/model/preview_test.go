@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
 )
 
 func TestPreviewUsesProductionViewWithDummyModels(t *testing.T) {
@@ -25,6 +25,50 @@ func TestPreviewUsesProductionViewWithDummyModels(t *testing.T) {
 		}
 		if frame.Content != p.ui.View().Content {
 			t.Fatal("preview must return unmodified UI.View content")
+		}
+	}
+}
+
+func TestPreviewSettingsTabClicks(t *testing.T) {
+	p, err := NewPreview()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ modal, label, target string }{
+		{"settings", "3 Context", "settings-summarization"},
+		{"settings-summarization", "Memory", "settings-memory"},
+		{"instructions", "Memory", "settings-memory"},
+		{"provider-studio", "Accounts", "settings-accounts"},
+		{"workspace-settings-index", "Tools & Permissions", "workspace-settings-tools"},
+		{"workspace-settings-tools", "Permissions", "workspace-settings-permissions"},
+		{"workspace-settings-tools", "Codebase Index", "workspace-settings-index"},
+	} {
+		o := PreviewOptions{Cols: 160, Rows: 45, Model: "dummy-coder", Example: "all", Scenario: "working", Modal: tc.modal}
+		frame, err := p.Render(o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for y, line := range strings.Split(ansi.Strip(frame.Content), "\n") {
+			if tc.label == "Permissions" && strings.Contains(line, "Tools & Permissions") {
+				continue
+			}
+			if i := strings.Index(line, tc.label); i >= 0 {
+				o.Click = &PreviewPoint{X: ansi.StringWidth(line[:i]), Y: y}
+				break
+			}
+		}
+		if o.Click == nil {
+			t.Fatalf("missing tab %s", tc.label)
+		}
+		clicked, err := p.Render(o)
+		if err != nil || clicked.SelectedModal != tc.target {
+			t.Fatalf("%s: got %q, %v", tc.label, clicked.SelectedModal, err)
+		}
+		o.Click = nil
+		o.Modal = clicked.SelectedModal
+		next, err := p.Render(o)
+		if err != nil || next.SelectedModal != tc.target {
+			t.Fatalf("redraw: %q, %v", next.SelectedModal, err)
 		}
 	}
 }

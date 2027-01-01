@@ -4,7 +4,7 @@ import (
 	"image/color"
 	"testing"
 
-	"github.com/charmbracelet/x/exp/charmtone"
+	"github.com/example-git/crux/foundation/blacksite"
 	"github.com/example-git/crux/foundation/termstyle"
 )
 
@@ -21,9 +21,9 @@ func TestDefaultButtonColorsUseNeutralContrast(t *testing.T) {
 	style := CharmtonePantera()
 
 	assertColorEqual(t, "blurred background", style.Button.Blurred.GetBackground(), style.PanelBackground)
-	assertColorEqual(t, "selected background", style.Button.Focused.GetBackground(), charmtone.Sash)
-	assertColorEqual(t, "selected foreground", style.Button.Focused.GetForeground(), charmtone.Pepper)
-	assertColorEqual(t, "hovered background", style.Button.Hovered.GetBackground(), charmtone.Iron)
+	assertColorEqual(t, "selected background", style.Button.Focused.GetBackground(), blacksite.Sash)
+	assertColorEqual(t, "selected foreground", style.Button.Focused.GetForeground(), blacksite.Pepper)
+	assertColorEqual(t, "hovered background", style.Button.Hovered.GetBackground(), blacksite.Iron)
 }
 
 func TestInputUsesChatBackgroundAndPanelsRemainRecessed(t *testing.T) {

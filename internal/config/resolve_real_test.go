@@ -396,7 +396,7 @@ func TestLSPConfig_ResolvedArgs_RealShell(t *testing.T) {
 // TestLSPConfig_ResolvedEnv_RealShell pins the LSP env contract:
 // success expands $VAR, failure wraps with the key name, and the
 // receiver map is never mutated. The shape is map[string]string
-// (not the MCP []string form) because powernap.ClientConfig.Environment
+// (not the MCP []string form) because liaison.ClientConfig.Environment
 // takes a map directly.
 func TestLSPConfig_ResolvedEnv_RealShell(t *testing.T) {
 	t.Parallel()

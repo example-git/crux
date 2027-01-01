@@ -1,6 +1,6 @@
 package tuiloop
 
-import "github.com/charmbracelet/colorprofile"
+import "github.com/example-git/crux/foundation/spectrum"
 
 // ColorProfileMsg is a message that describes the terminal's color profile.
 // This message is send to the program's update function when the program is
@@ -11,5 +11,5 @@ import "github.com/charmbracelet/colorprofile"
 // then cache the terminal's color profile and send a `ColorProfileMsg` to the
 // program's update function.
 type ColorProfileMsg struct {
-	colorprofile.Profile
+	spectrum.Profile
 }

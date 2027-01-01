@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/charmbracelet/x/term"
+	"github.com/example-git/crux/foundation/outpost"
 	"github.com/example-git/crux/internal/config"
 	cruxlog "github.com/example-git/crux/internal/log"
 	"github.com/example-git/crux/internal/server"
@@ -78,7 +78,7 @@ func runServer(cmd *cobra.Command, host string, workspaceRoots []string) error {
 		return fmt.Errorf("failed to load configuration: %v", err)
 	}
 	logFile := filepath.Join(config.GlobalCacheDir(), "server-"+safeHostName(hostURL), "crux.log")
-	if term.IsTerminal(os.Stderr.Fd()) {
+	if outpost.IsTerminal(os.Stderr.Fd()) {
 		cruxlog.Setup(logFile, debug, os.Stderr)
 	} else {
 		cruxlog.Setup(logFile, debug)

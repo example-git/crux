@@ -9,8 +9,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/charmbracelet/colorprofile"
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
+	"github.com/example-git/crux/foundation/spectrum"
 	"github.com/example-git/crux/foundation/termbuf"
 	"github.com/lucasb-eyer/go-colorful"
 )
@@ -27,7 +27,7 @@ type cursedRenderer struct {
 	term          string // the terminal type $TERM
 	width, height int
 	mu            sync.Mutex
-	profile       colorprofile.Profile
+	profile       spectrum.Profile
 	logger        termbuf.Logger
 	view          View
 	hardTabs      bool // whether to use hard tabs to optimize cursor movements
@@ -667,7 +667,7 @@ func reset(s *cursedRenderer) {
 }
 
 // setColorProfile implements renderer.
-func (s *cursedRenderer) setColorProfile(p colorprofile.Profile) {
+func (s *cursedRenderer) setColorProfile(p spectrum.Profile) {
 	s.mu.Lock()
 	s.profile = p
 	s.scr.SetColorProfile(p)

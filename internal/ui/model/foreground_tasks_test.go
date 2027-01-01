@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/charmbracelet/x/ansi"
 	fantasy "github.com/example-git/crux/foundation"
+	"github.com/example-git/crux/foundation/ansi"
 	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/agent/tools"
 	"github.com/example-git/crux/internal/app"

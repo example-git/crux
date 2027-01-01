@@ -12,6 +12,25 @@ import (
 	"github.com/example-git/crux/internal/providerregistry"
 )
 
+func (c *Client) SettingsMenu(ctx context.Context, id string) (config.SettingsDocument, error) {
+	var doc config.SettingsDocument
+	rsp, err := c.get(ctx, fmt.Sprintf("/workspaces/%s/config/menu", id), nil, nil)
+	if err != nil {
+		return doc, err
+	}
+	defer rsp.Body.Close()
+	if rsp.StatusCode != http.StatusOK {
+		return doc, fmt.Errorf("workspace settings unavailable: %s", rsp.Status)
+	}
+	if err := json.NewDecoder(rsp.Body).Decode(&doc); err != nil {
+		return doc, err
+	}
+	if doc.Version != config.SettingsVersion {
+		return doc, fmt.Errorf("unsupported workspace settings version %d", doc.Version)
+	}
+	return doc, nil
+}
+
 // SetConfigField sets a config key/value pair on the server.
 func (c *Client) SetConfigField(ctx context.Context, id string, scope config.Scope, key string, value any) error {
 	rsp, err := c.post(ctx, fmt.Sprintf("/workspaces/%s/config/set", id), nil, jsonBody(proto.ConfigSetRequest{

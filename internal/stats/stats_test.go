@@ -62,6 +62,14 @@ func TestCollectFromDataDirAndCollectAll(t *testing.T) {
 	require.Len(t, all.UsageByModel, 2)
 }
 
+func TestCollectAllCanceled(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	result, err := CollectAll(ctx, t.TempDir(), "")
+	require.ErrorIs(t, err, context.Canceled)
+	require.Nil(t, result)
+}
+
 func TestCollectFromMissingDataDirReturnsEmpty(t *testing.T) {
 	t.Parallel()
 	s, err := CollectFromDataDir(context.Background(), filepath.Join(t.TempDir(), "missing"))

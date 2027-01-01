@@ -605,6 +605,7 @@ func (c *coordinator) startManagedSubAgent(ctx context.Context, agentType string
 		if err != nil {
 			return nil, fmt.Errorf("initialize global background agent admission: %w", err)
 		}
+		c.backgroundAgents.setSubagentLimitSource(c.cfg.SubagentLimit)
 	}
 	if agentType == "" {
 		agentType = config.AgentTask
@@ -665,10 +666,8 @@ func (c *coordinator) backgroundAgentUsage(childSessionID string) managedtask.Ag
 		usage.CompletionTokens = persisted.CompletionTokens
 		usage.Cost = persisted.Cost
 	}
-	if messages, err := c.messages.List(context.Background(), childSessionID); err == nil {
-		for _, msg := range messages {
-			usage.ToolUseCount += len(msg.ToolCalls())
-		}
+	if count, err := c.messages.CountToolCalls(context.Background(), childSessionID); err == nil {
+		usage.ToolUseCount = count
 	}
 	return usage
 }

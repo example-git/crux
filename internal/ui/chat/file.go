@@ -8,6 +8,7 @@ import (
 	"github.com/example-git/crux/internal/agent/tools"
 	"github.com/example-git/crux/internal/fsext"
 	"github.com/example-git/crux/internal/message"
+	fimage "github.com/example-git/crux/internal/ui/image"
 	"github.com/example-git/crux/internal/ui/styles"
 )
 
@@ -33,7 +34,9 @@ func NewViewToolMessageItem(
 }
 
 // ViewToolRenderContext renders view tool messages.
-type ViewToolRenderContext struct{}
+type ViewToolRenderContext struct {
+	preview fimage.PreviewInfo
+}
 
 // RenderTool implements the [ToolRenderer] interface.
 func (v *ViewToolRenderContext) RenderTool(sty *styles.Styles, width int, opts *ToolRenderOpts) string {
@@ -71,8 +74,8 @@ func (v *ViewToolRenderContext) RenderTool(sty *styles.Styles, width int, opts *
 	}
 
 	// Handle image content.
-	if opts.Result.Data != "" && strings.HasPrefix(opts.Result.MIMEType, "image/") {
-		body := toolOutputImagePreviewContent(sty, opts.ToolCall.ID, opts.Result.Data, opts.Result.MIMEType, cappedWidth, opts.ExpandedContent)
+	if (opts.Result.Data != "" || v.preview.EncodedSize > 0) && strings.HasPrefix(opts.Result.MIMEType, "image/") {
+		body := toolOutputImagePreviewContent(sty, opts.ToolCall.ID, opts.Result.Data, opts.Result.MIMEType, cappedWidth, opts.ExpandedContent, opts.measureOnly, v.preview)
 		return joinToolParts(header, body)
 	}
 

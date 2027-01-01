@@ -20,8 +20,8 @@ import (
 	"sync"
 	"time"
 
-	powernapConfig "github.com/charmbracelet/x/powernap/pkg/config"
 	"github.com/example-git/crux/foundation/catalog"
+	liaisonconfig "github.com/example-git/crux/foundation/liaison/config"
 	"github.com/example-git/crux/internal/csync"
 	"github.com/example-git/crux/internal/discover"
 	"github.com/example-git/crux/internal/env"
@@ -168,7 +168,7 @@ func loadWithEnvironment(workingDir, dataDir string, debug bool, baseEnvironment
 		if !json.Valid(wsData) {
 			return nil, fmt.Errorf("invalid JSON in config file %s", store.workspacePath)
 		}
-		merged, mergeErr := loadFromBytes(append([][]byte{mustMarshalConfig(cfg)}, wsData))
+		merged, mergeErr := loadFromBytes(append([][]byte{mustMarshalConfig(cfg)}, workspacePreferences(wsData)))
 		if mergeErr == nil {
 			// Preserve defaults that setDefaults already applied.
 			dataDir := cfg.Options.DataDirectory
@@ -1146,29 +1146,29 @@ func (c *Config) setDefaultsFromEnvironment(workingDir, dataDir string, environm
 	return nil
 }
 
-// powernapDefaults caches the powernap default LSP server catalog. The
+// liaisonDefaults caches the liaison default LSP server catalog. The
 // catalog is static and immutable for the life of the process, but
 // building it (NewManager + LoadDefaults) is expensive and was previously
 // repeated on every config reload. We load it once and only ever read from
 // it via GetServer, so a shared instance is safe.
 var (
-	powernapDefaultsOnce sync.Once
-	powernapDefaults     *powernapConfig.Manager
+	liaisonDefaultsOnce sync.Once
+	liaisonDefaults     *liaisonconfig.Manager
 )
 
-func lspDefaultsManager() *powernapConfig.Manager {
-	powernapDefaultsOnce.Do(func() {
-		m := powernapConfig.NewManager()
+func lspDefaultsManager() *liaisonconfig.Manager {
+	liaisonDefaultsOnce.Do(func() {
+		m := liaisonconfig.NewManager()
 		// LoadDefaults only fails on malformed embedded defaults, which
 		// would be a build-time bug; treat the manager as usable either
 		// way so a transient error never wedges config loading.
 		_ = m.LoadDefaults()
-		powernapDefaults = m
+		liaisonDefaults = m
 	})
-	return powernapDefaults
+	return liaisonDefaults
 }
 
-// applyLSPDefaults applies default values from powernap to LSP configurations
+// applyLSPDefaults applies default values from liaison to LSP configurations
 func (c *Config) applyLSPDefaults() {
 	// Reuse the process-wide default catalog; building it per reload was a
 	// significant chunk of reload latency.
@@ -1176,7 +1176,7 @@ func (c *Config) applyLSPDefaults() {
 
 	// Apply defaults to each LSP configuration
 	for name, cfg := range c.LSP {
-		// Try to get defaults from powernap based on name or command name.
+		// Try to get defaults from liaison based on name or command name.
 		base, ok := configManager.GetServer(name)
 		if !ok {
 			base, ok = configManager.GetServer(cfg.Command)
@@ -1659,6 +1659,13 @@ func loadFromConfigPathsObserved(ctx context.Context, configPaths []string, over
 	}
 
 	basis.assignReadRoles(environment, "")
+	if basis != nil {
+		for i, path := range loaded {
+			if basis.roles[filepath.Clean(path)] == "project" {
+				configs[i] = workspacePreferences(configs[i])
+			}
+		}
+	}
 	cfg, err := loadFromBytes(configs)
 	if err != nil {
 		return nil, nil, err
@@ -1678,6 +1685,23 @@ func addTopLevelKeys(m map[string]map[string]bool, dir string, data []byte) {
 		keys[key.String()] = true
 		return true
 	})
+}
+
+var globalOnlyOptionKeys = [...]string{
+	"options.max_concurrent_subagents",
+	"options.disable_auto_summarize", "options.summarization_context_cap", "options.summarization_max_tokens",
+	"options.summarization_fast_mode", "options.codex_compaction_v2",
+}
+
+// Project files cannot override global concurrency or summary preferences.
+// Leave the original layer intact for provenance and unrelated writes.
+func workspacePreferences(data []byte) []byte {
+	for _, key := range globalOnlyOptionKeys {
+		if gjson.GetBytes(data, key).Exists() {
+			data, _ = sjson.DeleteBytes(data, key)
+		}
+	}
+	return data
 }
 
 func loadFromBytes(configs [][]byte) (*Config, error) {

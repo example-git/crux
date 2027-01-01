@@ -100,6 +100,14 @@ func (s workspaceSettings) SetProviderDisabled(id string, scope config.Scope, ow
 	return selected.SetProviderDisabled(scope, owner, disabled)
 }
 
+func (s workspaceSettings) SettingsMenu(ctx context.Context, id string) (config.SettingsDocument, error) {
+	selected, err := s.get(id)
+	if err != nil {
+		return config.SettingsDocument{}, err
+	}
+	return selected.SettingsMenu(ctx)
+}
+
 func (s workspaceSettings) SetConfigField(id string, scope config.Scope, key string, value any) error {
 	selected, err := s.get(id)
 	if err != nil {

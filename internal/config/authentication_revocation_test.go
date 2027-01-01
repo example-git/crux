@@ -112,7 +112,7 @@ func TestAuthenticationRevocationSurvivesUnrelatedReloadAndRetiresOnCredential(t
 	require.NoError(t, err)
 	store.setConfig(marked) // Only the forthcoming typed logout transaction publishes this marker in production.
 	selected := store.RuntimeSnapshot().AgentModelState()
-	require.NoError(t, store.SetConfigField(ScopeWorkspace, "options.disable_auto_summarize", true))
+	require.NoError(t, store.SetConfigField(ScopeWorkspace, "options.network_tracing", true))
 	require.ErrorIs(t, store.RuntimeSnapshot().AuthenticationRevocation("fixture"), ErrAuthenticationRevoked)
 	require.Equal(t, selected, store.RuntimeSnapshot().AgentModelState())
 	require.NoError(t, store.SetConfigField(ScopeWorkspace, "providers.fixture.api_key", "synthetic-replacement"))

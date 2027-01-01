@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
 	"github.com/example-git/crux/foundation/termbuf"
 	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/foundation/tuiloop"
@@ -119,9 +119,10 @@ func renderEditorFrameLine(width int, left, label, edge string, accent, textColo
 
 func fillSurfaceBackground(scr termbuf.Screen, area termbuf.Rectangle, background color.Color) {
 	area = area.Intersect(scr.Bounds())
+	var cell termbuf.Cell
 	for y := area.Min.Y; y < area.Max.Y; y++ {
 		for x := area.Min.X; x < area.Max.X; {
-			cell := termbuf.Cell{Content: " ", Width: 1}
+			cell = termbuf.Cell{Content: " ", Width: 1}
 			if existing := scr.CellAt(x, y); existing != nil && !existing.IsZero() {
 				cell = *existing
 			}

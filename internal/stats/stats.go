@@ -124,10 +124,13 @@ func CollectFromDataDir(ctx context.Context, dataDir string) (*Stats, error) {
 // centralized workspace database under workspacesRoot, and all entries in
 // projects.json (deduplicated by canonical DB path).
 func CollectAll(ctx context.Context, workspacesRoot, currentDataDir string) (*Stats, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	seen := make(map[string]struct{})
 	var dbPaths []string
 	addDir := func(dir string) {
-		if dir == "" {
+		if dir == "" || ctx.Err() != nil {
 			return
 		}
 		dbPath := filepath.Join(dir, "crux.db")
@@ -162,6 +165,9 @@ func CollectAll(ctx context.Context, workspacesRoot, currentDataDir string) (*St
 		}
 	}
 
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	remoteStats := loadRemoteRelayStats(workspacesRoot)
 	if len(dbPaths) == 0 {
 		if remoteStats == nil {
@@ -178,11 +184,16 @@ func CollectAll(ctx context.Context, workspacesRoot, currentDataDir string) (*St
 		results []*Stats
 	)
 	sem := make(chan struct{}, 8)
+collect:
 	for _, dbPath := range dbPaths {
+		select {
+		case <-ctx.Done():
+			break collect
+		case sem <- struct{}{}:
+		}
 		wg.Add(1)
 		go func(path string) {
 			defer wg.Done()
-			sem <- struct{}{}
 			defer func() { <-sem }()
 
 			conn, err := db.ConnectReadOnly(ctx, path)
@@ -201,6 +212,9 @@ func CollectAll(ctx context.Context, workspacesRoot, currentDataDir string) (*St
 		}(dbPath)
 	}
 	wg.Wait()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 
 	if remoteStats != nil {
 		results = append(results, remoteStats)

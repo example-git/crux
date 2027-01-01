@@ -251,7 +251,7 @@ func (s *service) Delete(ctx context.Context, id string) error {
 	}
 	defer tx.Rollback() //nolint:errcheck
 
-	qtx := s.q.WithTx(tx)
+	qtx := db.New(tx)
 
 	dbSession, err := qtx.GetSessionByID(ctx, id)
 	if err != nil {
@@ -282,7 +282,7 @@ func (s *service) DeleteSubtree(ctx context.Context, id string) ([]Session, erro
 	}
 	defer tx.Rollback() //nolint:errcheck
 
-	qtx := s.q.WithTx(tx)
+	qtx := db.New(tx)
 	root, err := qtx.GetSessionByID(ctx, id)
 	if err != nil {
 		return nil, err
@@ -737,7 +737,7 @@ func (s *service) Archive(ctx context.Context, id string) ([]Session, error) {
 	}
 	defer tx.Rollback() //nolint:errcheck
 
-	qtx := s.q.WithTx(tx)
+	qtx := db.New(tx)
 	root, err := qtx.GetSessionByID(ctx, id)
 	if err != nil {
 		return nil, err

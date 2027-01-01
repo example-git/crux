@@ -129,7 +129,9 @@ func wrapPeerEvent(ev any) (proto.PeerMessageType, any, error) {
 			owner := e.Payload.Owner
 			payload.Owner = &owner
 		}
-		if e.Payload.Message != "" {
+		if e.Payload.Type == notify.TypeQueuePaused || e.Payload.Type == notify.TypeContextBlocked || e.Payload.Type == notify.TypeContextReady {
+			payload.Progress = e.Payload.Message
+		} else if e.Payload.Message != "" {
 			payload.Error = errors.New(e.Payload.Message)
 		}
 		if e.Payload.Type == notify.TypeAgentError {
@@ -291,7 +293,9 @@ func wrapEvent(ev any) *pubsub.Payload {
 		}
 		// Carry any human-readable message across the wire; the client
 		// maps Error back into Notification.Message.
-		if e.Payload.Message != "" {
+		if e.Payload.Type == notify.TypeQueuePaused || e.Payload.Type == notify.TypeContextBlocked || e.Payload.Type == notify.TypeContextReady {
+			payload.Progress = e.Payload.Message
+		} else if e.Payload.Message != "" {
 			payload.Error = errors.New(e.Payload.Message)
 		}
 		if e.Payload.Type == notify.TypeAgentError {

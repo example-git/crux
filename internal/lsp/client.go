@@ -12,9 +12,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	powernap "github.com/charmbracelet/x/powernap/pkg/lsp"
-	"github.com/charmbracelet/x/powernap/pkg/lsp/protocol"
-	"github.com/charmbracelet/x/powernap/pkg/transport"
+	"github.com/example-git/crux/foundation/liaison"
+	"github.com/example-git/crux/foundation/liaison/protocol"
+	"github.com/example-git/crux/foundation/liaison/transport"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/csync"
 	"github.com/example-git/crux/internal/fsext"
@@ -30,7 +30,7 @@ type DiagnosticCounts struct {
 }
 
 type Client struct {
-	client *powernap.Client
+	client *liaison.Client
 	name   string
 	debug  bool
 
@@ -69,7 +69,7 @@ type Client struct {
 	serverState atomic.Value
 }
 
-// New creates a new LSP client using the powernap implementation.
+// New creates a new LSP client using the liaison implementation.
 func New(
 	name string,
 	cfg config.LSPConfig,
@@ -95,7 +95,7 @@ func New(
 	}
 	client.serverState.Store(StateStopped)
 
-	if err := client.createPowernapClient(); err != nil {
+	if err := client.createLiaisonClient(); err != nil {
 		return nil, err
 	}
 
@@ -115,7 +115,7 @@ func (c *Client) Initialize(ctx context.Context, workspaceDir string) (*protocol
 		return nil, fmt.Errorf("failed to initialize the lsp client: %w", err)
 	}
 
-	// Convert powernap capabilities to protocol capabilities
+	// Convert liaison capabilities to protocol capabilities
 	caps := c.client.GetCapabilities()
 	protocolCaps := protocol.ServerCapabilities{
 		TextDocumentSync: caps.TextDocumentSync,
@@ -153,7 +153,7 @@ func (c *Client) Shutdown() {
 }
 
 // GetOffsetEncoding returns the negotiated offset encoding for this client.
-func (c *Client) GetOffsetEncoding() powernap.OffsetEncoding {
+func (c *Client) GetOffsetEncoding() liaison.OffsetEncoding {
 	return c.client.GetOffsetEncoding()
 }
 
@@ -185,8 +185,8 @@ func (c *Client) Close(ctx context.Context) error {
 	}
 }
 
-// createPowernapClient creates a new powernap client with the current configuration.
-func (c *Client) createPowernapClient() error {
+// createLiaisonClient creates a new liaison client with the current configuration.
+func (c *Client) createLiaisonClient() error {
 	rootURI := string(protocol.URIFromPath(c.cwd))
 
 	command, err := c.resolver.ResolveValue(c.config.Command)
@@ -204,7 +204,7 @@ func (c *Client) createPowernapClient() error {
 		return fmt.Errorf("invalid lsp env: %w", err)
 	}
 
-	clientConfig := powernap.ClientConfig{
+	clientConfig := liaison.ClientConfig{
 		Command:     home.Long(command),
 		Args:        args,
 		RootURI:     rootURI,
@@ -219,12 +219,12 @@ func (c *Client) createPowernapClient() error {
 		},
 	}
 
-	powernapClient, err := powernap.NewClient(clientConfig)
+	liaisonClient, err := liaison.NewClient(clientConfig)
 	if err != nil {
 		return fmt.Errorf("failed to create lsp client: %w", err)
 	}
 
-	c.client = powernapClient
+	c.client = liaisonClient
 	return nil
 }
 
@@ -268,7 +268,7 @@ func (c *Client) Restart() error {
 	c.diagCountsCache = DiagnosticCounts{}
 	c.diagCountsVersion = 0
 
-	if err := c.createPowernapClient(); err != nil {
+	if err := c.createLiaisonClient(); err != nil {
 		return err
 	}
 
@@ -436,7 +436,7 @@ func (c *Client) OpenFile(ctx context.Context, filepath string) error {
 
 	// Notify the server about the opened document
 	if c.client != nil {
-		if err = c.client.NotifyDidOpenTextDocument(ctx, uri, string(powernap.DetectLanguage(filepath)), 1, string(content)); err != nil {
+		if err = c.client.NotifyDidOpenTextDocument(ctx, uri, string(liaison.DetectLanguage(filepath)), 1, string(content)); err != nil {
 			return err
 		}
 	}

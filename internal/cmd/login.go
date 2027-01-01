@@ -4,8 +4,8 @@ import (
 	"os"
 	"os/signal"
 
-	"github.com/charmbracelet/x/ansi"
-	"github.com/charmbracelet/x/term"
+	"github.com/example-git/crux/foundation/ansi"
+	"github.com/example-git/crux/foundation/outpost"
 	"github.com/example-git/crux/internal/clipboard"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/providerregistry"
@@ -42,7 +42,7 @@ crux login --force copilot
 		defer stop()
 		return runWorkspaceLogin(ctx, ws, args, force, cmd.InOrStdin(), cmd.OutOrStdout(), browser.OpenURL, func(code string) {
 			clipboard.WriteText(code)
-			if term.IsTerminal(os.Stderr.Fd()) {
+			if outpost.IsTerminal(os.Stderr.Fd()) {
 				seq := ansi.SetSystemClipboard(code)
 				if os.Getenv("TMUX") != "" && len(seq) <= 65536 {
 					seq += ansi.TmuxPassthrough(seq)

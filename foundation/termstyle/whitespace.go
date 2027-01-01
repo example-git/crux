@@ -3,7 +3,7 @@ package termstyle
 import (
 	"strings"
 
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
 )
 
 // whitespace is a whitespace renderer.

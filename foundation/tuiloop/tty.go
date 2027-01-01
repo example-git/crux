@@ -5,7 +5,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/charmbracelet/x/term"
+	"github.com/example-git/crux/foundation/outpost"
 	"github.com/example-git/crux/foundation/termbuf"
 )
 
@@ -40,12 +40,12 @@ func (p *Program) restoreTerminalState() error {
 // restoreInput restores the tty input to its original state.
 func (p *Program) restoreInput() error {
 	if p.ttyInput != nil && p.previousTtyInputState != nil {
-		if err := term.Restore(p.ttyInput.Fd(), p.previousTtyInputState); err != nil {
+		if err := outpost.Restore(p.ttyInput.Fd(), p.previousTtyInputState); err != nil {
 			return fmt.Errorf("bubbletea: error restoring console: %w", err)
 		}
 	}
 	if p.ttyOutput != nil && p.previousOutputState != nil {
-		if err := term.Restore(p.ttyOutput.Fd(), p.previousOutputState); err != nil {
+		if err := outpost.Restore(p.ttyOutput.Fd(), p.previousOutputState); err != nil {
 			return fmt.Errorf("bubbletea: error restoring console: %w", err)
 		}
 	}
@@ -128,7 +128,7 @@ func (p *Program) checkResize() {
 		return
 	}
 
-	w, h, err := term.GetSize(p.ttyOutput.Fd())
+	w, h, err := outpost.GetSize(p.ttyOutput.Fd())
 	if err != nil {
 		select {
 		case <-p.ctx.Done():

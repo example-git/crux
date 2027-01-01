@@ -351,10 +351,11 @@ type LSPConfig struct {
 }
 
 type TUIOptions struct {
-	DeliveryMode  string `json:"delivery_mode,omitempty" jsonschema:"description=Preferred chat message delivery mode persisted by the Queue/Steer toggle,enum=queue,enum=steer,default=queue"`
-	CompactMode   bool   `json:"compact_mode,omitempty" jsonschema:"description=Enable compact mode for the TUI interface,default=false"`
-	AdaptiveTheme bool   `json:"adaptive_theme,omitempty" jsonschema:"description=Automatically switch between dark and light TUI themes when the terminal reports OS color-scheme changes (DEC mode 2031),default=false"`
-	DiffMode      string `json:"diff_mode,omitempty" jsonschema:"description=Diff mode for the TUI interface,enum=unified,enum=split"`
+	ExcludeToolsFromSearch bool   `json:"exclude_tools_from_search,omitempty" jsonschema:"description=Exclude tool calls and results from conversation search,default=false"`
+	DeliveryMode           string `json:"delivery_mode,omitempty" jsonschema:"description=Preferred chat message delivery mode persisted by the Queue/Steer toggle,enum=queue,enum=steer,default=queue"`
+	CompactMode            bool   `json:"compact_mode,omitempty" jsonschema:"description=Enable compact mode for the TUI interface,default=false"`
+	AdaptiveTheme          bool   `json:"adaptive_theme,omitempty" jsonschema:"description=Automatically switch between dark and light TUI themes when the terminal reports OS color-scheme changes (DEC mode 2031),default=false"`
+	DiffMode               string `json:"diff_mode,omitempty" jsonschema:"description=Diff mode for the TUI interface,enum=unified,enum=split"`
 	// Here we can add themes later or any TUI related options
 	//
 
@@ -418,6 +419,7 @@ const (
 )
 
 type Options struct {
+	MaxConcurrentSubagents  int                   `json:"max_concurrent_subagents,omitempty" jsonschema:"description=Global concurrent subagent limit (0 means unlimited),minimum=0"`
 	NetworkTracing          bool                  `json:"network_tracing,omitempty" jsonschema:"description=Opt in to project-scoped HTTP and WebSocket traffic recording; reopen the workspace after changing this option,default=false"`
 	StorageCleanup          *StorageCleanupConfig `json:"storage_cleanup,omitempty" jsonschema:"description=Automatic cleanup and size limits for centralized workspace storage (tasks, traffic DBs, snapshots, logs)"`
 	ExecutionMode           string                `json:"execution_mode,omitempty" jsonschema:"description=Default workspace execution backend: in-process (single process)\\, local-daemon (persistent local Unix socket/named-pipe server)\\, or remote (saved mTLS connection),enum=in-process,enum=local-daemon,enum=remote,default=in-process"`
@@ -467,6 +469,9 @@ type Options struct {
 }
 
 func (o *Options) validatePromptOptions() error {
+	if o.MaxConcurrentSubagents < 0 {
+		return fmt.Errorf("max_concurrent_subagents must be a non-negative integer")
+	}
 	if o.SummarizationContextCap < 0 || o.SummarizationMaxTokens < 0 {
 		return fmt.Errorf("summarization_context_cap and summarization_max_tokens must be non-negative integers")
 	}
@@ -662,7 +667,7 @@ func (l LSPConfig) ResolvedArgs(r VariableResolver) ([]string, error) {
 //
 // Shape note: this returns map[string]string rather than the []string
 // shape MCPConfig.ResolvedEnv uses because the consumer
-// (powernap.ClientConfig.Environment in internal/lsp/client.go) takes
+// (liaison.ClientConfig.Environment in internal/lsp/client.go) takes
 // a map directly — returning a []string here would only force a
 // round-trip back to a map at the call site.
 //
@@ -1488,6 +1493,7 @@ func allToolNames() []string {
 		"agentic_fetch",
 		"codebase_search",
 		"complete_plan",
+		"conversation_history",
 		"search",
 		"ls",
 		"memory_list",

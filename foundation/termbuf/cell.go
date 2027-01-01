@@ -4,8 +4,8 @@ import (
 	"image/color"
 	"strings"
 
-	"github.com/charmbracelet/colorprofile"
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
+	"github.com/example-git/crux/foundation/spectrum"
 )
 
 // EmptyCell is a cell with a single space, width of 1, and no style or link.
@@ -431,16 +431,16 @@ func (s *Style) IsZero() bool {
 }
 
 // ConvertStyle converts a style to respect the given color profile.
-func ConvertStyle(s Style, p colorprofile.Profile) Style {
+func ConvertStyle(s Style, p spectrum.Profile) Style {
 	switch p {
-	case colorprofile.TrueColor:
+	case spectrum.TrueColor:
 		return s
-	case colorprofile.ANSI, colorprofile.ANSI256:
-	case colorprofile.Ascii:
+	case spectrum.ANSI, spectrum.ANSI256:
+	case spectrum.Ascii:
 		s.Fg = nil
 		s.Bg = nil
 		s.UnderlineColor = nil
-	case colorprofile.NoTTY:
+	case spectrum.NoTTY:
 		return Style{}
 	}
 
@@ -457,8 +457,8 @@ func ConvertStyle(s Style, p colorprofile.Profile) Style {
 }
 
 // ConvertLink converts a hyperlink to respect the given color profile.
-func ConvertLink(h Link, p colorprofile.Profile) Link {
-	if p == colorprofile.NoTTY {
+func ConvertLink(h Link, p spectrum.Profile) Link {
+	if p == spectrum.NoTTY {
 		return Link{}
 	}
 	return h

@@ -17,6 +17,17 @@ func testDelegatedRegistration(t *testing.T, providerID string) Registration {
 	return registration
 }
 
+func TestCodexRuntimeUsesDeclaredModels(t *testing.T) {
+	value := manifesttest.Delegated("codex")
+	model := value.Models[0]
+	model.ID = "gpt-6.3-astra"
+	value.Models = append(value.Models, model)
+	reg, err := FromManifest(value, manifesttest.StaticText())
+	require.NoError(t, err)
+	require.True(t, reg.Runtime.Available(model.ID))
+	require.False(t, reg.Runtime.Available(model.ID+"-unknown"))
+}
+
 func TestDelegatedRequiredManifestInputsFailVisibly(t *testing.T) {
 	for _, id := range []string{"codex", "gemini-ag"} {
 		for _, test := range []struct {

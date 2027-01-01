@@ -9,9 +9,9 @@ import (
 	"strconv"
 	"strings"
 
-	xansi "github.com/charmbracelet/x/ansi"
-	"github.com/charmbracelet/x/exp/slice"
+	xansi "github.com/example-git/crux/foundation/ansi"
 	"github.com/example-git/crux/foundation/mdrender/internal/autolink"
+	"github.com/example-git/crux/foundation/partition"
 	"github.com/yuin/goldmark/ast"
 	astext "github.com/yuin/goldmark/extension/ast"
 )
@@ -174,8 +174,8 @@ func (e *TableElement) collectLinksAndImages(ctx RenderContext) error {
 		return fmt.Errorf("glamour: error collecting links: %w", err)
 	}
 
-	ctx.table.tableImages = slice.Uniq(images)
-	ctx.table.tableLinks = slice.Uniq(links)
+	ctx.table.tableImages = partition.Uniq(images)
+	ctx.table.tableLinks = partition.Uniq(links)
 	return nil
 }
 

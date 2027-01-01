@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/example-git/crux/foundation/ansi"
 	"github.com/example-git/crux/internal/agent/tools"
 	"github.com/example-git/crux/internal/automemory"
 	"github.com/example-git/crux/internal/message"
@@ -54,6 +55,11 @@ func actionToolHeader(toolCall message.ToolCall) (string, []string) {
 	}
 
 	switch toolCall.Name {
+	case tools.ConversationHistoryToolName:
+		if value("scope") == "subagents" {
+			return "Subagent History", []string{value("action"), "query", value("query"), "session", value("session_id")}
+		}
+		return "Conversation History", []string{value("action"), "query", value("query")}
 	case tools.MemoryListToolName:
 		if topic := value("topic"); topic != "" {
 			return "Read Memory", []string{topic, "scope", value("scope")}
@@ -101,6 +107,28 @@ func actionToolHeader(toolCall message.ToolCall) (string, []string) {
 
 func actionToolResult(sty *styles.Styles, opts *ToolRenderOpts, width int) string {
 	switch opts.ToolCall.Name {
+	case tools.ConversationHistoryToolName:
+		var page struct {
+			Entries []struct{ Role, Text string }
+		}
+		if json.Unmarshal([]byte(opts.Result.Content), &page) != nil {
+			return ""
+		}
+		rows := []string{sty.Tool.SummaryMeta.Render(fmt.Sprintf("%d results", len(page.Entries)))}
+		for _, entry := range page.Entries {
+			if !opts.ExpandedContent && len(rows) > 3 {
+				break
+			}
+			text := summaryClean(entry.Text)
+			if !opts.ExpandedContent {
+				text = ansi.Truncate(text, summaryContentWidth(sty, width), "…")
+			}
+			if entry.Role != "" {
+				text = entry.Role + ": " + text
+			}
+			rows = append(rows, sty.Tool.SummaryText.Render(summaryWrap(text, summaryContentWidth(sty, width))))
+		}
+		return renderSummaryCard(sty, width, rows, summaryDisclosure("History", opts.ExpandedContent))
 	case tools.MemoryListToolName:
 		return memoryActionResult(sty, opts.Result.Content, width, opts.ExpandedContent)
 	case tools.ProjectStatusToolName:

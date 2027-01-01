@@ -3,8 +3,8 @@ package tuiloop
 import (
 	"fmt"
 
-	"github.com/charmbracelet/colorprofile"
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
+	"github.com/example-git/crux/foundation/spectrum"
 )
 
 const (
@@ -44,7 +44,7 @@ type renderer interface {
 	resize(int, int)
 
 	// setColorProfile sets the color profile.
-	setColorProfile(colorprofile.Profile)
+	setColorProfile(spectrum.Profile)
 
 	// clearScreen clears the screen.
 	clearScreen()

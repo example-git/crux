@@ -13,8 +13,8 @@ import (
 	"sync"
 	"time"
 
-	powernapconfig "github.com/charmbracelet/x/powernap/pkg/config"
-	powernap "github.com/charmbracelet/x/powernap/pkg/lsp"
+	"github.com/example-git/crux/foundation/liaison"
+	liaisonconfig "github.com/example-git/crux/foundation/liaison/config"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/csync"
 	"github.com/example-git/crux/internal/fsext"
@@ -29,7 +29,7 @@ type Manager struct {
 	clients     *csync.Map[string, *Client]
 	unavailable *csync.Map[string, time.Time]
 	cfg         *config.ConfigStore
-	manager     *powernapconfig.Manager
+	manager     *liaisonconfig.Manager
 	callback    func(name string, client *Client)
 	now         func() time.Time
 	lookPath    func(string) (string, error)
@@ -37,7 +37,7 @@ type Manager struct {
 
 // NewManager creates a new LSP manager service.
 func NewManager(cfg *config.ConfigStore) *Manager {
-	manager := powernapconfig.NewManager()
+	manager := liaisonconfig.NewManager()
 	manager.LoadDefaults()
 
 	// Merge user-configured LSPs into the manager.
@@ -51,7 +51,7 @@ func NewManager(cfg *config.ConfigStore) *Manager {
 		// HACK: the user might have the command name in their config instead
 		// of the actual name. Find and use the correct name.
 		actualName := resolveServerName(manager, name)
-		manager.AddServer(actualName, &powernapconfig.ServerConfig{
+		manager.AddServer(actualName, &liaisonconfig.ServerConfig{
 			Command:     clientConfig.Command,
 			Args:        clientConfig.Args,
 			Environment: clientConfig.Env,
@@ -152,7 +152,7 @@ var skipAutoStartCommands = map[string]bool{
 	"tflint":  true,
 }
 
-func (s *Manager) startServer(name, filepath string, server *powernapconfig.ServerConfig) {
+func (s *Manager) startServer(name, filepath string, server *liaisonconfig.ServerConfig) {
 	if s.cfg.RuntimeRevocation() != nil {
 		return
 	}
@@ -260,7 +260,7 @@ func (s *Manager) startServer(name, filepath string, server *powernapconfig.Serv
 
 func (s *Manager) canAutoStart(
 	name, filePath, workDir string,
-	server *powernapconfig.ServerConfig,
+	server *liaisonconfig.ServerConfig,
 ) bool {
 	if skipAutoStartCommands[server.Command] {
 		slog.Debug("LSP command too generic for auto-start, skipping", "name", name, "command", server.Command)
@@ -311,7 +311,7 @@ func (s *Manager) clearUnavailable(name string) {
 	s.unavailable.Del(name)
 }
 
-func (s *Manager) buildConfig(name string, server *powernapconfig.ServerConfig) config.LSPConfig {
+func (s *Manager) buildConfig(name string, server *liaisonconfig.ServerConfig) config.LSPConfig {
 	cfg := config.LSPConfig{
 		Command:     server.Command,
 		Args:        server.Args,
@@ -327,7 +327,7 @@ func (s *Manager) buildConfig(name string, server *powernapconfig.ServerConfig) 
 	return cfg
 }
 
-func resolveServerName(manager *powernapconfig.Manager, name string) string {
+func resolveServerName(manager *liaisonconfig.Manager, name string) string {
 	if _, ok := manager.GetServer(name); ok {
 		return name
 	}
@@ -344,7 +344,7 @@ func handlesFiletype(sname string, fileTypes []string, filePath string) bool {
 		return true
 	}
 
-	kind := powernap.DetectLanguage(filePath)
+	kind := liaison.DetectLanguage(filePath)
 	name := strings.ToLower(filepath.Base(filePath))
 	for _, filetype := range fileTypes {
 		suffix := strings.ToLower(filetype)
@@ -377,7 +377,7 @@ func hasRootMarkers(dir string, markers []string) bool {
 	return false
 }
 
-func handles(server *powernapconfig.ServerConfig, filePath, workDir string) bool {
+func handles(server *liaisonconfig.ServerConfig, filePath, workDir string) bool {
 	return handlesFiletype(server.Command, server.FileTypes, filePath) &&
 		hasRootMarkers(workDir, server.RootMarkers)
 }

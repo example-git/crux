@@ -81,7 +81,7 @@ function ModelContext(props: { client: CruxState }) {
           <div><strong>{session()?.message_count ?? 0}</strong><span>Messages</span></div>
         </div>
         <Show when={estimated()}><p class="muted small-text">Context usage is estimated.</p></Show>
-        <button class="wide" disabled={session()?.is_busy || !state.agent?.is_ready} onClick={() => client.attempt(async () => { await client.summarize(); client.toast('Session summarized.', 'success'); })}><Icon name="refresh" size={14} />Summarize session</button>
+        <button class="wide" disabled={!state.agent?.is_ready} onClick={() => client.attempt(async () => { await client.summarize(); client.toast('Session summarized.', 'success'); })}><Icon name="refresh" size={14} />Summarize session</button>
       </section>
     </Show>
   </div>;

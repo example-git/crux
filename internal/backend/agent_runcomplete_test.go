@@ -141,12 +141,7 @@ func TestRunAgent_NoFallbackWhenCoordinatorPublished(t *testing.T) {
 	}
 }
 
-// TestRunAgent_CancellationPublishesNoErrorTerminal verifies that a
-// context.Canceled result from RunAccepted produces no errored terminal
-// RunComplete from runAgent: cancellation is sessionAgent.Run's
-// responsibility (it publishes the cancelled marker) and the dispatcher
-// must not synthesize an error terminal for it.
-func TestRunAgent_CancellationPublishesNoErrorTerminal(t *testing.T) {
+func TestRunAgent_PreparationCancellationCompletesWithoutError(t *testing.T) {
 	t.Parallel()
 	b, _ := newTestBackend(t)
 	ws := insertRunCompleteWorkspace(t, b, context.Background(),
@@ -163,7 +158,11 @@ func TestRunAgent_CancellationPublishesNoErrorTerminal(t *testing.T) {
 
 	select {
 	case ev := <-ch:
-		t.Fatalf("cancellation must not publish a terminal RunComplete: %+v", ev.Payload)
-	case <-time.After(200 * time.Millisecond):
+		require.Equal(t, "run-1", ev.Payload.RunID)
+		require.Equal(t, "S1", ev.Payload.SessionID)
+		require.True(t, ev.Payload.Cancelled)
+		require.Empty(t, ev.Payload.Error)
+	case <-time.After(2 * time.Second):
+		t.Fatal("missing terminal event for cancellation before session dispatch")
 	}
 }

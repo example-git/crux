@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/charmbracelet/colorprofile"
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
+	"github.com/example-git/crux/foundation/spectrum"
 	"github.com/lucasb-eyer/go-colorful"
 )
 
@@ -237,7 +237,7 @@ func isDarkColor(c color.Color) bool {
 //
 // Example usage:
 //
-//	p := colorprofile.Detect(os.Stderr, os.Environ())
+//	p := spectrum.Detect(os.Stderr, os.Environ())
 //	complete := lipgloss.Complete(p)
 //	color := complete(
 //		lipgloss.Color(1), // ANSI
@@ -254,7 +254,7 @@ type CompleteFunc func(ansi, ansi256, truecolor color.Color) color.Color
 //
 // Example usage:
 //
-//	p := colorprofile.Detect(os.Stderr, os.Environ())
+//	p := spectrum.Detect(os.Stderr, os.Environ())
 //	complete := lipgloss.Complete(p)
 //	color := complete(
 //	    lipgloss.Color(1), // ANSI
@@ -262,14 +262,14 @@ type CompleteFunc func(ansi, ansi256, truecolor color.Color) color.Color
 //	    lipgloss.Color("#ff34ac"), // TrueColor
 //	)
 //	fmt.Println("Ooh, pretty color: ", color)
-func Complete(p colorprofile.Profile) CompleteFunc {
+func Complete(p spectrum.Profile) CompleteFunc {
 	return func(ansi, ansi256, truecolor color.Color) color.Color {
 		switch p { //nolint:exhaustive
-		case colorprofile.ANSI:
+		case spectrum.ANSI:
 			return ansi
-		case colorprofile.ANSI256:
+		case spectrum.ANSI256:
 			return ansi256
-		case colorprofile.TrueColor:
+		case spectrum.TrueColor:
 			return truecolor
 		}
 		return noColor

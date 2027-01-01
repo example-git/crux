@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
 	"github.com/example-git/crux/foundation/termbuf"
 	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/foundation/tuiloop"
@@ -285,8 +285,12 @@ func (d *PathTranslation) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuil
 }
 
 func drawPathTranslationRows(com *common.Common, scr termbuf.Screen, area termbuf.Rectangle, title string, rows []pathTranslationRow, focus int, status, hint string) []pathTranslationHit {
-	t := com.Styles
+	t := paneStyles(scr, com.Styles)
 	width := max(0, min(88, area.Dx()))
+	if _, embedded := scr.(settingsPane); embedded {
+		width = area.Dx()
+		hint = "↑↓ move • enter/space select • esc close"
+	}
 	inner := max(0, width-t.Dialog.View.GetHorizontalFrameSize())
 	titleHeight := termstyle.Height(t.Dialog.Title.Render("x"))
 	available := max(1, area.Dy()-t.Dialog.View.GetVerticalFrameSize()-titleHeight-2)
@@ -323,6 +327,9 @@ func drawPathTranslationRows(com *common.Common, scr termbuf.Screen, area termbu
 	view := rc.Render()
 	w, h := termstyle.Size(view)
 	rect := common.CenterRect(area, min(w, area.Dx()), min(h, area.Dy()))
+	if _, embedded := scr.(settingsPane); embedded {
+		rect = area
+	}
 	termbuf.NewStyledString(view).Draw(scr, rect)
 	y := rect.Min.Y + t.Dialog.View.GetBorderTopSize() + t.Dialog.View.GetPaddingTop() + titleHeight
 	x := rect.Min.X + t.Dialog.View.GetBorderLeftSize() + t.Dialog.View.GetPaddingLeft()

@@ -761,6 +761,17 @@ func FromManifest(value manifest.Manifest, staticFiles ...map[string]string) (Re
 		if err := attachCompatibilityAdapter(&registration, *compatibility); err != nil {
 			return Registration{}, err
 		}
+		if registration.ProviderID == "codex" && slices.Contains(compatibility.Delegates, "runtime") && len(value.Capabilities.RuntimeControls) > 0 {
+			// The adapter supplies wire encoding; the owning bundle supplies its current catalog.
+			declared := make(map[string]bool, len(value.Models))
+			for _, model := range value.Models {
+				declared[model.ID] = true
+			}
+			runtime := *registration.Runtime
+			legacy := runtime.Available
+			runtime.Available = func(id string) bool { return declared[id] || legacy(id) }
+			registration.Runtime = &runtime
+		}
 	}
 	return registration, nil
 }

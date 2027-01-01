@@ -36,13 +36,33 @@ func metadataTurnState(data []byte) string {
 // A connection rollover can continue from finished assistant items, but not
 // from partial text, an unpaired tool invocation or an unknown event stream.
 type responseCheckpoint struct {
-	blocked bool
-	openID  string
-	kind    string
-	text    strings.Builder
+	blocked       bool
+	restartUnsafe bool
+	openID        string
+	kind          string
+	text          strings.Builder
+}
+
+// These frames only populate attempt-local stream state. No tool is
+// dispatched until output_item.done, and empty deltas emit nothing.
+func stagedStreamEvent(event *eventFrame) bool {
+	switch event.Type {
+	case "response.function_call_arguments.delta", "response.function_call_arguments.done",
+		"response.reasoning_summary_part.added", "response.reasoning_summary_part.done":
+		return true
+	case "response.output_text.delta", "response.reasoning_summary_text.delta":
+		return event.Delta == ""
+	case "response.output_item.added":
+		var item outputItem
+		return json.Unmarshal(event.Item, &item) == nil && (item.Type == "function_call" || item.Type == "reasoning" || item.Type == "message")
+	}
+	return false
 }
 
 func (c *responseCheckpoint) observe(event *eventFrame) {
+	if !c.restartUnsafe && !stagedStreamEvent(event) {
+		c.restartUnsafe = true
+	}
 	if c.blocked {
 		return
 	}
@@ -78,6 +98,7 @@ func (c *responseCheckpoint) observe(event *eventFrame) {
 		default:
 			c.blocked = true
 		}
+		c.restartUnsafe = c.blocked
 		c.kind, c.openID = "", ""
 		c.text.Reset()
 	default:

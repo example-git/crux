@@ -24,6 +24,7 @@ build_crux() {
   if (( ! debug_build )); then
     CGO_ENABLED=0 GOEXPERIMENT=greenteagc go build -v -ldflags="-s -w" ${go_tag_args[@]+"${go_tag_args[@]}"} -o crux .
   else
+
     CGO_ENABLED=0 GOEXPERIMENT=greenteagc go build -v ${go_tag_args[@]+"${go_tag_args[@]}"} -o crux .
   fi
 }
@@ -51,6 +52,18 @@ install_crux() {
 
 run_build() {
   run_step "Building Crux" build_crux
+}
+
+run_web_build() {
+  cd web
+  pnpm run build
+  cd ..
+}
+
+run_mock_build() {
+  cd tools/tui-mock
+  npm run build
+  cd ../..
 }
 
 run_install() {
@@ -89,6 +102,12 @@ for argument in "$@"; do
       ;;
     --debug)
       debug_build=1
+      ;;
+    --web)
+      run_web_build
+      ;;
+    --mock)
+      run_mock_build
       ;;
     --build|--install|--test|--check|--all|--help|-h)
       if [[ -n $mode ]]; then

@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
 
 	fantasy "github.com/example-git/crux/foundation"
 	"github.com/example-git/crux/internal/config"
@@ -27,7 +27,7 @@ import (
 )
 
 type BashParams struct {
-	Description     string `json:"description" description:"A brief description of what the command does, try to keep it under 30 characters or so"`
+	Description     string `json:"description,omitempty" description:"Optional but strongly encouraged: a short user-facing label explaining the purpose of the command (about 30 characters)."`
 	Command         string `json:"command" description:"The command to execute"`
 	WorkingDir      string `json:"working_dir,omitempty" description:"The working directory to execute the command in (defaults to current directory)"`
 	RunInBackground bool   `json:"run_in_background,omitempty" description:"Set to true (boolean) to run this command in the background. Use task_output to read the output later."`
@@ -75,7 +75,6 @@ var bashDescriptionTpl = template.Must(
 type bashDescriptionData struct {
 	BannedCommands  string
 	MaxOutputLength int
-	RgAvailable     bool
 	GhAvailable     bool
 }
 
@@ -206,7 +205,6 @@ func bashDescription(effectiveBanned []string) string {
 	if err := bashDescriptionTpl.Execute(&out, bashDescriptionData{
 		BannedCommands:  bannedCommandsStr,
 		MaxOutputLength: MaxOutputLength,
-		RgAvailable:     getRg() != "",
 		GhAvailable:     ghAvailable,
 	}); err != nil {
 		// this should never happen.

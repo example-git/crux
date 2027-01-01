@@ -111,6 +111,20 @@ func TestCancel_IdleDoesNotRecordPendingCancel(t *testing.T) {
 	require.False(t, sa.hasPendingCancel("sid"))
 }
 
+func TestCancelAllIncludesAcceptedOnlySessions(t *testing.T) {
+	sa, _ := newCancelTestAgent(t)
+	first := sa.BeginAccepted("first")
+	defer first.Close()
+	second := sa.BeginAccepted("second")
+	defer second.Close()
+	sa.CancelAll()
+	require.True(t, sa.canceledBySeq("first", first.seq))
+	require.True(t, sa.canceledBySeq("second", second.seq))
+	later := sa.BeginAccepted("first")
+	defer later.Close()
+	require.False(t, sa.canceledBySeq("first", later.seq))
+}
+
 func TestCancel_AcceptedRecordsPendingCancel(t *testing.T) {
 	t.Parallel()
 	sa, _ := newCancelTestAgent(t)

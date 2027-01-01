@@ -10,8 +10,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/charmbracelet/colorprofile"
-	"github.com/charmbracelet/x/term"
+	"github.com/example-git/crux/foundation/outpost"
+	"github.com/example-git/crux/foundation/spectrum"
 	"github.com/example-git/crux/foundation/termlog"
 	"github.com/example-git/crux/internal/config"
 	"github.com/nxadm/tail"
@@ -47,8 +47,8 @@ var logsCmd = &cobra.Command{
 
 		termlog.SetLevel(termlog.DebugLevel)
 		termlog.SetOutput(os.Stdout)
-		if !term.IsTerminal(os.Stdout.Fd()) {
-			termlog.SetColorProfile(colorprofile.NoTTY)
+		if !outpost.IsTerminal(os.Stdout.Fd()) {
+			termlog.SetColorProfile(spectrum.NoTTY)
 		}
 
 		cfg, err := config.Load(cwd, dataDir, false)

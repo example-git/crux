@@ -251,6 +251,7 @@ type Workspace interface {
 
 	// Config (read-only data)
 	Config() *config.Config
+	SettingsMenu(context.Context) (config.SettingsDocument, error)
 	ProviderSurfaces() []providerregistry.Surface
 	ProviderAuthentication(context.Context) (providerauth.Snapshot, error)
 	AuthenticationWorkspaceID() string

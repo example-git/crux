@@ -5,7 +5,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/charmbracelet/colorprofile"
+	"github.com/example-git/crux/foundation/spectrum"
 )
 
 func TestConvertStyle(t *testing.T) {
@@ -16,35 +16,35 @@ func TestConvertStyle(t *testing.T) {
 	}
 	tests := []struct {
 		name    string
-		profile colorprofile.Profile
+		profile spectrum.Profile
 		want    Style
 	}{
 		{
 			name:    "True Color",
-			profile: colorprofile.TrueColor,
+			profile: spectrum.TrueColor,
 			want:    s,
 		},
 		{
 			name:    "256 Color",
-			profile: colorprofile.ANSI256,
+			profile: spectrum.ANSI256,
 			want: Style{
-				Fg:             colorprofile.ANSI256.Convert(color.Black),
-				Bg:             colorprofile.ANSI256.Convert(color.White),
-				UnderlineColor: colorprofile.ANSI256.Convert(color.Black),
+				Fg:             spectrum.ANSI256.Convert(color.Black),
+				Bg:             spectrum.ANSI256.Convert(color.White),
+				UnderlineColor: spectrum.ANSI256.Convert(color.Black),
 			},
 		},
 		{
 			name:    "16 Color",
-			profile: colorprofile.ANSI,
+			profile: spectrum.ANSI,
 			want: Style{
-				Fg:             colorprofile.ANSI.Convert(color.Black),
-				Bg:             colorprofile.ANSI.Convert(color.White),
-				UnderlineColor: colorprofile.ANSI.Convert(color.Black),
+				Fg:             spectrum.ANSI.Convert(color.Black),
+				Bg:             spectrum.ANSI.Convert(color.White),
+				UnderlineColor: spectrum.ANSI.Convert(color.Black),
 			},
 		},
 		{
 			name:    "Grayscale",
-			profile: colorprofile.Ascii,
+			profile: spectrum.Ascii,
 			want: Style{
 				Fg:             nil,
 				Bg:             nil,
@@ -53,7 +53,7 @@ func TestConvertStyle(t *testing.T) {
 		},
 		{
 			name:    "No Profile",
-			profile: colorprofile.NoTTY,
+			profile: spectrum.NoTTY,
 			want:    Style{},
 		},
 	}
@@ -73,17 +73,17 @@ func TestConvertLink(t *testing.T) {
 	}
 	tests := []struct {
 		name    string
-		profile colorprofile.Profile
+		profile spectrum.Profile
 		want    Link
 	}{
 		{
 			name:    "True Color",
-			profile: colorprofile.TrueColor,
+			profile: spectrum.TrueColor,
 			want:    l,
 		},
 		{
 			name:    "No TTY",
-			profile: colorprofile.NoTTY,
+			profile: spectrum.NoTTY,
 			want:    Link{},
 		},
 	}

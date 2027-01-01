@@ -7,8 +7,8 @@ import (
 	"testing"
 
 	"github.com/alecthomas/chroma/v2/styles"
-	"github.com/charmbracelet/x/ansi"
-	"github.com/charmbracelet/x/exp/golden"
+	"github.com/example-git/crux/foundation/ansi"
+	"github.com/example-git/crux/foundation/golden"
 	"github.com/example-git/crux/internal/ui/diffview"
 )
 

@@ -9,7 +9,7 @@ import (
 	"os/signal"
 	"runtime/debug"
 
-	"github.com/charmbracelet/colorprofile"
+	"github.com/example-git/crux/foundation/spectrum"
 	"github.com/example-git/crux/foundation/termstyle"
 	mango "github.com/muesli/mango-cobra"
 	"github.com/muesli/roff"
@@ -128,7 +128,7 @@ func Execute(ctx context.Context, root *cobra.Command, options ...Option) error 
 	}
 
 	helpFunc := func(c *cobra.Command, _ []string) {
-		w := colorprofile.NewWriter(c.OutOrStdout(), os.Environ())
+		w := spectrum.NewWriter(c.OutOrStdout(), os.Environ())
 		helpFn(c, w, makeStyles(mustColorscheme(opts.colorscheme)))
 	}
 
@@ -171,7 +171,7 @@ func Execute(ctx context.Context, root *cobra.Command, options ...Option) error 
 	}
 
 	if err := root.ExecuteContext(ctx); err != nil {
-		w := colorprofile.NewWriter(root.ErrOrStderr(), os.Environ())
+		w := spectrum.NewWriter(root.ErrOrStderr(), os.Environ())
 		opts.errHandler(w, makeStyles(mustColorscheme(opts.colorscheme)), err)
 		return err //nolint:wrapcheck
 	}

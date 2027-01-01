@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/example-git/crux/internal/config"
@@ -19,8 +21,9 @@ const backgroundAgentAdmissionLockTimeout = 2 * time.Second
 // lifetime. The operating system releases the slot if its process exits, so a
 // crash cannot strand capacity.
 type backgroundAgentAdmission struct {
-	directory string
-	limit     int
+	directory    string
+	limit        int
+	currentLimit func() (int, error)
 }
 
 func newSystemBackgroundAgentAdmission(limit int) (*backgroundAgentAdmission, error) {
@@ -35,8 +38,8 @@ func newSystemBackgroundAgentAdmission(limit int) (*backgroundAgentAdmission, er
 }
 
 func newBackgroundAgentAdmission(directory string, limit int) (*backgroundAgentAdmission, error) {
-	if limit <= 0 {
-		return nil, fmt.Errorf("global background agent admission limit must be positive")
+	if limit < 0 {
+		return nil, fmt.Errorf("global background agent admission limit must be non-negative")
 	}
 	if directory == "" {
 		return nil, fmt.Errorf("global background agent admission directory is required")
@@ -76,7 +79,51 @@ func (a *backgroundAgentAdmission) acquire(parent context.Context) (func(), erro
 		return nil, err
 	}
 
-	for slot := range a.limit {
+	limit := a.limit
+	if a.currentLimit != nil {
+		limit, err = a.currentLimit()
+		if err != nil {
+			return nil, err
+		}
+		if limit < 0 {
+			return nil, fmt.Errorf("subagent limit must be non-negative")
+		}
+	}
+	// A lower limit must still count running tasks in higher-numbered
+	// slots. Probe existing locks under the gate before filling any gap.
+	if limit > 0 {
+		entries, err := os.ReadDir(a.directory)
+		if err != nil {
+			return nil, err
+		}
+		active := 0
+		for _, entry := range entries {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			name := entry.Name()
+			slot, err := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(name, "slot-"), ".lock"))
+			if err != nil || slot < 0 || name != fmt.Sprintf("slot-%03d.lock", slot) {
+				continue
+			}
+			path := filepath.Join(a.directory, name)
+			if err := validateBackgroundAgentLockPath(path); err != nil {
+				return nil, err
+			}
+			release, err := lock.TryFile(path)
+			if errors.Is(err, lock.ErrContended) {
+				active++
+				if active >= limit {
+					return nil, fmt.Errorf("global background agent capacity reached: %d active tasks across all Crux processes", limit)
+				}
+			} else if err != nil {
+				return nil, err
+			} else {
+				release()
+			}
+		}
+	}
+	for slot := 0; ; slot++ {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -97,7 +144,6 @@ func (a *backgroundAgentAdmission) acquire(parent context.Context) (func(), erro
 		}
 		return nil, fmt.Errorf("acquire global background agent admission slot %d: %w", slot, err)
 	}
-	return nil, fmt.Errorf("global background agent capacity reached: %d active tasks across all Crux processes", a.limit)
 }
 
 func validateBackgroundAgentLockPath(path string) error {

@@ -12,6 +12,7 @@ import (
 // RemoteRuntimeControls carries execution choices, without copying client
 // filesystem paths, daemon settings or UI preferences onto the execution host.
 type RemoteRuntimeControls struct {
+	MaxConcurrentSubagents      int          `json:"max_concurrent_subagents,omitempty" jsonschema:"minimum=0"`
 	DisableAutoSummarize        bool         `json:"disable_auto_summarize,omitempty"`
 	SummarizationContextCap     int64        `json:"summarization_context_cap,omitempty"`
 	SummarizationMaxTokens      int64        `json:"summarization_max_tokens,omitempty"`
@@ -78,6 +79,7 @@ func remoteControlsFromOptions(options *Options) RemoteRuntimeControls {
 		return RemoteRuntimeControls{}
 	}
 	return RemoteRuntimeControls{
+		MaxConcurrentSubagents:      options.MaxConcurrentSubagents,
 		DisableAutoSummarize:        options.DisableAutoSummarize,
 		SummarizationContextCap:     options.SummarizationContextCap,
 		SummarizationMaxTokens:      options.SummarizationMaxTokens,
@@ -105,6 +107,7 @@ func remoteControlsFromConfig(cfg *Config) RemoteRuntimeControls {
 
 func (controls RemoteRuntimeControls) options() (*Options, error) {
 	options := &Options{
+		MaxConcurrentSubagents:      controls.MaxConcurrentSubagents,
 		DisableAutoSummarize:        controls.DisableAutoSummarize,
 		SummarizationContextCap:     controls.SummarizationContextCap,
 		SummarizationMaxTokens:      controls.SummarizationMaxTokens,
@@ -133,6 +136,7 @@ func (controls RemoteRuntimeControls) permissions() *Permissions {
 }
 
 func (controls RemoteRuntimeControls) apply(options *Options) {
+	options.MaxConcurrentSubagents = controls.MaxConcurrentSubagents
 	options.DisableAutoSummarize = controls.DisableAutoSummarize
 	options.SummarizationContextCap = controls.SummarizationContextCap
 	options.SummarizationMaxTokens = controls.SummarizationMaxTokens
@@ -166,7 +170,7 @@ func ClientRuntimeSetting(key string) bool {
 		return true
 	}
 	switch key {
-	case "options.disable_auto_summarize", "options.summarization_context_cap", "options.summarization_max_tokens", "options.summarization_fast_mode", "options.codex_compaction_v2", "memories.consolidation_model",
+	case "options.max_concurrent_subagents", "options.disable_auto_summarize", "options.summarization_context_cap", "options.summarization_max_tokens", "options.summarization_fast_mode", "options.codex_compaction_v2", "memories.consolidation_model",
 		"options.instruction_mode", "options.disabled_instruction_sections", "options.response_verbosity", "options.analysis_effort",
 		"options.network_tracing", "options.enabled_tools", "options.blocked_tools", "options.default_active_tools",
 		"permissions.allowed_tools", "permissions.disable_command_blocklist", "permissions.allow_metadata_fetch",
@@ -179,7 +183,7 @@ func ClientRuntimeSetting(key string) bool {
 
 func ClientPresentationSetting(key string) bool {
 	switch key {
-	case "options.tui.compact_mode", "options.tui.transparent", "options.tui.delivery_mode", "options.tui.adaptive_theme",
+	case "options.tui.compact_mode", "options.tui.transparent", "options.tui.delivery_mode", "options.tui.adaptive_theme", "options.tui.exclude_tools_from_search",
 		"options.notifications", "options.progress",
 		"options.execution_mode", "options.default_connection",
 		"options.storage_cleanup.enabled", "options.storage_cleanup.max_total_size_mb",
@@ -228,7 +232,7 @@ func ValidateClientRuntimeSetting(key string, value any) error {
 			if _, ok := value.(string); !ok {
 				return errors.New("invalid default_connection setting type")
 			}
-		case "options.tui.adaptive_theme", "options.storage_cleanup.enabled":
+		case "options.tui.adaptive_theme", "options.tui.exclude_tools_from_search", "options.storage_cleanup.enabled":
 			if _, ok := value.(bool); !ok {
 				return errors.New("invalid boolean setting type")
 			}

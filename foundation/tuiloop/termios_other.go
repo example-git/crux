@@ -3,6 +3,6 @@
 
 package tuiloop
 
-import "github.com/charmbracelet/x/term"
+import "github.com/example-git/crux/foundation/outpost"
 
-func (*Program) checkOptimizedMovements(*term.State) {}
+func (*Program) checkOptimizedMovements(*outpost.State) {}

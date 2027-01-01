@@ -1267,6 +1267,16 @@ func (c *controllerV1) handlePostWorkspaceAgent(w http.ResponseWriter, r *http.R
 	// clients are still watching. Only the explicit cancel endpoint
 	// should be able to end a run.
 	if err := c.backend.SendMessage(id, msg); err != nil {
+		if errors.Is(err, agent.ErrQueuePaused) {
+			w.Header().Set("X-Crux-Admission", "queue_paused")
+			w.WriteHeader(http.StatusAccepted)
+			return
+		}
+		if errors.Is(err, agent.ErrContextPending) {
+			w.Header().Set("X-Crux-Admission", "context_pending")
+			w.WriteHeader(http.StatusAccepted)
+			return
+		}
 		c.handleError(w, r, err)
 		return
 	}
@@ -1333,6 +1343,23 @@ func (c *controllerV1) handlePostWorkspaceAgentUpdate(w http.ResponseWriter, r *
 		return
 	}
 	w.WriteHeader(http.StatusOK)
+}
+
+func (c *controllerV1) handleAgentFiles(w http.ResponseWriter, r *http.Request) {
+	var request proto.AgentFilesRequest
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&request); err != nil {
+		jsonError(w, http.StatusBadRequest, "failed to decode request")
+		return
+	}
+	files, err := c.backend.AgentFiles(r.PathValue("id"), request)
+	if err != nil {
+		c.handleError(w, r, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	jsonEncode(w, files)
 }
 
 func (c *controllerV1) handlePostWorkspaceAgentDefinition(w http.ResponseWriter, r *http.Request) {

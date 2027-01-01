@@ -6,8 +6,8 @@ import (
 	"io"
 	"testing"
 
-	"github.com/charmbracelet/x/exp/golden"
 	"github.com/example-git/crux/foundation/clihelp"
+	"github.com/example-git/crux/foundation/golden"
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/require"
 )

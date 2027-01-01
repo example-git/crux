@@ -10,7 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/charmbracelet/colorprofile"
+	"github.com/example-git/crux/foundation/spectrum"
 )
 
 var (
@@ -63,7 +63,7 @@ func NewWithOptions(w io.Writer, o Options) *Logger {
 
 	l.SetOutput(w)
 	// Detect color profile from the writer and environment.
-	l.SetColorProfile(colorprofile.Detect(w, os.Environ()))
+	l.SetColorProfile(spectrum.Detect(w, os.Environ()))
 	l.SetLevel(Level(l.level))
 	l.SetStyles(DefaultStyles())
 
@@ -139,7 +139,7 @@ func SetPrefix(prefix string) {
 
 // SetColorProfile force sets the underlying color profile for the
 // TextFormatter.
-func SetColorProfile(profile colorprofile.Profile) {
+func SetColorProfile(profile spectrum.Profile) {
 	Default().SetColorProfile(profile)
 }
 

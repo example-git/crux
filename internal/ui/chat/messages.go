@@ -3,7 +3,6 @@ package chat
 import (
 	"fmt"
 	"image"
-	"slices"
 	"strings"
 	"time"
 
@@ -80,16 +79,17 @@ type SendMsg struct {
 // SearchHighlightSpan represents a single-line transcript search match span
 // in 0-based RawRender content coordinates.
 type SearchHighlightSpan struct {
-	Line     int
-	StartCol int
-	EndCol   int
-	Active   bool
+	Line        int
+	StartCol    int
+	EndCol      int
+	ItemIdx     int
+	NeedsExpand bool
 }
 
 // SearchHighlightable is implemented by chat items that can highlight multiple
 // transcript search matches with distinct passive and active styles.
 type SearchHighlightable interface {
-	SetSearchHighlights(spans []SearchHighlightSpan, passive, active termbuf.Style) bool
+	SetSearchHighlights(spans []SearchHighlightSpan, selected int, passive, active termbuf.Style) bool
 }
 
 // SearchExpandable is implemented by collapsible chat items whose hidden
@@ -115,6 +115,7 @@ type highlightableMessageItem struct {
 	highlighter        list.Highlighter
 
 	searchSpans        []SearchHighlightSpan
+	searchSelected     int
 	searchPassiveStyle termbuf.Style
 	searchActiveStyle  termbuf.Style
 }
@@ -139,28 +140,18 @@ func (h *highlightableMessageItem) SetCustomHighlighter(custom list.Highlighter)
 
 // SetSearchHighlights updates multi-span search highlights on this item,
 // bumping the item version only when the spans actually change.
-func (h *highlightableMessageItem) SetSearchHighlights(spans []SearchHighlightSpan, passive, active termbuf.Style) bool {
+func (h *highlightableMessageItem) SetSearchHighlights(spans []SearchHighlightSpan, selected int, passive, active termbuf.Style) bool {
 	if len(spans) == 0 && len(h.searchSpans) == 0 {
 		return false
 	}
-	adjusted := make([]SearchHighlightSpan, 0, len(spans))
-	for _, s := range spans {
-		sc := max(0, s.StartCol)
-		ec := max(sc, s.EndCol)
-		if ec <= sc {
-			continue
-		}
-		adjusted = append(adjusted, SearchHighlightSpan{
-			Line:     s.Line,
-			StartCol: sc,
-			EndCol:   ec,
-			Active:   s.Active,
-		})
-	}
-	if slices.Equal(h.searchSpans, adjusted) && h.searchPassiveStyle == passive && h.searchActiveStyle == active {
+	// Coordinates are immutable for the lifetime of a search. Navigation
+	// changes only the active offset, not the shared result slice.
+	if len(spans) == len(h.searchSpans) && &spans[0] == &h.searchSpans[0] &&
+		h.searchSelected == selected && h.searchPassiveStyle == passive && h.searchActiveStyle == active {
 		return false
 	}
-	h.searchSpans = adjusted
+	h.searchSpans = spans
+	h.searchSelected = selected
 	h.searchPassiveStyle = passive
 	h.searchActiveStyle = active
 	if h.version != nil {
@@ -183,9 +174,12 @@ func (h *highlightableMessageItem) renderHighlighted(content string, width, heig
 	if len(h.searchSpans) > 0 {
 		area := image.Rect(0, 0, width, height)
 		spans := make([]list.HighlightSpan, 0, len(h.searchSpans))
-		for _, s := range h.searchSpans {
+		for i, s := range h.searchSpans {
+			if s.EndCol <= s.StartCol {
+				continue
+			}
 			st := h.searchPassiveStyle
-			if s.Active {
+			if i == h.searchSelected {
 				st = h.searchActiveStyle
 			}
 			spans = append(spans, list.HighlightSpan{
@@ -322,6 +316,14 @@ func (c *cachedMessageItem) setCachedPrefixedRender(rendered string, width int, 
 	c.prefixedRendered = rendered
 	c.prefixedWidth = width
 	c.prefixedKey = key
+}
+
+func (c *cachedMessageItem) RenderCacheBytes() int {
+	return len(c.rendered) + len(c.prefixedRendered)
+}
+
+func (c *cachedMessageItem) ReleaseRenderCache() {
+	c.clearCache()
 }
 
 // clearCache clears the cached render.

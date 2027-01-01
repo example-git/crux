@@ -64,6 +64,25 @@ func Handler(native *server.Server, address string, startup Startup) *Host {
 	static := http.FileServerFS(files)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /ui/project-sessions", projectSessions)
+	settings := http.NewServeMux()
+	mux.Handle("POST /ui/settings/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Origin") != "http://"+address || r.Header.Get("Content-Type") != "application/json" {
+			http.Error(w, "settings require a local client request", http.StatusForbidden)
+			return
+		}
+		settings.ServeHTTP(w, r)
+	}))
+	settings.HandleFunc("/ui/settings/studio", studioHandler(native.Backend()))
+	settings.HandleFunc("/ui/settings/server", serverSettings)
+	settings.HandleFunc("/ui/settings/enroll", enrollClient)
+	settings.HandleFunc("/ui/settings/reset", func(w http.ResponseWriter, r *http.Request) {
+		result, err := config.ResetGlobalUserConfig()
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, map[string]string{"backup": result.BackupDir})
+	})
 	mux.HandleFunc("GET /ui/connections", savedConnections)
 	mux.HandleFunc("DELETE /ui/connections/{name}", deleteSavedConnection(remote))
 	mux.Handle("/ui/connections/{name}/v1/", remote)

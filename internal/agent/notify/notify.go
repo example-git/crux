@@ -16,7 +16,11 @@ const (
 	TypeReAuthenticate Type = "re_authenticate"
 	// TypeAgentError indicates the agent's turn terminated with an
 	// error. The error text is carried in Notification.Message.
-	TypeAgentError Type = "error"
+	TypeAgentError  Type = "error"
+	TypeQueuePaused Type = "queue_paused"
+	// Context recovery is nonterminal: the session still owns the turn.
+	TypeContextBlocked Type = "context_blocked"
+	TypeContextReady   Type = "context_ready"
 )
 
 // Notification represents a domain event published by the agent.

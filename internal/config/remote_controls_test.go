@@ -9,11 +9,29 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestSubagentLimitSharedAcrossStores(t *testing.T) {
+	store, _, _, _ := setupReloadPluginStore(t)
+	peer := &ConfigStore{globalDataPath: store.globalDataPath}
+	const key = "options.max_concurrent_subagents"
+	require.ErrorContains(t, store.SetConfigField(ScopeWorkspace, key, 10), "global scope")
+	for _, value := range []int{8, 2, 0} {
+		require.NoError(t, store.SetConfigField(ScopeGlobal, key, value))
+		require.Error(t, store.SetConfigField(ScopeGlobal, key, -1))
+		limit, err := peer.SubagentLimit()
+		require.NoError(t, err)
+		require.Equal(t, value, limit)
+		menu, err := store.SettingsMenu()
+		require.NoError(t, err)
+		require.Equal(t, value, menu.Global.Config().Options.MaxConcurrentSubagents)
+	}
+}
+
 func TestCollectRemoteRuntimePreservesClientControls(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("USERPROFILE", t.TempDir())
 	store, _, _, _ := setupReloadPluginStore(t)
 	require.NoError(t, store.SetConfigFields(ScopeGlobal, map[string]any{
+		"options.max_concurrent_subagents":      12,
 		"options.disable_auto_summarize":        true,
 		"options.summarization_context_cap":     49152,
 		"options.summarization_max_tokens":      2048,
@@ -28,7 +46,8 @@ func TestCollectRemoteRuntimePreservesClientControls(t *testing.T) {
 	proposal, err := store.CollectRemoteRuntime(t.Context(), 1)
 	require.NoError(t, err)
 	want := RemoteRuntimeControls{
-		DisableAutoSummarize: true, SummarizationContextCap: 49152, SummarizationMaxTokens: 2048,
+		MaxConcurrentSubagents: 12,
+		DisableAutoSummarize:   true, SummarizationContextCap: 49152, SummarizationMaxTokens: 2048,
 		SummarizationFastMode: true, CodexCompactionV2: true, InstructionMode: "native",
 		DisabledInstructionSections: []string{"identity", "memory"}, ResponseVerbosity: "high", AnalysisEffort: "max",
 	}
@@ -37,6 +56,9 @@ func TestCollectRemoteRuntimePreservesClientControls(t *testing.T) {
 	root := t.TempDir()
 	receiver, err := CompileRemoteRuntime(root, filepath.Join(root, "scoped-data"), false, proposal, strings.Repeat("a", 64), env.NewFromMap(map[string]string{}))
 	require.NoError(t, err)
+	limit, err := receiver.SubagentLimit()
+	require.NoError(t, err)
+	require.Equal(t, 12, limit)
 	options := receiver.Config().Options
 	require.True(t, options.DisableAutoSummarize)
 	require.EqualValues(t, 49152, options.SummarizationContextCap)

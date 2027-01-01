@@ -1,6 +1,6 @@
 package tuiloop
 
-import "github.com/charmbracelet/x/ansi"
+import "github.com/example-git/crux/foundation/ansi"
 
 // WindowSizeMsg is used to report the terminal size. It's sent to Update once
 // initially and then on every terminal resize. Note that Windows does not

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
 	"github.com/example-git/crux/foundation/termbuf"
 	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/foundation/tuiwidgets/help"
@@ -114,8 +114,8 @@ func (d *SavedAuthentication) ShortHelp() []key.Binding {
 }
 func (d *SavedAuthentication) FullHelp() [][]key.Binding { return [][]key.Binding{d.ShortHelp()} }
 func (d *SavedAuthentication) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
-	t := d.com.Styles
-	width := max(0, min(76, area.Dx()-t.Dialog.View.GetHorizontalBorderSize()))
+	t := paneStyles(scr, d.com.Styles)
+	width := max(0, area.Dx()-t.Dialog.View.GetHorizontalBorderSize())
 	inner := max(0, width-t.Dialog.View.GetHorizontalFrameSize())
 	footer := savedAuthenticationFooter(d.com, &d.help, d.ShortHelp(), inner)
 	lines := []string{common.DialogTitle(t, "Saved Authentication", inner, t.Dialog.TitleGradFromColor, t.Dialog.TitleGradToColor)}

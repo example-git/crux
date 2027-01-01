@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/example-git/crux/internal/compaction/checkpoint"
 	"github.com/example-git/crux/internal/db"
 	"github.com/example-git/crux/internal/pubsub"
 	"github.com/example-git/crux/internal/session"
@@ -365,6 +366,125 @@ func TestCommitCompactionRollsBackWhenCheckpointUpdateFails(t *testing.T) {
 	}
 }
 
+func TestBranchAndRollbackBeforeCompaction(t *testing.T) {
+	ctx := t.Context()
+	conn, err := db.Connect(ctx, t.TempDir())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.ReleaseConnection(conn) })
+	q := db.New(conn)
+	sessions := session.NewService(q, conn)
+	src, err := sessions.Create(ctx, "source")
+	require.NoError(t, err)
+	svc := NewService(q, WithCompactionStore(conn, sessions))
+	for i, text := range []string{"archived content", "tail", "previous", "last", "new summary"} {
+		_, err := svc.Create(ctx, src.ID, CreateMessageParams{
+			Role: Assistant, Parts: []ContentPart{TextContent{Text: text}}, IsSummaryMessage: i == 2 || i == 4,
+		})
+		require.NoError(t, err)
+	}
+	history, err := svc.List(ctx, src.ID)
+	require.NoError(t, err)
+	src.SummaryMessageID, src.SummaryCutMessageID = history[4].ID, history[3].ID
+	src.PrevSummaryMessageID, src.PrevSummaryCutMessageID = history[2].ID, history[1].ID
+	src.PromptTokens, src.CompletionTokens, src.UnseenLocalTokens = 100, 20, 5
+	src, err = sessions.Save(ctx, src)
+	require.NoError(t, err)
+	full, err := svc.CloneSession(ctx, CloneSessionParams{Source: src, Messages: history})
+	require.NoError(t, err)
+	require.Equal(t, src.ContextTokens(), full.ContextTokens())
+	require.Equal(t, src.EstimatedUsage, full.EstimatedUsage)
+
+	branch, err := svc.CloneSession(ctx, CloneSessionParams{Source: src, Messages: history[:4]})
+	require.NoError(t, err)
+	copied, err := svc.List(ctx, branch.ID)
+	require.NoError(t, err)
+	check := func(s session.Session, msgs []Message) {
+		t.Helper()
+		require.Equal(t, msgs[2].ID, s.SummaryMessageID)
+		require.Equal(t, msgs[1].ID, s.SummaryCutMessageID)
+		require.Empty(t, s.PrevSummaryMessageID)
+		require.Empty(t, s.PrevSummaryCutMessageID)
+		require.True(t, s.EstimatedUsage)
+		require.EqualValues(t, 4, s.PromptTokens)
+		require.Zero(t, s.CompletionTokens)
+		require.Zero(t, s.UnseenLocalTokens)
+	}
+	check(branch, copied)
+	stored, err := sessions.Get(ctx, branch.ID)
+	require.NoError(t, err)
+	check(stored, copied)
+	rolled, err := svc.Rollback(ctx, src.ID, history[4].ID)
+	require.NoError(t, err)
+	check(rolled.Session, history)
+}
+
+func TestDeepCheckpointRecovery(t *testing.T) {
+	ctx := t.Context()
+	conn, err := db.Connect(ctx, t.TempDir())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.ReleaseConnection(conn) })
+	q := db.New(conn)
+	sessions := session.NewService(q, conn)
+	svc := NewService(q, WithCompactionStore(conn, sessions))
+	src, err := sessions.Create(ctx, "deep history")
+	require.NoError(t, err)
+	footer := checkpoint.Info{KeptMessages: 1}.Render()
+	for i, text := range []string{"archived", "first", "tail", "second\n" + footer, "last", "third", "fourth"} {
+		_, err := svc.Create(ctx, src.ID, CreateMessageParams{
+			Role: Assistant, IsSummaryMessage: i == 1 || i == 3 || i >= 5,
+			Parts: []ContentPart{TextContent{Text: text}, Finish{Reason: FinishReasonEndTurn}},
+		})
+		require.NoError(t, err)
+	}
+	history, err := svc.List(ctx, src.ID)
+	require.NoError(t, err)
+	src.SummaryMessageID, src.PrevSummaryMessageID = history[6].ID, history[5].ID
+	src.PromptTokens = 700000
+	src, err = sessions.Save(ctx, src)
+	require.NoError(t, err)
+	check := func(got session.Session, msgs []Message) {
+		t.Helper()
+		require.Equal(t, msgs[3].ID, got.SummaryMessageID)
+		require.Equal(t, msgs[2].ID, got.SummaryCutMessageID)
+		require.Equal(t, msgs[1].ID, got.PrevSummaryMessageID)
+		require.Equal(t, history[3].EstimatedTokens()+2, got.ContextTokens())
+		require.True(t, got.EstimatedUsage)
+	}
+	branch, err := svc.CloneSession(ctx, CloneSessionParams{Source: src, Messages: history[:5]})
+	require.NoError(t, err)
+	copied, err := svc.List(ctx, branch.ID)
+	require.NoError(t, err)
+	check(branch, copied)
+	rolled, err := svc.Rollback(ctx, src.ID, history[5].ID)
+	require.NoError(t, err)
+	check(rolled.Session, history)
+
+	branch.SummaryMessageID, branch.SummaryCutMessageID, branch.PrevSummaryMessageID = "", "", ""
+	branch.PromptTokens = 700000
+	_, err = sessions.Save(ctx, branch)
+	require.NoError(t, err)
+	require.NoError(t, RecoverMissingCheckpoints(ctx, conn))
+	stored, err := sessions.Get(ctx, branch.ID)
+	require.NoError(t, err)
+	check(stored, copied)
+}
+
+func TestRemoteCheckpointPrefixSkipsUnfinishedSummary(t *testing.T) {
+	payload := []byte(`{"items":[{"text":"retained provider context"}]}`)
+	metadata := ProviderMetadata{{Scope: ProviderMetadataScopeCompaction, Payload: payload}}
+	history := []Message{
+		{ID: "old", Parts: []ContentPart{TextContent{Text: "archived text"}}},
+		{ID: "active", Role: Assistant, IsSummaryMessage: true, Parts: []ContentPart{TextContent{Text: "label", ProviderMetadata: metadata}, Finish{Reason: FinishReasonEndTurn}}},
+		{ID: "tail", Parts: []ContentPart{TextContent{Text: "tail"}}},
+		{ID: "pending", Role: Assistant, IsSummaryMessage: true},
+	}
+	var s session.Session
+	RepairPrefixContext(&s, history)
+	require.Equal(t, "active", s.SummaryMessageID)
+	require.Empty(t, s.SummaryCutMessageID)
+	require.Equal(t, EstimateTextTokens(string(payload))+1, s.ContextTokens())
+}
+
 func TestRollbackAtomicallyDeletesSuffixAndRepairsSession(t *testing.T) {
 	conn, err := db.Connect(t.Context(), t.TempDir())
 	require.NoError(t, err)
@@ -410,7 +530,7 @@ func TestRollbackAtomicallyDeletesSuffixAndRepairsSession(t *testing.T) {
 	storedSession, err := sessions.Get(t.Context(), sess.ID)
 	require.NoError(t, err)
 	require.Equal(t, int64(2), storedSession.MessageCount)
-	require.Zero(t, storedSession.PromptTokens)
+	require.EqualValues(t, 4, storedSession.PromptTokens)
 	require.Zero(t, storedSession.CompletionTokens)
 	require.Zero(t, storedSession.UnseenLocalTokens)
 	require.True(t, storedSession.EstimatedUsage)

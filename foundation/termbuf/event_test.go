@@ -5,8 +5,8 @@ import (
 	"image/color"
 	"testing"
 
-	"github.com/charmbracelet/x/ansi"
-	"github.com/charmbracelet/x/ansi/kitty"
+	"github.com/example-git/crux/foundation/ansi"
+	"github.com/example-git/crux/foundation/ansi/kitty"
 )
 
 // TestUnknownEventString tests String methods for all Unknown event types

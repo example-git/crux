@@ -6,8 +6,8 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/charmbracelet/x/exp/charmtone"
-	"github.com/charmbracelet/x/term"
+	"github.com/example-git/crux/foundation/blacksite"
+	"github.com/example-git/crux/foundation/outpost"
 	"github.com/example-git/crux/foundation/termstyle"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
@@ -43,21 +43,21 @@ func DefaultTheme(isDark bool) ColorScheme {
 // DefaultColorScheme is the default colorscheme.
 func DefaultColorScheme(c termstyle.LightDarkFunc) ColorScheme {
 	return ColorScheme{
-		Base:           c(charmtone.Charcoal, charmtone.Ash),
-		Title:          charmtone.Charple,
-		Codeblock:      c(charmtone.Salt, termstyle.Color("#2F2E36")),
-		Program:        c(charmtone.Malibu, charmtone.Guppy),
-		Command:        c(charmtone.Pony, charmtone.Cheeky),
-		DimmedArgument: c(charmtone.Squid, charmtone.Oyster),
-		Comment:        c(charmtone.Squid, termstyle.Color("#747282")),
-		Flag:           c(termstyle.Color("#0CB37F"), charmtone.Guac),
-		Argument:       c(charmtone.Charcoal, charmtone.Ash),
-		Description:    c(charmtone.Charcoal, charmtone.Ash), // flag and command descriptions
-		FlagDefault:    c(charmtone.Smoke, charmtone.Squid),  // flag default values in descriptions
-		QuotedString:   c(charmtone.Coral, charmtone.Salmon),
+		Base:           c(blacksite.Charcoal, blacksite.Ash),
+		Title:          blacksite.Charple,
+		Codeblock:      c(blacksite.Salt, termstyle.Color("#2F2E36")),
+		Program:        c(blacksite.Malibu, blacksite.Guppy),
+		Command:        c(blacksite.Pony, blacksite.Cheeky),
+		DimmedArgument: c(blacksite.Squid, blacksite.Oyster),
+		Comment:        c(blacksite.Squid, termstyle.Color("#747282")),
+		Flag:           c(termstyle.Color("#0CB37F"), blacksite.Guac),
+		Argument:       c(blacksite.Charcoal, blacksite.Ash),
+		Description:    c(blacksite.Charcoal, blacksite.Ash), // flag and command descriptions
+		FlagDefault:    c(blacksite.Smoke, blacksite.Squid),  // flag default values in descriptions
+		QuotedString:   c(blacksite.Coral, blacksite.Salmon),
 		ErrorHeader: [2]color.Color{
-			charmtone.Butter,
-			charmtone.Cherry,
+			blacksite.Butter,
+			blacksite.Cherry,
 		},
 	}
 }
@@ -115,7 +115,7 @@ type Program struct {
 
 func mustColorscheme(cs func(termstyle.LightDarkFunc) ColorScheme) ColorScheme {
 	var isDark bool
-	if term.IsTerminal(os.Stdout.Fd()) {
+	if outpost.IsTerminal(os.Stdout.Fd()) {
 		isDark = termstyle.HasDarkBackground(os.Stdin, os.Stdout)
 	}
 	return cs(termstyle.LightDark(isDark))

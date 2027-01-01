@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/x/powernap/pkg/lsp/protocol"
+	"github.com/example-git/crux/foundation/liaison/protocol"
 	"github.com/example-git/crux/internal/agent"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/message"
@@ -480,6 +480,22 @@ func (c *Client) UpdateAgent(ctx context.Context, id string, expected config.Age
 	return nil
 }
 
+func (c *Client) AgentFiles(ctx context.Context, id string, request proto.AgentFilesRequest) ([]proto.AgentFile, error) {
+	rsp, err := c.post(ctx, fmt.Sprintf("/workspaces/%s/agent/definitions/files", id), nil, jsonBody(request), http.Header{"Content-Type": []string{"application/json"}})
+	if err != nil {
+		return nil, err
+	}
+	defer rsp.Body.Close()
+	if err := checkStatus(rsp, http.StatusOK); err != nil {
+		return nil, err
+	}
+	var files []proto.AgentFile
+	if err := json.NewDecoder(rsp.Body).Decode(&files); err != nil {
+		return nil, err
+	}
+	return files, nil
+}
+
 func (c *Client) CreateAgentDefinition(ctx context.Context, id string, request proto.CreateAgentDefinitionRequest) (string, error) {
 	rsp, err := c.post(ctx, fmt.Sprintf("/workspaces/%s/agent/definitions", id), nil, jsonBody(request), http.Header{"Content-Type": []string{"application/json"}})
 	if err != nil {
@@ -535,6 +551,14 @@ func (c *Client) SendAgentMessage(ctx context.Context, id string, request proto.
 		return fmt.Errorf("failed to send message to agent: %w", err)
 	}
 	defer rsp.Body.Close()
+	if rsp.StatusCode == http.StatusAccepted {
+		switch rsp.Header.Get("X-Crux-Admission") {
+		case "queue_paused":
+			return agent.ErrQueuePaused
+		case "context_pending":
+			return agent.ErrContextPending
+		}
+	}
 	if rsp.StatusCode != http.StatusOK && rsp.StatusCode != http.StatusAccepted {
 		if msg := decodeErrorMessage(rsp.Body); msg != "" {
 			return fmt.Errorf("failed to send message to agent: status code %d: %s", rsp.StatusCode, msg)

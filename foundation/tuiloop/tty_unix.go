@@ -9,14 +9,14 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/charmbracelet/x/term"
+	"github.com/example-git/crux/foundation/outpost"
 )
 
 func (p *Program) initInput() (err error) {
 	// Check if input is a terminal
-	if f, ok := p.input.(term.File); ok && term.IsTerminal(f.Fd()) {
+	if f, ok := p.input.(outpost.File); ok && outpost.IsTerminal(f.Fd()) {
 		p.ttyInput = f
-		p.previousTtyInputState, err = term.MakeRaw(p.ttyInput.Fd())
+		p.previousTtyInputState, err = outpost.MakeRaw(p.ttyInput.Fd())
 		if err != nil {
 			return fmt.Errorf("error entering raw mode: %w", err)
 		}
@@ -27,7 +27,7 @@ func (p *Program) initInput() (err error) {
 		p.checkOptimizedMovements(p.previousTtyInputState)
 	}
 
-	if f, ok := p.output.(term.File); ok && term.IsTerminal(f.Fd()) {
+	if f, ok := p.output.(outpost.File); ok && outpost.IsTerminal(f.Fd()) {
 		p.ttyOutput = f
 	}
 

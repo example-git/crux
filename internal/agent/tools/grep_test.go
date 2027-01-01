@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -8,6 +9,14 @@ import (
 
 	"github.com/stretchr/testify/require"
 )
+
+func searchWithRipgrep(ctx context.Context, pattern, path, include string) ([]grepMatch, error) {
+	return ripgrepMatches(ctx, SearchParams{Pattern: pattern, Include: include, OutputMode: "content"}, path)
+}
+
+func searchFilesWithRegex(pattern, rootPath, include string) ([]grepMatch, error) {
+	return regexMatches(context.Background(), SearchParams{Pattern: pattern, Include: include, OutputMode: "content"}, rootPath)
+}
 
 func TestRegexCache(t *testing.T) {
 	cache := newRegexCache()
@@ -35,25 +44,12 @@ func TestRegexCache(t *testing.T) {
 	}
 }
 
-func TestGlobToRegexCaching(t *testing.T) {
-	// Test that globToRegex uses pre-compiled regex
-	pattern1 := globToRegex("*.{js,ts}")
-
-	// Should not panic and should work correctly
-	regex1, err := regexp.Compile(pattern1)
-	if err != nil {
-		t.Fatalf("Failed to compile glob regex: %v", err)
-	}
-
-	if !regex1.MatchString("test.js") {
-		t.Error("Glob regex should match .js files")
-	}
-	if !regex1.MatchString("test.ts") {
-		t.Error("Glob regex should match .ts files")
-	}
-	if regex1.MatchString("test.go") {
-		t.Error("Glob regex should not match .go files")
-	}
+func TestSearchGlobAlternatives(t *testing.T) {
+	p := SearchParams{Include: "*.{js,ts}", Excludes: []string{"*.test.ts"}}
+	require.True(t, p.acceptsFile(".", "test.js"))
+	require.True(t, p.acceptsFile(".", "src/test.ts"))
+	require.False(t, p.acceptsFile(".", "test.go"))
+	require.False(t, p.acceptsFile(".", "src/main.test.ts"))
 }
 
 func TestGrepWithIgnoreFiles(t *testing.T) {

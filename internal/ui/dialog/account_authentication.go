@@ -46,6 +46,17 @@ type (
 	Logout          struct{ *AccountAuthentication }
 )
 
+func supportsAuthHistory(ws workspace.Workspace) bool {
+	_, history := ws.(workspace.ProviderAuthenticationHistorian)
+	recovery, ok := ws.(workspace.ProviderAuthenticationRecoverer)
+	return history && (!ok || recovery.CanRecoverProviderAuthentication())
+}
+
+func supportsSavedAuth(ws workspace.Workspace) bool {
+	saved, ok := ws.(workspace.ProviderAuthenticationSavedState)
+	return ok && saved.CanReconcileProviderAuthentication()
+}
+
 func NewAccountSwitcher(com *common.Common) *AccountSwitcher {
 	return &AccountSwitcher{newAccountAuthentication(com, AccountSwitcherID)}
 }
@@ -157,6 +168,18 @@ func (d *AccountAuthentication) HandleMsg(msg tuiloop.Msg) Action {
 	if action, handled := d.handleNav(kp); handled {
 		return action
 	}
+	if d.id == AccountSwitcherID && !d.pending {
+		switch kp.String() {
+		case "alt+h":
+			if supportsAuthHistory(d.com.Workspace) {
+				return ActionOpenDialog{DialogID: AuthenticationHistoryID}
+			}
+		case "alt+s":
+			if supportsSavedAuth(d.com.Workspace) {
+				return ActionOpenDialog{DialogID: SavedAuthenticationID}
+			}
+		}
+	}
 	if key.Matches(kp, d.reloadKey) {
 		return ActionAuthenticationReload{d}
 	}
@@ -215,7 +238,16 @@ func (d *AccountAuthentication) ShortHelp() []key.Binding {
 		}
 		return append(keys, d.reloadKey, d.keyMap.Close)
 	}
-	return []key.Binding{d.keyMap.Select, d.reloadKey, d.keyMap.Close}
+	keys := []key.Binding{d.keyMap.Select, d.reloadKey}
+	if d.id == AccountSwitcherID {
+		if supportsAuthHistory(d.com.Workspace) {
+			keys = append(keys, key.NewBinding(key.WithKeys("alt+h"), key.WithHelp("alt+h", "history")))
+		}
+		if supportsSavedAuth(d.com.Workspace) {
+			keys = append(keys, key.NewBinding(key.WithKeys("alt+s"), key.WithHelp("alt+s", "saved")))
+		}
+	}
+	return append(keys, d.keyMap.Close)
 }
 func (d *AccountAuthentication) FullHelp() [][]key.Binding { return [][]key.Binding{d.ShortHelp()} }
 

@@ -3,7 +3,7 @@ package list
 import (
 	"strings"
 
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
 )
 
 // Item represents a single item in the lazy-loaded list.

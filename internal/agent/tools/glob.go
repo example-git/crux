@@ -16,6 +16,10 @@ import (
 )
 
 func GlobFiles(ctx context.Context, pattern, searchPath string, limit int) ([]string, bool, error) {
+	return globFiles(ctx, pattern, searchPath, limit, nil)
+}
+
+func globFiles(ctx context.Context, pattern, searchPath string, limit int, excludes []string) ([]string, bool, error) {
 	// Scope the walk to the pattern's literal directory prefix. A pattern
 	// like "internal/agent/*.go" only needs to walk "internal/agent", so we
 	// start there instead of enumerating the entire tree and filtering.
@@ -24,7 +28,7 @@ func GlobFiles(ctx context.Context, pattern, searchPath string, limit int) ([]st
 	prefix, rest := filepathext.SplitGlobPrefix(pattern)
 	walkRoot := searchPath
 	walkPattern := pattern
-	if prefix != "" {
+	if prefix != "" && len(excludes) == 0 {
 		walkRoot = filepath.Join(searchPath, prefix)
 		walkPattern = rest
 	}
@@ -32,14 +36,23 @@ func GlobFiles(ctx context.Context, pattern, searchPath string, limit int) ([]st
 	cmdRg := getRgCmd(ctx, walkPattern)
 	if cmdRg != nil {
 		cmdRg.Dir = walkRoot
+		for _, glob := range excludes {
+			cmdRg.Args = append(cmdRg.Args, "--glob=!"+glob)
+		}
 		matches, err := runRipgrep(cmdRg, walkRoot, searchPath, limit)
 		if err == nil {
 			return matches, len(matches) >= limit && limit > 0, nil
 		}
+		if ctx.Err() != nil {
+			return nil, false, ctx.Err()
+		}
+		if len(excludes) > 0 {
+			return nil, false, err
+		}
 		slog.Warn("Ripgrep execution failed, falling back to doublestar", "error", err)
 	}
 
-	return fsext.GlobGitignoreAwareCtx(ctx, walkPattern, walkRoot, limit)
+	return fsext.GlobExcluding(ctx, walkPattern, walkRoot, limit, excludes)
 }
 
 func runRipgrep(cmd *exec.Cmd, searchRoot, ignoreRoot string, limit int) ([]string, error) {
@@ -108,10 +121,4 @@ func runRipgrep(cmd *exec.Cmd, searchRoot, ignoreRoot string, limit int) ([]stri
 		matches = matches[:limit]
 	}
 	return matches, nil
-}
-
-func normalizeFilePaths(paths []string) {
-	for i, p := range paths {
-		paths[i] = filepath.ToSlash(p)
-	}
 }

@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/charmbracelet/x/exp/slice"
+	"github.com/example-git/crux/foundation/partition"
 	"golang.org/x/net/http2"
 )
 
@@ -363,14 +363,14 @@ type RetryError struct {
 }
 
 func (e *RetryError) Error() string {
-	if err, ok := slice.Last(e.Errors); ok {
+	if err, ok := partition.Last(e.Errors); ok {
 		return fmt.Sprintf("retry error: %v", err)
 	}
 	return "retry error: no underlying errors"
 }
 
 func (e RetryError) Unwrap() error {
-	if err, ok := slice.Last(e.Errors); ok {
+	if err, ok := partition.Last(e.Errors); ok {
 		return err
 	}
 	return nil

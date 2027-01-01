@@ -78,14 +78,14 @@ func (c *controllerV1) handleGetWorkspaceStorage(w http.ResponseWriter, r *http.
 		c.handleError(w, r, err)
 		return
 	}
-	root := config.CentralizedWorkspacesDir()
-	report, err := storagecleanup.Inspect(root, dataDir)
-	if err != nil {
-		c.handleError(w, r, err)
-		return
-	}
 	var resp storageStatusResponse
-	resp.Report = report
+	if r.URL.Query().Get("config_only") != "1" {
+		resp.Report, err = storagecleanup.Inspect(config.CentralizedWorkspacesDir(), dataDir)
+		if err != nil {
+			c.handleError(w, r, err)
+			return
+		}
+	}
 	resp.Config.Enabled = cleanup.IsEnabled()
 	resp.Config.MaxTotalSizeMB = cleanup.EffectiveMaxTotalSizeMB()
 	resp.Config.TaskRetentionDays = cleanup.EffectiveTaskRetentionDays()

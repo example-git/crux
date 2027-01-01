@@ -3,7 +3,7 @@ package styles
 import (
 	"image/color"
 
-	"github.com/charmbracelet/x/exp/charmtone"
+	"github.com/example-git/crux/foundation/blacksite"
 	"github.com/example-git/crux/foundation/mdrender/ansi"
 	"github.com/example-git/crux/foundation/termbuf"
 	"github.com/example-git/crux/foundation/termstyle"
@@ -249,7 +249,7 @@ func quickStyle(o quickStyleOpts) Styles {
 			Unticked:       "[ ] ",
 		},
 		Link: ansi.StylePrimitive{
-			Color:     hex(charmtone.Zinc),
+			Color:     hex(blacksite.Zinc),
 			Underline: new(true),
 		},
 		LinkText: ansi.StylePrimitive{
@@ -257,7 +257,7 @@ func quickStyle(o quickStyleOpts) Styles {
 			Bold:  new(true),
 		},
 		Image: ansi.StylePrimitive{
-			Color:     hex(charmtone.Cheeky),
+			Color:     hex(blacksite.Cheeky),
 			Underline: new(true),
 		},
 		ImageText: ansi.StylePrimitive{
@@ -292,22 +292,22 @@ func quickStyle(o quickStyleOpts) Styles {
 					Color: hex(o.fgMostSubtle),
 				},
 				CommentPreproc: ansi.StylePrimitive{
-					Color: hex(charmtone.Bengal),
+					Color: hex(blacksite.Bengal),
 				},
 				Keyword: ansi.StylePrimitive{
 					Color: hex(o.info),
 				},
 				KeywordReserved: ansi.StylePrimitive{
-					Color: hex(charmtone.Pony),
+					Color: hex(blacksite.Pony),
 				},
 				KeywordNamespace: ansi.StylePrimitive{
-					Color: hex(charmtone.Pony),
+					Color: hex(blacksite.Pony),
 				},
 				KeywordType: ansi.StylePrimitive{
-					Color: hex(charmtone.Guppy),
+					Color: hex(blacksite.Guppy),
 				},
 				Operator: ansi.StylePrimitive{
-					Color: hex(charmtone.Salmon),
+					Color: hex(blacksite.Salmon),
 				},
 				Punctuation: ansi.StylePrimitive{
 					Color: hex(o.warningSubtle),
@@ -316,21 +316,21 @@ func quickStyle(o quickStyleOpts) Styles {
 					Color: hex(o.fgSubtle),
 				},
 				NameBuiltin: ansi.StylePrimitive{
-					Color: hex(charmtone.Cheeky),
+					Color: hex(blacksite.Cheeky),
 				},
 				NameTag: ansi.StylePrimitive{
-					Color: hex(charmtone.Mauve),
+					Color: hex(blacksite.Mauve),
 				},
 				NameAttribute: ansi.StylePrimitive{
-					Color: hex(charmtone.Hazy),
+					Color: hex(blacksite.Hazy),
 				},
 				NameClass: ansi.StylePrimitive{
-					Color:     hex(charmtone.Salt),
+					Color:     hex(blacksite.Salt),
 					Underline: new(true),
 					Bold:      new(true),
 				},
 				NameDecorator: ansi.StylePrimitive{
-					Color: hex(charmtone.Citron),
+					Color: hex(blacksite.Citron),
 				},
 				NameFunction: ansi.StylePrimitive{
 					Color: hex(o.successMostSubtle),
@@ -339,7 +339,7 @@ func quickStyle(o quickStyleOpts) Styles {
 					Color: hex(o.success),
 				},
 				LiteralString: ansi.StylePrimitive{
-					Color: hex(charmtone.Cumin),
+					Color: hex(blacksite.Cumin),
 				},
 				LiteralStringEscape: ansi.StylePrimitive{
 					Color: hex(o.successMoreSubtle),
@@ -873,7 +873,7 @@ func quickStyle(o quickStyleOpts) Styles {
 	s.Sidebar.Background = panelBackground
 	s.Sidebar.SessionTitle = termstyle.NewStyle().Foreground(o.fgMoreSubtle)
 	s.Sidebar.WorkingDir = termstyle.NewStyle().Foreground(o.fgMoreSubtle)
-	s.Sidebar.Directory = termstyle.NewStyle().Foreground(charmtone.Pepper).Background(charmtone.Smoke).Bold(true)
+	s.Sidebar.Directory = termstyle.NewStyle().Foreground(blacksite.Pepper).Background(blacksite.Smoke).Bold(true)
 
 	// ModelInfo
 	s.ModelInfo.Icon = termstyle.NewStyle().Foreground(o.fgMostSubtle)

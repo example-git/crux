@@ -28,9 +28,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/charmbracelet/colorprofile"
-	"github.com/charmbracelet/x/ansi"
-	"github.com/charmbracelet/x/term"
+	"github.com/example-git/crux/foundation/ansi"
+	"github.com/example-git/crux/foundation/outpost"
+	"github.com/example-git/crux/foundation/spectrum"
 	"github.com/example-git/crux/foundation/termbuf"
 	"github.com/muesli/cancelreader"
 )
@@ -546,15 +546,15 @@ type Program struct {
 	finished     chan struct{}
 	shutdownOnce sync.Once
 
-	profile *colorprofile.Profile // the terminal color profile
+	profile *spectrum.Profile // the terminal color profile
 
 	// where to send output, this will usually be os.Stdout.
 	output    io.Writer
 	outputBuf bytes.Buffer // buffer used to queue commands to be sent to the output
 
 	// ttyOutput is null if output is not a TTY.
-	ttyOutput           term.File
-	previousOutputState *term.State
+	ttyOutput           outpost.File
+	previousOutputState *outpost.State
 	renderer            renderer
 
 	// the environment variables for the program, defaults to os.Environ().
@@ -565,8 +565,8 @@ type Program struct {
 	// where to read inputs from, this will usually be os.Stdin.
 	input io.Reader
 	// ttyInput is null if input is not a TTY.
-	ttyInput              term.File
-	previousTtyInputState *term.State
+	ttyInput              outpost.File
+	previousTtyInputState *outpost.State
 	cancelReader          cancelreader.CancelReader
 	inputScanner          *termbuf.TerminalReader
 	readLoopDone          chan struct{}
@@ -855,8 +855,8 @@ func (p *Program) eventLoop(model Model, cmds chan Cmd) (Model, error) {
 			case CapabilityMsg:
 				switch msg.Content {
 				case "RGB", "Tc":
-					if *p.profile != colorprofile.TrueColor {
-						tc := colorprofile.TrueColor
+					if *p.profile != spectrum.TrueColor {
+						tc := spectrum.TrueColor
 						p.profile = &tc
 						go p.Send(ColorProfileMsg{*p.profile})
 					}
@@ -1101,7 +1101,7 @@ func (p *Program) Run() (returnModel Model, returnErr error) {
 		p.input = nil
 	} else if p.input == nil {
 		p.input = os.Stdin
-		if !term.IsTerminal(os.Stdin.Fd()) {
+		if !outpost.IsTerminal(os.Stdin.Fd()) {
 			ttyIn, _, err := OpenTTY()
 			if err != nil {
 				return p.initialModel, fmt.Errorf("bubbletea: error opening TTY: %w", err)
@@ -1135,7 +1135,7 @@ func (p *Program) Run() (returnModel Model, returnErr error) {
 	width, height := p.width, p.height
 	if p.ttyOutput != nil {
 		// Set the initial size of the terminal.
-		w, h, err := term.GetSize(p.ttyOutput.Fd())
+		w, h, err := outpost.GetSize(p.ttyOutput.Fd())
 		if err != nil {
 			return p.initialModel, fmt.Errorf("bubbletea: error getting terminal size: %w", err)
 		}
@@ -1173,7 +1173,7 @@ func (p *Program) Run() (returnModel Model, returnErr error) {
 
 	// Get the color profile and send it to the program.
 	if p.profile == nil {
-		cp := colorprofile.Detect(p.output, p.environ)
+		cp := spectrum.Detect(p.output, p.environ)
 		p.profile = &cp
 	}
 

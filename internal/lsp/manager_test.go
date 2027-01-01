@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	powernapconfig "github.com/charmbracelet/x/powernap/pkg/config"
+	liaisonconfig "github.com/example-git/crux/foundation/liaison/config"
 	"github.com/example-git/crux/internal/csync"
 	"github.com/stretchr/testify/require"
 )
@@ -41,27 +41,27 @@ func TestCanAutoStartFiltersBeforeLookingUpCommand(t *testing.T) {
 
 	tests := []struct {
 		name    string
-		server  *powernapconfig.ServerConfig
+		server  *liaisonconfig.ServerConfig
 		want    bool
 		lookups int
 	}{
 		{
 			name: "unhandled file type",
-			server: &powernapconfig.ServerConfig{
+			server: &liaisonconfig.ServerConfig{
 				Command:   "typescript-language-server",
 				FileTypes: []string{"typescript"},
 			},
 		},
 		{
 			name: "generic command",
-			server: &powernapconfig.ServerConfig{
+			server: &liaisonconfig.ServerConfig{
 				Command:   "node",
 				FileTypes: []string{"go"},
 			},
 		},
 		{
 			name: "handled file type",
-			server: &powernapconfig.ServerConfig{
+			server: &liaisonconfig.ServerConfig{
 				Command:   "gopls",
 				FileTypes: []string{"go"},
 			},
@@ -104,7 +104,7 @@ func TestCanAutoStartCachesMissingCommand(t *testing.T) {
 			return "", errors.New("not found")
 		},
 	}
-	server := &powernapconfig.ServerConfig{
+	server := &liaisonconfig.ServerConfig{
 		Command:   "gopls",
 		FileTypes: []string{"go"},
 	}

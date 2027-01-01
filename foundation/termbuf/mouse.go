@@ -1,7 +1,7 @@
 package termbuf
 
 import (
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
 )
 
 // MouseMode represents the mouse tracking mode for the terminal.

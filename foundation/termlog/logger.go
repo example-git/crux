@@ -12,7 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/charmbracelet/colorprofile"
+	"github.com/example-git/crux/foundation/spectrum"
 )
 
 // ErrMissingValue is returned when a key is missing a value.
@@ -23,7 +23,7 @@ type LoggerOption = func(*Logger)
 
 // Logger is a Logger that implements Logger.
 type Logger struct {
-	w  colorprofile.Writer
+	w  spectrum.Writer
 	b  bytes.Buffer
 	mu *sync.RWMutex
 
@@ -290,7 +290,7 @@ func (l *Logger) SetOutput(w io.Writer) {
 
 // SetColorProfile force sets the underlying color profile for the
 // TextFormatter.
-func (l *Logger) SetColorProfile(profile colorprofile.Profile) {
+func (l *Logger) SetColorProfile(profile spectrum.Profile) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.w.Profile = profile

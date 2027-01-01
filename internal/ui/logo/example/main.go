@@ -6,14 +6,14 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/charmbracelet/x/term"
+	"github.com/example-git/crux/foundation/outpost"
 	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/internal/ui/logo"
 	"github.com/example-git/crux/internal/ui/styles"
 )
 
 func main() {
-	w, _, err := term.GetSize(os.Stdout.Fd())
+	w, _, err := outpost.GetSize(os.Stdout.Fd())
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Could not get terminal size: %s", err)
 	}

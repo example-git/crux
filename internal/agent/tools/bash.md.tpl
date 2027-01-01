@@ -16,14 +16,11 @@ Common shell builtins and core utils available on Windows.
 </execution_steps>
 
 <usage_notes>
-- Command required, working_dir optional (defaults to current directory)
-- IMPORTANT: Use Search/Agent tools instead of 'find'/'grep'. Use View/LS tools instead of 'cat'/'head'/'tail'/'ls'
+- `command` is required. Please also supply `description` (optional): a brief label explaining the command's purpose, e.g. "Inspect compiler flags". `working_dir` defaults to the current directory.
+- Prefer `search` (embedded ripgrep) over shell `rg`, `grep` or `find` for file and content searches, including surrounding lines, matching paths and counts. Use `view` and `ls` for reading and listing files.
 - Chain with ';' or '&&', avoid newlines except in quoted strings
 - Each command runs in independent shell (no state persistence between calls)
 - Prefer absolute paths over 'cd' (use 'cd' only if user explicitly requests)
-{{- if .RgAvailable }}
-- Ripgrep (`rg`) is available; prefer it over `grep` for faster, more intuitive searching
-{{- end }}
 </usage_notes>
 
 <background_execution>

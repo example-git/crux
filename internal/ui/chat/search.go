@@ -2,6 +2,8 @@ package chat
 
 import (
 	"encoding/json"
+	"strconv"
+	"strings"
 
 	"github.com/example-git/crux/internal/agent/tools"
 	"github.com/example-git/crux/internal/fsext"
@@ -51,6 +53,39 @@ func (s *SearchToolRenderContext) RenderTool(sty *styles.Styles, width int, opts
 	toolParams := []string{params.Pattern, "mode", params.Mode}
 	if params.Path != "" {
 		toolParams = append(toolParams, "path", params.Path)
+	}
+	if len(params.Paths) > 0 {
+		toolParams = append(toolParams, "paths", strings.Join(params.Paths, ", "))
+	}
+	if len(params.Includes) > 0 {
+		toolParams = append(toolParams, "includes", strings.Join(params.Includes, ", "))
+	}
+	if len(params.Excludes) > 0 {
+		toolParams = append(toolParams, "excludes", strings.Join(params.Excludes, ", "))
+	}
+	if params.OutputMode != "" {
+		toolParams = append(toolParams, "output", params.OutputMode)
+	}
+	if params.IgnoreCase {
+		toolParams = append(toolParams, "ignore case", "true")
+	}
+	if params.WholeWord {
+		toolParams = append(toolParams, "whole word", "true")
+	}
+	if params.Multiline {
+		toolParams = append(toolParams, "multiline", "true")
+	}
+	if params.Context > 0 {
+		toolParams = append(toolParams, "context", strconv.Itoa(params.Context))
+	}
+	if params.BeforeContext > 0 {
+		toolParams = append(toolParams, "before", strconv.Itoa(params.BeforeContext))
+	}
+	if params.AfterContext > 0 {
+		toolParams = append(toolParams, "after", strconv.Itoa(params.AfterContext))
+	}
+	if params.Limit > 0 {
+		toolParams = append(toolParams, "limit", strconv.Itoa(params.Limit))
 	}
 	if params.Include != "" {
 		toolParams = append(toolParams, "include", params.Include)

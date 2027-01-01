@@ -9,7 +9,7 @@ import (
 	"github.com/alecthomas/chroma/v2"
 	"github.com/alecthomas/chroma/v2/lexers"
 	"github.com/aymanbagabas/go-udiff"
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
 	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/internal/ansiext"
 	"github.com/example-git/crux/internal/ui/xchroma"

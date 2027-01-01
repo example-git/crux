@@ -331,6 +331,26 @@ func TestEstimatedUsageStateCanBeClearedByExplicitSave(t *testing.T) {
 	require.False(t, refetched.EstimatedUsage)
 }
 
+func TestSessionMutationsWithPreparedSplitPools(t *testing.T) {
+	ctx := t.Context()
+	conn, err := db.Connect(ctx, t.TempDir())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.ReleaseConnection(conn) })
+	queries, err := db.PrepareSplit(ctx, conn)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = queries.Close() })
+	sessions := NewService(queries, conn)
+	one, err := sessions.Create(ctx, "single")
+	require.NoError(t, err)
+	require.NoError(t, sessions.Delete(ctx, one.ID))
+	root, err := sessions.Create(ctx, "tree")
+	require.NoError(t, err)
+	_, err = sessions.Archive(ctx, root.ID)
+	require.NoError(t, err)
+	_, err = sessions.DeleteSubtree(ctx, root.ID)
+	require.NoError(t, err)
+}
+
 func TestDeleteSubtreePersistsRemovalAndPreservesForks(t *testing.T) {
 	dataDir := t.TempDir()
 	conn, err := db.Connect(t.Context(), dataDir)

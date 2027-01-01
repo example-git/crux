@@ -6,9 +6,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/charmbracelet/colorprofile"
-	"github.com/charmbracelet/x/ansi"
-	xstrings "github.com/charmbracelet/x/exp/strings"
+	"github.com/example-git/crux/foundation/ansi"
+	"github.com/example-git/crux/foundation/lexicon"
+	"github.com/example-git/crux/foundation/spectrum"
 	"github.com/example-git/crux/foundation/termbuf"
 	"github.com/example-git/crux/foundation/tuiloop"
 
@@ -19,7 +19,7 @@ import (
 type Capabilities struct {
 	// Profile is the terminal color profile used to determine how colors are
 	// rendered.
-	Profile colorprofile.Profile
+	Profile spectrum.Profile
 	// Columns is the number of character columns in the terminal.
 	Columns int
 	// Rows is the number of character rows in the terminal.
@@ -109,7 +109,7 @@ func QueryCmd(env termbuf.Environ) tuiloop.Cmd {
 
 // SupportsTrueColor returns true if the terminal supports true color.
 func (c Capabilities) SupportsTrueColor() bool {
-	return c.Profile == colorprofile.TrueColor
+	return c.Profile == spectrum.TrueColor
 }
 
 // SupportsKittyGraphics returns true if the terminal supports Kitty graphics.
@@ -179,7 +179,7 @@ func SupportsProgressBar(env termbuf.Environ, termVersion string) bool {
 	}
 	for _, candidate := range []string{env.Getenv("TERM_PROGRAM"), env.Getenv("TERM"), termVersion} {
 		lower := strings.ToLower(candidate)
-		if lower != "" && xstrings.ContainsAnyOf(lower, progressTerms...) {
+		if lower != "" && lexicon.ContainsAnyOf(lower, progressTerms...) {
 			return true
 		}
 	}
@@ -203,7 +203,7 @@ func detectPointerShapeSupport(env termbuf.Environ, termVersion string) bool {
 	}
 	for _, candidate := range []string{env.Getenv("TERM_PROGRAM"), termType, termVersion} {
 		lower := strings.ToLower(candidate)
-		if lower != "" && xstrings.ContainsAnyOf(lower, pointerTerms...) {
+		if lower != "" && lexicon.ContainsAnyOf(lower, pointerTerms...) {
 			return true
 		}
 	}
@@ -236,5 +236,5 @@ func shouldQueryCapabilities(env termbuf.Environ) bool {
 	return (!okTermProg && !okSSHTTY) ||
 		(!strings.Contains(termProg, osVendorTypeApple) && !okSSHTTY) ||
 		// Terminals that do support XTVERSION.
-		xstrings.ContainsAnyOf(termType, kittyTerminals...)
+		lexicon.ContainsAnyOf(termType, kittyTerminals...)
 }

@@ -3,20 +3,20 @@
 
 package termbuf
 
-import "github.com/charmbracelet/x/term"
+import "github.com/example-git/crux/foundation/outpost"
 
-func makeRaw(_, _ term.File) (inTtyState, outTtyState *term.State, err error) {
+func makeRaw(_, _ outpost.File) (inTtyState, outTtyState *outpost.State, err error) {
 	return nil, nil, ErrPlatformNotSupported
 }
 
-func getSize(_, _ term.File) (w, h int, err error) {
+func getSize(_, _ outpost.File) (w, h int, err error) {
 	return 0, 0, ErrPlatformNotSupported
 }
 
-func getWinsize(_, _ term.File) (ws Winsize, err error) {
+func getWinsize(_, _ outpost.File) (ws Winsize, err error) {
 	return Winsize{}, ErrPlatformNotSupported
 }
 
-func optimizeMovements(*term.State) (useTabs, useBspace bool) {
+func optimizeMovements(*outpost.State) (useTabs, useBspace bool) {
 	return false, false
 }

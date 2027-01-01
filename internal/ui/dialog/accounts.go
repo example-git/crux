@@ -208,8 +208,11 @@ func (p *accountsPicker) selected() *accountPickItem {
 }
 
 func (p *accountsPicker) draw(scr termbuf.Screen, area termbuf.Rectangle, title string, keyMap help.KeyMap) *tuiloop.Cursor {
-	t := p.com.Styles
+	t := paneStyles(scr, p.com.Styles)
 	width := max(0, min(accountsDialogMaxWidth, area.Dx()-t.Dialog.View.GetHorizontalBorderSize()))
+	if _, embedded := scr.(settingsPane); embedded {
+		width = area.Dx()
+	}
 	height := max(0, min(accountsDialogMaxHeight, area.Dy()-t.Dialog.View.GetVerticalBorderSize()))
 	innerWidth := width - t.Dialog.View.GetHorizontalFrameSize()
 	heightOffset := t.Dialog.Title.GetVerticalFrameSize() + titleContentHeight +
@@ -241,7 +244,7 @@ func (p *accountsPicker) draw(scr termbuf.Screen, area termbuf.Rectangle, title 
 	rc.Help = renderDialogHelp(t, &p.help, keyMap, innerWidth)
 
 	view := rc.Render()
-	cur := InputCursor(p.com.Styles, p.input.Cursor())
+	cur := InputCursor(t, p.input.Cursor())
 	DrawCenterCursor(scr, area, view, cur)
 	return cur
 }

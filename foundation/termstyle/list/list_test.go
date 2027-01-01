@@ -6,7 +6,7 @@ import (
 	"unicode"
 
 	"github.com/aymanbagabas/go-udiff"
-	"github.com/charmbracelet/x/exp/golden"
+	"github.com/example-git/crux/foundation/golden"
 	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/foundation/termstyle/list"
 	"github.com/example-git/crux/foundation/termstyle/tree"

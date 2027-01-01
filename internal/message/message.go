@@ -86,7 +86,10 @@ type Service interface {
 	Update(ctx context.Context, message Message) error
 	Get(ctx context.Context, id string) (Message, error)
 	List(ctx context.Context, sessionID string) ([]Message, error)
+	CountToolCalls(ctx context.Context, sessionID string) (int, error)
 	ListFrom(ctx context.Context, sessionID, messageID string) ([]Message, error)
+	WalkHistory(ctx context.Context, filter HistoryFilter, visit func(Message) bool) error
+	ListSubagentHistory(ctx context.Context, parent string, limit, offset int) ([]SubagentHistory, error)
 	ListUserMessages(ctx context.Context, sessionID string) ([]Message, error)
 	ListAllUserMessages(ctx context.Context) ([]Message, error)
 	GetLastAssistantMessage(ctx context.Context, sessionID string) (Message, error)
@@ -337,20 +340,24 @@ func (s *service) CloneSession(ctx context.Context, params CloneSessionParams) (
 		cloned[index].value = value
 		createdMessages = append(createdMessages, value)
 	}
-	summaryMessageID := messageIDs[params.Source.SummaryMessageID]
-	summaryCutMessageID := messageIDs[params.Source.SummaryCutMessageID]
-	prevSummaryMessageID := messageIDs[params.Source.PrevSummaryMessageID]
-	prevSummaryCutMessageID := messageIDs[params.Source.PrevSummaryCutMessageID]
+	source := params.Source
+	if int64(len(params.Messages)) < source.MessageCount || (source.SummaryMessageID != "" && messageIDs[source.SummaryMessageID] == "") {
+		RepairPrefixContext(&source, params.Messages)
+	}
+	summaryMessageID := messageIDs[source.SummaryMessageID]
+	summaryCutMessageID := messageIDs[source.SummaryCutMessageID]
+	prevSummaryMessageID := messageIDs[source.PrevSummaryMessageID]
+	prevSummaryCutMessageID := messageIDs[source.PrevSummaryCutMessageID]
 	dbSession, err = qtx.UpdateSession(ctx, db.UpdateSessionParams{
-		Title: params.Source.Title, PromptTokens: params.Source.PromptTokens,
-		CompletionTokens:        params.Source.CompletionTokens,
+		Title: params.Source.Title, PromptTokens: source.PromptTokens,
+		CompletionTokens:        source.CompletionTokens,
 		SummaryMessageID:        sql.NullString{String: summaryMessageID, Valid: summaryMessageID != ""},
 		SummaryCutMessageID:     sql.NullString{String: summaryCutMessageID, Valid: summaryCutMessageID != ""},
 		PrevSummaryMessageID:    sql.NullString{String: prevSummaryMessageID, Valid: prevSummaryMessageID != ""},
 		PrevSummaryCutMessageID: sql.NullString{String: prevSummaryCutMessageID, Valid: prevSummaryCutMessageID != ""},
 		Cost:                    params.Source.Cost, Todos: sql.NullString{String: todos, Valid: todos != ""},
-		EstimatedUsage:    boolToInt64(params.Source.EstimatedUsage),
-		UnseenLocalTokens: params.Source.UnseenLocalTokens, Model: params.Source.Model,
+		EstimatedUsage:    boolToInt64(source.EstimatedUsage),
+		UnseenLocalTokens: source.UnseenLocalTokens, Model: params.Source.Model,
 		Provider: params.Source.Provider, ID: forkID,
 	})
 	if err != nil {
@@ -373,9 +380,9 @@ func (s *service) CloneSession(ctx context.Context, params CloneSessionParams) (
 	committed = true
 	result = session.Session{
 		ID: forkID, ForkedFromSessionID: forkedFrom.String, Title: params.Source.Title,
-		MessageCount: int64(len(createdMessages)), PromptTokens: params.Source.PromptTokens,
-		CompletionTokens: params.Source.CompletionTokens, UnseenLocalTokens: params.Source.UnseenLocalTokens,
-		EstimatedUsage: params.Source.EstimatedUsage, SummaryMessageID: summaryMessageID,
+		MessageCount: int64(len(createdMessages)), PromptTokens: source.PromptTokens,
+		CompletionTokens: source.CompletionTokens, UnseenLocalTokens: source.UnseenLocalTokens,
+		EstimatedUsage: source.EstimatedUsage, SummaryMessageID: summaryMessageID,
 		SummaryCutMessageID:     summaryCutMessageID,
 		PrevSummaryMessageID:    prevSummaryMessageID,
 		PrevSummaryCutMessageID: prevSummaryCutMessageID,
@@ -518,35 +525,21 @@ func (s *service) Rollback(ctx context.Context, sessionID, messageID string) (Ro
 			return RollbackResult{}, fmt.Errorf("deleting rollback history: %w", err)
 		}
 	}
-	summaryMessageID := dbSession.SummaryMessageID
-	summaryCutMessageID := dbSession.SummaryCutMessageID
-	prevSummaryMessageID := dbSession.PrevSummaryMessageID
-	prevSummaryCutMessageID := dbSession.PrevSummaryCutMessageID
-	for _, deletedMessage := range deleted {
-		if deletedMessage.ID == summaryMessageID.String {
-			summaryMessageID = sql.NullString{}
-			summaryCutMessageID = sql.NullString{}
-		}
-		if deletedMessage.ID == summaryCutMessageID.String {
-			summaryCutMessageID = sql.NullString{}
-		}
-		if deletedMessage.ID == prevSummaryMessageID.String {
-			prevSummaryMessageID = sql.NullString{}
-			prevSummaryCutMessageID = sql.NullString{}
-		}
-		if deletedMessage.ID == prevSummaryCutMessageID.String {
-			prevSummaryCutMessageID = sql.NullString{}
-		}
-	}
+	persistedSession.SummaryMessageID = dbSession.SummaryMessageID.String
+	persistedSession.SummaryCutMessageID = dbSession.SummaryCutMessageID.String
+	persistedSession.PrevSummaryMessageID = dbSession.PrevSummaryMessageID.String
+	persistedSession.PrevSummaryCutMessageID = dbSession.PrevSummaryCutMessageID.String
+	RepairPrefixContext(&persistedSession, retained)
+	nullID := func(id string) sql.NullString { return sql.NullString{String: id, Valid: id != ""} }
 	dbSession, err = qtx.UpdateSession(ctx, db.UpdateSessionParams{
 		ID:                      dbSession.ID,
 		Title:                   dbSession.Title,
-		PromptTokens:            0,
+		PromptTokens:            persistedSession.PromptTokens,
 		CompletionTokens:        0,
-		SummaryMessageID:        summaryMessageID,
-		SummaryCutMessageID:     summaryCutMessageID,
-		PrevSummaryMessageID:    prevSummaryMessageID,
-		PrevSummaryCutMessageID: prevSummaryCutMessageID,
+		SummaryMessageID:        nullID(persistedSession.SummaryMessageID),
+		SummaryCutMessageID:     nullID(persistedSession.SummaryCutMessageID),
+		PrevSummaryMessageID:    nullID(persistedSession.PrevSummaryMessageID),
+		PrevSummaryCutMessageID: nullID(persistedSession.PrevSummaryCutMessageID),
 		Cost:                    dbSession.Cost,
 		Todos:                   dbSession.Todos,
 		EstimatedUsage:          1,
@@ -578,14 +571,6 @@ func (s *service) Rollback(ctx context.Context, sessionID, messageID string) (Ro
 	if publishErr != nil {
 		slog.Error("Failed to publish committed rollback", "error", publishErr, "session_id", sessionID)
 		persistedSession.MessageCount = dbSession.MessageCount
-		persistedSession.PromptTokens = 0
-		persistedSession.CompletionTokens = 0
-		persistedSession.UnseenLocalTokens = 0
-		persistedSession.EstimatedUsage = true
-		persistedSession.SummaryMessageID = summaryMessageID.String
-		persistedSession.SummaryCutMessageID = summaryCutMessageID.String
-		persistedSession.PrevSummaryMessageID = prevSummaryMessageID.String
-		persistedSession.PrevSummaryCutMessageID = prevSummaryCutMessageID.String
 		persistedSession.UpdatedAt = dbSession.UpdatedAt
 		committedSession = persistedSession
 	}
@@ -867,6 +852,42 @@ func (s *service) Get(ctx context.Context, id string) (Message, error) {
 		return Message{}, err
 	}
 	return s.fromDBItem(dbMessage)
+}
+
+// CountToolCalls counts persisted calls across compaction boundaries without
+// materializing the transcript or decoding tool results and attachments in Go.
+func (s *service) CountToolCalls(ctx context.Context, sessionID string) (int, error) {
+	if s.db == nil {
+		return 0, errors.New("conversation store unavailable")
+	}
+	var count int
+	err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM messages m, json_each(m.parts) p
+WHERE m.session_id = ? AND m.role = ? AND json_extract(p.value, '$.type') = ?`, sessionID, Assistant, toolCallType).Scan(&count)
+	return count, err
+}
+
+// VisitSession lets a display consumer discard large payloads one row at a time.
+func VisitSession(ctx context.Context, store Service, sessionID string, visit func(Message)) error {
+	if s, ok := store.(*service); ok {
+		if q, ok := s.q.(*db.Queries); ok {
+			return q.VisitMessagesBySession(ctx, sessionID, func(row db.Message) error {
+				msg, err := s.fromDBItem(row)
+				if err != nil {
+					return err
+				}
+				visit(msg)
+				return nil
+			})
+		}
+	}
+	messages, err := store.List(ctx, sessionID)
+	if err != nil {
+		return err
+	}
+	for _, msg := range messages {
+		visit(msg)
+	}
+	return nil
 }
 
 func (s *service) List(ctx context.Context, sessionID string) ([]Message, error) {

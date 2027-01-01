@@ -6,18 +6,18 @@ package termbuf
 import (
 	"fmt"
 
-	"github.com/charmbracelet/x/term"
+	"github.com/example-git/crux/foundation/outpost"
 	"golang.org/x/sys/windows"
 )
 
-func makeRaw(inTty, outTty term.File) (inTtyState, outTtyState *term.State, err error) {
-	if inTty == nil || outTty == nil || !term.IsTerminal(inTty.Fd()) || !term.IsTerminal(outTty.Fd()) {
+func makeRaw(inTty, outTty outpost.File) (inTtyState, outTtyState *outpost.State, err error) {
+	if inTty == nil || outTty == nil || !outpost.IsTerminal(inTty.Fd()) || !outpost.IsTerminal(outTty.Fd()) {
 		return nil, nil, ErrNotTerminal
 	}
 
 	// Save stdin state and enable VT inpu
 	// We also need to enable VT input here.
-	inTtyState, err = term.MakeRaw(inTty.Fd())
+	inTtyState, err = outpost.MakeRaw(inTty.Fd())
 	if err != nil {
 		return nil, nil, fmt.Errorf("error making terminal raw: %w", err)
 	}
@@ -33,7 +33,7 @@ func makeRaw(inTty, outTty term.File) (inTtyState, outTtyState *term.State, err 
 	}
 
 	// Save output screen buffer state and enable VT processing.
-	outTtyState, err = term.GetState(outTty.Fd())
+	outTtyState, err = outpost.GetState(outTty.Fd())
 	if err != nil {
 		return nil, nil, fmt.Errorf("error getting terminal state: %w", err)
 	}
@@ -52,19 +52,19 @@ func makeRaw(inTty, outTty term.File) (inTtyState, outTtyState *term.State, err 
 	return inTtyState, outTtyState, nil
 }
 
-func getSize(_, outTty term.File) (w, h int, err error) {
+func getSize(_, outTty outpost.File) (w, h int, err error) {
 	if outTty != nil {
-		return term.GetSize(outTty.Fd()) //nolint:wrapcheck
+		return outpost.GetSize(outTty.Fd()) //nolint:wrapcheck
 	}
 	return 0, 0, ErrNotTerminal
 }
 
-func getWinsize(inTty, outTty term.File) (ws Winsize, err error) {
+func getWinsize(inTty, outTty outpost.File) (ws Winsize, err error) {
 	w, h, err := getSize(inTty, outTty)
 	return Winsize{Col: uint16(w), Row: uint16(h)}, err
 }
 
-func optimizeMovements(*term.State) (useTabs, useBspace bool) {
+func optimizeMovements(*outpost.State) (useTabs, useBspace bool) {
 	return supportsBackspace(0), supportsHardTabs(0)
 }
 

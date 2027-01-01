@@ -6,7 +6,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
 	"github.com/example-git/crux/foundation/termbuf"
 	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/foundation/tuiloop"
@@ -101,9 +101,9 @@ func (d *Errors) all() string {
 }
 
 func (d *Errors) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
-	t := d.com.Styles
-	frame := t.Dialog.View.Width(min(100, area.Dx()))
-	inner := max(1, min(100, area.Dx())-frame.GetHorizontalFrameSize())
+	t := paneStyles(scr, d.com.Styles)
+	frame := t.Dialog.View.Width(area.Dx())
+	inner := max(1, area.Dx()-frame.GetHorizontalFrameSize())
 	title := common.DialogTitle(t, "Recent Errors", inner, t.Dialog.TitleGradFromColor, t.Dialog.TitleGradToColor)
 	var parts []string
 	if len(d.records) == 0 {

@@ -1,12 +1,20 @@
 package model
 
 import (
+	"bytes"
+	"encoding/base64"
+	"image"
+	"image/color"
+	"image/png"
 	"strconv"
+	"strings"
 	"testing"
 
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
 	"github.com/example-git/crux/foundation/termbuf"
+	"github.com/example-git/crux/internal/message"
 	"github.com/example-git/crux/internal/ui/chat"
+	fimage "github.com/example-git/crux/internal/ui/image"
 	"github.com/stretchr/testify/require"
 )
 
@@ -122,6 +130,54 @@ func TestChatDrawCache_ReusedAcrossDifferentArea(t *testing.T) {
 
 	want := freshStyledRender(u.chat.list.Render(), 40, 10)
 	require.Equal(t, want, smallScr.Render())
+}
+
+func TestImageLayoutDoesNotPopulatePreviewCache(t *testing.T) {
+	fimage.ResetCache()
+	t.Cleanup(fimage.ResetCache)
+	for i, size := range []image.Point{{X: 173, Y: 29}, {X: 32, Y: 120}, {X: 1801, Y: 553}} {
+		u := newTestUI()
+		var data bytes.Buffer
+		require.NoError(t, png.Encode(&data, image.NewGray(image.Rectangle{Max: size})))
+		id := t.Name() + strconv.Itoa(i)
+		item := chat.NewViewToolMessageItem(u.com.Styles,
+			message.ToolCall{ID: id, Name: "view", Input: `{"file_path":"preview.png"}`, Finished: true},
+			&message.ToolResult{Data: base64.StdEncoding.EncodeToString(data.Bytes()), MIMEType: "image/png"}, false)
+		l := u.chat.list
+		l.SetSize(80, 100)
+		l.SetItems(item)
+		height := l.TotalHeight()
+		require.False(t, fimage.HasPreviewSource("tool:"+id))
+		rendered := l.Render()
+		require.True(t, fimage.HasPreviewSource("tool:"+id))
+		require.Contains(t, rendered, "▀")
+		require.Equal(t, height, strings.Count(rendered, "\n")+1)
+	}
+}
+
+func TestChatDrawCacheRecyclesEvictedBuffer(t *testing.T) {
+	c := &Chat{}
+	first := c.lookupDrawCache("abcd\n界界", ansi.WcWidth).buf.RenderBuffer
+	for i := 1; i < maxChatDrawCacheEntries; i++ {
+		c.lookupDrawCache(strconv.Itoa(i), ansi.WcWidth)
+	}
+	entry := c.lookupDrawCache("abcd\nx", ansi.GraphemeWidth)
+	require.Same(t, first, entry.buf.RenderBuffer)
+	require.Equal(t, freshStyledRender("abcd\nx", 4, 2), entry.buf.Render())
+}
+
+func TestSurfaceBackgroundPreservesWideAndStyledCells(t *testing.T) {
+	scr := termbuf.NewScreenBuffer(4, 1)
+	wide := termbuf.Cell{Content: "界", Width: 2}
+	scr.SetCell(0, 0, &wide)
+	styled := termbuf.Cell{Content: "a", Width: 1}
+	styled.Style.Bg = color.White
+	scr.SetCell(2, 0, &styled)
+	fillSurfaceBackground(scr, scr.Bounds(), color.Black)
+	wide.Style.Bg = color.Black
+	require.Equal(t, wide, *scr.CellAt(0, 0))
+	require.Equal(t, styled, *scr.CellAt(2, 0))
+	require.Equal(t, color.Black, scr.CellAt(3, 0).Style.Bg)
 }
 
 // TestChatDrawCache_BoundedSize asserts the draw cache is a bounded LRU of at

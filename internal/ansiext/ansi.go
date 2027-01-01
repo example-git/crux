@@ -3,7 +3,7 @@ package ansiext
 import (
 	"strings"
 
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
 )
 
 // Escape replaces control characters with their Unicode Control Picture

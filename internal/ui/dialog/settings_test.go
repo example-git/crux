@@ -1,8 +1,11 @@
 package dialog
 
 import (
+	"context"
+	"strings"
 	"testing"
 
+	"github.com/example-git/crux/foundation/ansi"
 	"github.com/example-git/crux/foundation/termbuf"
 	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/config"
@@ -29,6 +32,28 @@ type settingsTestWorkspace struct {
 		scope config.Scope
 		value bool
 	}
+}
+
+func (w *settingsTestWorkspace) SettingsMenu(context.Context) (config.SettingsDocument, error) {
+	return config.SettingsDocument{Version: config.SettingsVersion, Sections: []config.SettingsSection{
+		config.PreviewSettingsMenu(w.cfg).Sections[0],
+		{ID: "permissions", Options: []config.SettingOption{{Key: "permissions.allow_metadata_fetch", Type: "boolean", Value: []byte("true"), Editable: true}}},
+	}}, nil
+}
+
+func TestWorkspaceSettingsUsesAdvertisedSections(t *testing.T) {
+	global, ws := newSettingsTestDialog(t, SettingsTabGeneral)
+	d := NewWorkspaceSettings(global.com)
+	d.HandleMsg(d.InitialCmd()())
+	enter := tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter}
+	require.NotNil(t, d.menu.index)
+	d.HandleMsg(enter)
+	require.True(t, d.menu.index.enabled)
+	d.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyTab})
+	action := d.HandleMsg(enter).(ActionCmd)
+	require.Empty(t, ws.writes)
+	d.HandleMsg(action.Cmd())
+	require.Equal(t, []settingsFieldWrite{{config.ScopeWorkspace, "permissions.allow_metadata_fetch", false}}, ws.writes)
 }
 
 func (w *settingsTestWorkspace) Config() *config.Config {
@@ -101,9 +126,9 @@ func TestSettingsTabSwitchingAndDraw(t *testing.T) {
 	})
 
 	area := termbuf.Rect(0, 0, 120, 40)
-	for i, keyStr := range []string{"1", "2", "3", "4", "5", "6", "7"} {
+	for keyStr, expected := range map[string]SettingsTab{"1": SettingsTabGeneral, "3": SettingsTabSummarization, "4": SettingsTabTools, "6": SettingsTabStats} {
 		dlg.HandleMsg(tuiloop.KeyPressMsg{Code: rune(keyStr[0]), Text: keyStr})
-		require.Equal(t, SettingsTab(i), dlg.tab)
+		require.Equal(t, expected, dlg.tab)
 		scr := termbuf.NewScreenBuffer(120, 40)
 		cur := dlg.Draw(scr, area)
 		require.Nil(t, cur)
@@ -113,11 +138,65 @@ func TestSettingsTabSwitchingAndDraw(t *testing.T) {
 	// Clicking tab headers switches tabs and PointerAt marks tab targets.
 	scr := termbuf.NewScreenBuffer(160, 50)
 	dlg.Draw(scr, termbuf.Rect(0, 0, 160, 50))
-	require.Len(t, dlg.tabSpans, 7)
-	target := dlg.tabSpans[int(SettingsTabTools)]
+	require.Len(t, dlg.nav.tabs, len(globalPages))
+	var target termbuf.Rectangle
+	for i, page := range globalPages {
+		if page.PreviewID == "settings-tools" {
+			target = dlg.nav.tabs[i]
+		}
+	}
+	require.False(t, target.Empty())
 	require.True(t, dlg.PointerAt(target.Min.X, target.Min.Y))
 	dlg.HandleMsg(tuiloop.MouseClickMsg{X: target.Min.X, Y: target.Min.Y, Button: termbuf.MouseLeft})
 	require.Equal(t, SettingsTabTools, dlg.tab)
+}
+
+func TestMemoryArrowNavigation(t *testing.T) {
+	t.Parallel()
+	dlg, _ := newSettingsTestDialog(t, SettingsTabMemory)
+	dlg.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyLeft})
+	require.Equal(t, memoryViewHistory, dlg.mem.view)
+	dlg.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyRight})
+	require.Equal(t, memoryViewTopics, dlg.mem.view)
+	require.Equal(t, SettingsTabMemory, dlg.tab)
+}
+
+func TestGeneralNotificationCycle(t *testing.T) {
+	t.Parallel()
+	dlg, ws := newSettingsTestDialog(t, SettingsTabGeneral)
+	ws.cfg.Options.Notifications = "bell"
+	dlg.setPreferences(ws.cfg)
+	dlg.FocusNotifications()
+	for _, style := range []string{"disabled", "auto"} {
+		action := dlg.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})
+		require.Equal(t, ActionSelectNotificationStyle{Style: style}, action)
+		require.Equal(t, settingsFieldWrite{config.ScopeGlobal, "options.notifications", style}, ws.writes[len(ws.writes)-1])
+	}
+	require.Len(t, ws.writes, 2)
+}
+
+func TestSettingsSubagentLimit(t *testing.T) {
+	dlg, ws := newSettingsTestDialog(t, SettingsTabGeneral)
+	dlg.genCursor = subagentLimitRow
+	enter := tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter}
+	dlg.HandleMsg(enter)
+	dlg.input.SetValue("-1")
+	dlg.HandleMsg(enter)
+	require.NotEmpty(t, dlg.errMsg)
+	require.Empty(t, ws.writes)
+	for _, value := range []string{"12", "0"} {
+		dlg.HandleMsg(enter)
+		require.True(t, dlg.editing)
+		dlg.input.SetValue(value)
+		save := dlg.HandleMsg(enter).(ActionCmd)
+		dlg.HandleMsg(save.Cmd())
+		require.Empty(t, dlg.errMsg)
+	}
+	require.Equal(t, []settingsFieldWrite{
+		{config.ScopeGlobal, "options.max_concurrent_subagents", 12},
+		{config.ScopeGlobal, "options.max_concurrent_subagents", 0},
+	}, ws.writes)
+	require.Zero(t, dlg.subagentLimit)
 }
 
 func TestSettingsSavesToGlobalScope(t *testing.T) {
@@ -162,6 +241,19 @@ func TestSettingsSavesToGlobalScope(t *testing.T) {
 	require.Equal(t, "options.tui.adaptive_theme", lastWrite.field)
 	require.Equal(t, true, lastWrite.value)
 
+	dlg.genCursor = searchToolsRow
+	for _, excluded := range []bool{true, false} {
+		act = dlg.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})
+		syncAct, ok = act.(ActionSettingsSyncUI)
+		require.True(t, ok)
+		require.NotNil(t, syncAct.ExcludeToolsFromSearch)
+		require.Equal(t, excluded, *syncAct.ExcludeToolsFromSearch)
+		lastWrite = ws.writes[len(ws.writes)-1]
+		require.Equal(t, config.ScopeGlobal, lastWrite.scope)
+		require.Equal(t, "options.tui.exclude_tools_from_search", lastWrite.field)
+		require.Equal(t, excluded, lastWrite.value)
+	}
+
 	// Switch to Summarization tab (3) and toggle Auto-summarization -> ScopeGlobal.
 	dlg.HandleMsg(tuiloop.KeyPressMsg{Code: '3', Text: "3"})
 	require.Equal(t, SettingsTabSummarization, dlg.tab)
@@ -172,8 +264,10 @@ func TestSettingsSavesToGlobalScope(t *testing.T) {
 	require.Equal(t, "options.disable_auto_summarize", last.field)
 	require.Equal(t, true, last.value)
 
-	// Switch to Storage tab (4) and toggle Auto-cleanup -> ScopeGlobal.
-	dlg.HandleMsg(tuiloop.KeyPressMsg{Code: '4', Text: "4"})
+	dlg.HandleMsg(tuiloop.KeyPressMsg{Code: '6', Text: "6"})
+	dlg.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEscape})
+	dlg.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyDown})
+	dlg.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})
 	require.Equal(t, SettingsTabStorage, dlg.tab)
 	dlg.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})
 	last = ws.writes[len(ws.writes)-1]
@@ -181,13 +275,10 @@ func TestSettingsSavesToGlobalScope(t *testing.T) {
 	require.Equal(t, "options.storage_cleanup.enabled", last.field)
 	require.Equal(t, false, last.value)
 
-	// Switch to Panels tab (6) and open first panel (ServerConnections).
-	dlg.HandleMsg(tuiloop.KeyPressMsg{Code: '6', Text: "6"})
-	require.Equal(t, SettingsTabPanels, dlg.tab)
-	act = dlg.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})
-	openAct, ok := act.(ActionSettingsOpenPanel)
+	act = dlg.HandleMsg(tuiloop.KeyPressMsg{Code: '5', Text: "5"})
+	openAct, ok := act.(ActionSettingsSection)
 	require.True(t, ok)
-	require.Equal(t, ServerConnectionsID, openAct.DialogID)
+	require.Equal(t, ServerConnectionsID, openAct.Page.DialogID)
 }
 
 func TestSettingsToolsToggleGroupsAndIndividualExpand(t *testing.T) {
@@ -196,7 +287,7 @@ func TestSettingsToolsToggleGroupsAndIndividualExpand(t *testing.T) {
 	ws.cfg.MCP = map[string]config.MCPConfig{"docker": {}}
 	dlg.initToolsState(ws.cfg)
 
-	// Navigate to @edit group and toggle it on in Blacklist (Workspace scope).
+	// Navigate to @edit and toggle it on in the global blacklist.
 	editIdx := -1
 	for i, r := range dlg.toolsRows {
 		if r.kind == toolRowGroup && r.id == "@edit" {
@@ -209,7 +300,7 @@ func TestSettingsToolsToggleGroupsAndIndividualExpand(t *testing.T) {
 	dlg.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})
 	require.NotEmpty(t, ws.writes)
 	w := ws.writes[len(ws.writes)-1]
-	require.Equal(t, config.ScopeWorkspace, w.scope)
+	require.Equal(t, config.ScopeGlobal, w.scope)
 	require.Equal(t, "options.blocked_tools", w.field)
 	require.Equal(t, []string{"@edit"}, w.value)
 
@@ -234,7 +325,7 @@ func TestSettingsToolsToggleGroupsAndIndividualExpand(t *testing.T) {
 	require.Contains(t, got, "edit")
 	require.Contains(t, got, "multiedit")
 
-	// Switch to Whitelist + Global scope and toggle @web.
+	// Changing mode must not change the owning scope.
 	dlg.HandleMsg(tuiloop.KeyPressMsg{Code: 'w', Text: "w"})
 	dlg.HandleMsg(tuiloop.KeyPressMsg{Code: 'g', Text: "g"})
 	webIdx := -1
@@ -260,6 +351,31 @@ func TestSettingsToolsToggleGroupsAndIndividualExpand(t *testing.T) {
 	require.Equal(t, toolPolicyWhitelist, dlg.toolsMode)
 }
 
+func TestSettingsDetailWrapStaysRightOfDivider(t *testing.T) {
+	t.Parallel()
+	dlg, _ := newSettingsTestDialog(t, SettingsTabGeneral)
+	studio := NewProviderStudio(dlg.com, false)
+	detail := strings.Repeat("detail ", 12) + "end"
+	for _, draw := range []func(int, int, string, string) string{dlg.drawTwoPane, studio.drawTwoPane} {
+		for _, width := range []int{68, 81, 120} {
+			body := draw(width, 6, "Selection", dlg.com.Styles.Dialog.NormalItem.Render(detail))
+			var words []string
+			for i, line := range strings.Split(ansi.Strip(body), "\n") {
+				require.Equal(t, width, ansi.StringWidth(line))
+				left, right, ok := strings.Cut(line, "│")
+				require.True(t, ok)
+				if i == 0 {
+					require.Equal(t, "Selection", strings.TrimSpace(left))
+				} else {
+					require.Empty(t, strings.TrimSpace(left))
+				}
+				words = append(words, strings.Fields(right)...)
+			}
+			require.Equal(t, strings.Fields(detail), words)
+		}
+	}
+}
+
 func TestSettingsRightPaneWordWrapsWithoutTruncation(t *testing.T) {
 	t.Parallel()
 	dlg, _ := newSettingsTestDialog(t, SettingsTabGeneral)
@@ -267,7 +383,7 @@ func TestSettingsRightPaneWordWrapsWithoutTruncation(t *testing.T) {
 	scr := termbuf.NewScreenBuffer(80, 28)
 	dlg.Draw(scr, termbuf.Rect(0, 0, 80, 28))
 	rendered := scr.Render()
-	require.Contains(t, rendered, "Project Allowed Tools")
+	require.Contains(t, rendered, "Global Allowed Tools")
 	require.Contains(t, rendered, "toggle")
 	require.Contains(t, rendered, "UI.")
 }
@@ -279,7 +395,6 @@ func TestSettingsToolsClickablePillsAndRows(t *testing.T) {
 	dlg.Draw(scr, termbuf.Rect(0, 0, 140, 40))
 
 	require.Len(t, dlg.toolsModeSpans, 3)
-	require.Len(t, dlg.toolsScopeSpans, 2)
 	require.NotEmpty(t, dlg.toolsRowSpans)
 
 	// Click Whitelist pill.
@@ -288,10 +403,6 @@ func TestSettingsToolsClickablePillsAndRows(t *testing.T) {
 	dlg.HandleMsg(tuiloop.MouseClickMsg{X: wl.Min.X, Y: wl.Min.Y, Button: termbuf.MouseLeft})
 	require.Equal(t, toolPolicyWhitelist, dlg.toolsMode)
 
-	// Click Global scope pill.
-	gl := dlg.toolsScopeSpans[1]
-	require.True(t, dlg.PointerAt(gl.Min.X, gl.Min.Y))
-	dlg.HandleMsg(tuiloop.MouseClickMsg{X: gl.Min.X, Y: gl.Min.Y, Button: termbuf.MouseLeft})
 	require.Equal(t, config.ScopeGlobal, dlg.toolsScope)
 
 	// Click first selectable tool row.

@@ -4,11 +4,42 @@ import (
 	"strings"
 	"time"
 
+	providerplugins "github.com/example-git/crux/docs/provider-plugins"
+	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/message"
 	"github.com/example-git/crux/internal/proto"
+	"github.com/example-git/crux/internal/providertemplates"
 	managedtask "github.com/example-git/crux/internal/task"
 	"github.com/example-git/crux/internal/ui/common"
 )
+
+// PreviewSettingsView selects read-only fixtures without issuing editor commands.
+func PreviewSettingsView(d Dialog, view string) {
+	switch e := d.(type) {
+	case *AgentDefinitions:
+		switch view {
+		case "new":
+			e.browsing = false
+		case "edit":
+			if len(e.files) > 0 {
+				e.editor = newSettingsText(e.com, e.files[0].Content)
+			}
+		}
+	case *ProviderStudio:
+		switch view {
+		case "oauth":
+			e.advanced = &studioEditor{spec: &providertemplates.CustomProviderSpec{}}
+			e.oauthFields[0].Focus()
+		case "advanced":
+			data, err := providerplugins.ReadFile("examples/responses-oauth.plugin/manifest.json")
+			if err != nil {
+				return
+			}
+			e.advanced = &studioEditor{draft: &providertemplates.StudioDraft{Files: map[string][]byte{"manifest.json": data}}}
+			e.advanced.rebuild()
+		}
+	}
+}
 
 // NewPreviewTasks uses the real task dialog with already-loaded fixture data.
 func NewPreviewTasks(com *common.Common, tasks []managedtask.View, detail bool) *Tasks {
@@ -40,6 +71,45 @@ func NewPreviewCodebaseIndex(com *common.Common, status proto.CodebaseIndexStatu
 	d.include.SetValue(strings.Join(status.IncludePaths, ", "))
 	d.exclude.SetValue(strings.Join(status.ExcludePaths, ", "))
 	return d
+}
+
+func NewPreviewSettingsPage(com *common.Common, page SettingsPage) Dialog {
+	switch page.DialogID {
+	case SettingsID:
+		return NewSettings(com, page.Tab)
+	case ServerConnectionsID:
+		return NewPreviewServerConnections(com, page.ServerTab)
+	case ProviderStudioID:
+		return NewProviderStudio(com, false)
+	case InstructionsID:
+		return NewInstructions(com)
+	case AccountSwitcherID:
+		d := NewAccountSwitcher(com)
+		d.CompleteRead(d.Generation(), nil, nil)
+		return d
+	case AgentDefinitionsID:
+		d := NewAgentDefinitions(com)
+		d.browsing, d.filesLoaded = true, true
+		for _, scope := range []string{"project", "user"} {
+			d.files = append(d.files, proto.AgentFile{AgentFileEdit: proto.AgentFileEdit{Scope: scope, File: "reviewer.md", Content: "---\nname: reviewer\ndescription: Reviews changes\nmodel: example/code\ntools: [view]\n---\nReview changes for correctness."}, Name: "reviewer", Model: "example/code", Description: "Reviews changes", Overridden: scope == "user"})
+		}
+		return d
+	case ErrorsID:
+		return NewErrors(com, nil)
+	}
+	return nil
+}
+
+func NewPreviewWorkspaceSettings(com *common.Common, tab int, status proto.CodebaseIndexStatus) *Settings {
+	s := NewWorkspaceSettings(com)
+	s.menu.index = NewPreviewCodebaseIndex(com, status)
+	s.menu.mcp, _ = NewMCPServers(com)
+	s.menu.privacy, _ = NewPathTranslation(com, "fixture-session-0")
+	s.menu.privacy.busy = false
+	s.menu.privacy.initialized = true
+	s.installMenu(menuLoaded{target: s, doc: config.PreviewSettingsMenu(com.Config())})
+	s.selectSection(tab)
+	return s
 }
 
 // NewPreviewInstructionsContent primes the normal renderer with fixture sections.

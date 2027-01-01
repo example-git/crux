@@ -6301,6 +6301,9 @@ const docTemplate = `{
                 "instruction_mode": {
                     "type": "string"
                 },
+                "max_concurrent_subagents": {
+                    "type": "integer"
+                },
                 "response_verbosity": {
                     "type": "string"
                 },
@@ -6856,6 +6859,9 @@ const docTemplate = `{
                 "instruction_mode": {
                     "description": "InstructionMode controls which optional instruction sources are active:\n  \"all\"     - tooling and project context (default)\n  \"project\" - project context without tooling\n  \"native\"  - tooling without project context\nDynamic runtime, memory, MCP, and provider context remain independent.",
                     "type": "string"
+                },
+                "max_concurrent_subagents": {
+                    "type": "integer"
                 },
                 "network_tracing": {
                     "type": "boolean"

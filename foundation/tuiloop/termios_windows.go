@@ -3,9 +3,9 @@
 
 package tuiloop
 
-import "github.com/charmbracelet/x/term"
+import "github.com/example-git/crux/foundation/outpost"
 
-func (p *Program) checkOptimizedMovements(*term.State) {
+func (p *Program) checkOptimizedMovements(*outpost.State) {
 	p.useHardTabs = true
 	p.useBackspace = true
 }

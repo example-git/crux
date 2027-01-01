@@ -1,6 +1,7 @@
 package list
 
 import (
+	"slices"
 	"strings"
 	"time"
 )
@@ -46,10 +47,9 @@ type List struct {
 	// lines (so AtBottom / Render / VisibleItemIndices /
 	// findItemAtY all share one render per frame), the height, and
 	// the keys that govern invalidation (width and version). The
-	// frozen flag mirrors §4.5.1: once a Finished() item is
-	// rendered, subsequent draws return the stored output verbatim
-	// without calling back into Render.
-	cache map[Item]*listCacheEntry
+	// A budgeted list retains measured heights after evicting cold lines.
+	cache  map[Item]*listCacheEntry
+	budget *renderBudget
 
 	// freezeSuppressed marks items the list must not freeze on the
 	// next render even when their Finished() reports true. This is
@@ -321,6 +321,10 @@ func (l *List) getItem(idx int) renderedItem {
 // version and the cache hit is preserved on the post-callback
 // version check.
 func (l *List) renderItemEntry(idx int) *listCacheEntry {
+	return l.itemEntry(idx, false)
+}
+
+func (l *List) itemEntry(idx int, needLines bool) *listCacheEntry {
 	if idx < 0 || idx >= len(l.items) {
 		return nil
 	}
@@ -346,18 +350,33 @@ func (l *List) renderItemEntry(idx int) *listCacheEntry {
 		// still correct because no version bump landed since the
 		// last render. Selection-drag suppression turns this into
 		// a miss only if the entry is frozen.
-		if !entry.frozen {
-			return entry
-		}
-		if _, suppressed := l.freezeSuppressed[rawItem]; !suppressed {
+		_, suppressed := l.freezeSuppressed[rawItem]
+		if (!entry.frozen || !suppressed) && (!needLines || entry.lines != nil) {
+			if needLines && l.budget != nil {
+				if e := l.budget.entries[rawItem]; e != nil {
+					l.budget.order.MoveToFront(e)
+				}
+			}
 			return entry
 		}
 	}
 
-	rendered := item.Render(l.width)
-	rendered = strings.TrimRight(rendered, "\n")
-	lines := strings.Split(rendered, "\n")
-	height := len(lines)
+	// Height-only entries use the same invalidation rules as evicted renders.
+	// A visible item still requires real lines, never measurement content.
+	var rendered string
+	var lines []string
+	var height int
+	var measured bool
+	if !needLines {
+		if m, ok := item.(interface{ MeasureHeight(int) (int, bool) }); ok {
+			height, measured = m.MeasureHeight(l.width)
+		}
+	}
+	if !measured {
+		rendered = strings.TrimRight(item.Render(l.width), "\n")
+		lines = strings.Split(rendered, "\n")
+		height = len(lines)
+	}
 
 	// Re-read the version after Render so that any version bumps
 	// caused by Render itself (e.g. an item that mutates internal
@@ -387,6 +406,7 @@ func (l *List) renderItemEntry(idx int) *listCacheEntry {
 	entry.content = rendered
 	entry.lines = lines
 	entry.height = height
+	l.TrackRender(rawItem)
 	return entry
 }
 
@@ -416,12 +436,24 @@ func (l *List) InvalidateFrozen(item Item) {
 // item set. Used by SetItems to keep entries for stable items while
 // dropping entries for removed ones.
 func (l *List) retainCacheFor(items []Item) {
-	if len(l.cache) == 0 {
+	if len(l.cache) == 0 && len(l.freezeSuppressed) == 0 && (l.budget == nil || len(l.budget.entries) == 0) {
 		return
 	}
 	keep := make(map[Item]struct{}, len(items))
 	for _, it := range items {
 		keep[it] = struct{}{}
+	}
+	for k := range l.freezeSuppressed {
+		if _, ok := keep[k]; !ok {
+			delete(l.freezeSuppressed, k)
+		}
+	}
+	if l.budget != nil {
+		for k := range l.budget.entries {
+			if _, ok := keep[k]; !ok {
+				l.budget.forget(k)
+			}
+		}
 	}
 	for k := range l.cache {
 		if _, ok := keep[k]; !ok {
@@ -601,7 +633,7 @@ func (l *List) Render() string {
 			break
 		}
 
-		entry := l.renderItemEntry(currentIdx)
+		entry := l.itemEntry(currentIdx, true)
 		if entry == nil {
 			break
 		}
@@ -698,7 +730,8 @@ func (l *List) RemoveItem(idx int) {
 	removed := l.items[idx]
 
 	// Remove the item
-	l.items = append(l.items[:idx], l.items[idx+1:]...)
+	l.items = slices.Delete(l.items, idx, idx+1)
+	l.budget.forget(removed)
 
 	// Drop the cache entry for the removed item; entries for stable
 	// items stay valid because they are keyed by pointer, not index.

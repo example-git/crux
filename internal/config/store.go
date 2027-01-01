@@ -520,6 +520,37 @@ func (s *ConfigStore) Config() *Config {
 	return s.config
 }
 
+// SubagentLimit reads the shared user preference at admission so a change in
+// another local process takes effect without reloading provider configuration.
+func (s *ConfigStore) SubagentLimit() (int, error) {
+	s.configMu.RLock()
+	cfg, remote, path := s.config, s.clientRuntime != nil, s.globalDataPath
+	s.configMu.RUnlock()
+	if !remote && path != "" {
+		data, err := os.ReadFile(path)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return 0, err
+		}
+		if err == nil {
+			var global struct {
+				Options struct {
+					Limit *int `json:"max_concurrent_subagents"`
+				} `json:"options"`
+			}
+			if err := json.Unmarshal(data, &global); err != nil {
+				return 0, fmt.Errorf("read subagent limit: %w", err)
+			}
+			if limit := global.Options.Limit; limit != nil {
+				return *limit, nil
+			}
+		}
+	}
+	if cfg == nil || cfg.Options == nil {
+		return 0, nil
+	}
+	return cfg.Options.MaxConcurrentSubagents, nil
+}
+
 func (s *ConfigStore) RuntimeSnapshot() RuntimeSnapshot {
 	s.writeMu.RLock()
 	defer s.writeMu.RUnlock()
@@ -1335,6 +1366,18 @@ func (s *ConfigStore) SetConfigField(scope Scope, key string, value any) error {
 func (s *ConfigStore) SetConfigFields(scope Scope, kv map[string]any) error {
 	if s.RemoteAuthority() != nil {
 		return ErrClientRuntimeManaged
+	}
+	if scope == ScopeWorkspace {
+		for _, key := range globalOnlyOptionKeys {
+			if _, exists := kv[key]; exists {
+				return fmt.Errorf("%s requires global scope", key)
+			}
+		}
+	}
+	if value, exists := kv["options.max_concurrent_subagents"]; exists {
+		if value == nil || ValidateClientRuntimeSetting("options.max_concurrent_subagents", value) != nil {
+			return errors.New("max_concurrent_subagents must be a non-negative integer")
+		}
 	}
 	if value, exists := kv["options.tui.delivery_mode"]; exists {
 		mode, ok := value.(string)
@@ -2818,7 +2861,7 @@ func (s *ConfigStore) loadReloadConfigInputs(
 		if !json.Valid(workspaceData) {
 			return nil, nil, "", fmt.Errorf("invalid JSON in config file %s", workspacePath)
 		}
-		merged, mergeErr := loadFromBytes(append([][]byte{mustMarshalConfig(cfg)}, workspaceData))
+		merged, mergeErr := loadFromBytes(append([][]byte{mustMarshalConfig(cfg)}, workspacePreferences(workspaceData)))
 		if mergeErr == nil {
 			configuredDataDir := cfg.Options.DataDirectory
 			*cfg = *merged
@@ -3140,7 +3183,6 @@ func (s *ConfigStore) reloadFromDiskWithCredentialCaptureLocked(ctx context.Cont
 		}
 		s.baseEnvironment = baseEnvironment
 		s.effectiveEnvironment = cloneEnvironment(candidateEnv)
-		s.globalDataPath = globalDataPath
 		registerConfigSecrets(cfg)
 		s.loadedPaths = loadedPaths
 		s.resolver = resolver
@@ -3153,6 +3195,7 @@ func (s *ConfigStore) reloadFromDiskWithCredentialCaptureLocked(ctx context.Cont
 		s.overrides = overrides
 		s.workspacePath = workspacePath
 		s.configMu.Lock()
+		s.globalDataPath = globalDataPath
 		s.publishConfigLocked(cfg)
 		s.configMu.Unlock()
 		if runtimeCandidate.Commit != nil {

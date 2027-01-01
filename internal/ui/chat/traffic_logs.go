@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
 	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/internal/agent/tools"
 	"github.com/example-git/crux/internal/message"

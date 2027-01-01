@@ -2,7 +2,7 @@ import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from 's
 import type { CruxState } from './state.ts';
 import type { Skill } from './types.ts';
 import { Markdown } from './conversation.tsx';
-import { Badge, errorText, Icon, Modal, Row, Segmented, Switch } from './ui.tsx';
+import { Badge, errorText, Icon, Modal, pageHidden, Row, Segmented, Switch } from './ui.tsx';
 
 type ServiceInfo = { state?: string; error?: string; tool_count?: number; prompt_count?: number; resource_count?: number; diagnostic_count?: number };
 type SkillCatalog = { skills: (Skill & { enabled: boolean })[]; states: { name: string; path: string; state: number; error?: string }[] };
@@ -387,7 +387,8 @@ function indexLabel(status: IndexStatus) {
 const credentialLabel: Record<string, string> = { 'signed-in': 'Signed in', missing: 'Not signed in (sign in to GitHub Codebase Index under Providers)', invalid: 'Credential invalid' };
 const splitPaths = (value: string) => value.split(',').map(item => item.trim()).filter(Boolean);
 
-export function IndexSettings(props: { client: CruxState }) {
+export function IndexSettings(props: { client: CruxState; fields: { key: string; editable: boolean; label: string }[] }) {
+  const field = (key: string) => props.fields.find(item => item.key === key);
   const { client } = props;
   const [status, setStatus] = createSignal<IndexStatus>();
   const [form, setForm] = createSignal({ enabled: false, database: '', store: '', include: '', exclude: '' });
@@ -395,6 +396,7 @@ export function IndexSettings(props: { client: CruxState }) {
   const [error, setError] = createSignal('');
   let timer: ReturnType<typeof setTimeout> | undefined;
   let initialized = false;
+  let read: AbortController | undefined;
   let disposed = false;
   let revision = 0;
   function apply(value: IndexStatus, reset: boolean) {
@@ -404,16 +406,19 @@ export function IndexSettings(props: { client: CruxState }) {
       setForm({ enabled: value.enabled, database: value.configured_database_path ?? '', store: value.configured_store_directory ?? '', include: (value.include_paths ?? []).join(', '), exclude: (value.exclude_paths ?? []).join(', ') });
     }
     clearTimeout(timer);
-    if (value.state === 'indexing') timer = setTimeout(() => void load(), 1500);
+    if (value.state === 'indexing' && !pageHidden()) timer = setTimeout(() => void load(), 1500);
   }
   async function load() {
-    if (disposed || busy() || !client.api.workspace) return;
+    if (disposed || busy() || !client.api.workspace || pageHidden()) return;
+    clearTimeout(timer);
+    read?.abort();
+    read = new AbortController();
     const current = ++revision;
     const connection = client.api.connection;
     const workspaceID = client.api.workspace.id;
     const attached = () => !disposed && current === revision && connection === client.api.connection && workspaceID === client.api.workspace?.id;
     try {
-      const value = await client.api.request<IndexStatus>(client.api.route('/codebase-index'));
+      const value = await client.api.request<IndexStatus>(client.api.route('/codebase-index'), 'GET', undefined, read.signal);
       if (attached()) apply(value, false);
     } catch (reason) { if (attached()) setError(errorText(reason)); }
   }
@@ -423,7 +428,7 @@ export function IndexSettings(props: { client: CruxState }) {
     const connection = client.api.connection;
     const workspaceID = client.api.workspace.id;
     const attached = () => !disposed && current === revision && connection === client.api.connection && workspaceID === client.api.workspace?.id;
-    clearTimeout(timer);
+    clearTimeout(timer); read?.abort();
     setBusy(true); setError('');
     try {
       const value = form();
@@ -435,17 +440,27 @@ export function IndexSettings(props: { client: CruxState }) {
   }
   createEffect(on(() => [client.state.workspace?.connection_name, client.state.workspace?.id], () => {
     revision++;
-    clearTimeout(timer);
+    clearTimeout(timer); read?.abort();
     initialized = false;
     setBusy(false); setStatus(undefined); setError('');
     setForm({ enabled: false, database: '', store: '', include: '', exclude: '' });
     if (client.api.workspace) void load();
   }, { defer: true }));
-  onMount(() => void load());
-  onCleanup(() => { disposed = true; revision++; clearTimeout(timer); });
+  function visibilityChanged() {
+    if (pageHidden()) clearTimeout(timer);
+    else if (!status() || status()?.state === 'indexing') void load();
+  }
+  onMount(() => {
+    document.addEventListener('visibilitychange', visibilityChanged);
+    void load();
+  });
+  onCleanup(() => {
+    document.removeEventListener('visibilitychange', visibilityChanged);
+    disposed = true; revision++; clearTimeout(timer); read?.abort();
+  });
   const update = (patch: Partial<ReturnType<typeof form>>) => setForm(value => ({ ...value, ...patch }));
   return <div class="settings-section">
-    <div class="section-head"><div><h2>Codebase index</h2><p>Semantic search over this project, used automatically by the agent.</p></div><button onClick={() => void load()}><Icon name="refresh" size={14} />Check status</button></div>
+    <div class="section-head"><div><h2>Codebase index</h2><p>Semantic search over this project, used automatically by the agent.</p></div><Show when={field('refresh')?.editable}><button onClick={() => void load()}><Icon name="refresh" size={14} />Check status</button></Show></div>
     <Show when={status()} fallback={<p class="muted">{error() || 'Loading…'}</p>}>{value => <div class="card">
       <div class="index-status"><span class={`status-dot ${value().state === 'ready' ? 'completed' : value().state === 'failed' ? 'failed' : value().state === 'indexing' ? 'running' : ''}`} /><strong>{indexLabel(value())}</strong></div>
       <Show when={value().state === 'indexing' && value().files_total}><div class="meter"><span style={{ width: `${Math.min(100, (value().files_processed ?? 0) / value().files_total! * 100)}%` }} /></div></Show>
@@ -459,13 +474,13 @@ export function IndexSettings(props: { client: CruxState }) {
       </dl>
     </div>}</Show>
     <Show when={error()}><p class="form-error" role="alert">{error()}</p></Show>
-    <Row title="Enable indexing" detail="Saved to this workspace."><Switch label="Enable indexing" checked={form().enabled} onChange={enabled => update({ enabled })} /></Row>
-    <label class="field"><span>Include paths</span><input aria-label="Include paths" placeholder="All files (comma-separated)" value={form().include} onInput={event => update({ include: event.currentTarget.value })} /></label>
-    <label class="field"><span>Exclude paths</span><input aria-label="Exclude paths" placeholder="None (comma-separated)" value={form().exclude} onInput={event => update({ exclude: event.currentTarget.value })} /></label>
+    <Row title="Enable indexing" detail="Saved to this workspace."><Switch label="Enable indexing" disabled={!status() || !field('enabled')?.editable} checked={form().enabled} onChange={enabled => update({ enabled })} /></Row>
+    <label class="field"><span>Include paths</span><input disabled={!status() || !field('include_paths')?.editable} aria-label="Include paths" placeholder="All files (comma-separated)" value={form().include} onInput={event => update({ include: event.currentTarget.value })} /></label>
+    <label class="field"><span>Exclude paths</span><input disabled={!status() || !field('exclude_paths')?.editable} aria-label="Exclude paths" placeholder="None (comma-separated)" value={form().exclude} onInput={event => update({ exclude: event.currentTarget.value })} /></label>
     <details><summary>Storage locations</summary>
-      <label class="field"><span>Database</span><input aria-label="Index database path" placeholder="Default" value={form().database} onInput={event => update({ database: event.currentTarget.value })} /></label>
-      <label class="field"><span>Store directory</span><input aria-label="Index store directory" placeholder="Default" value={form().store} onInput={event => update({ store: event.currentTarget.value })} /></label>
+      <label class="field"><span>Database</span><input disabled={!status() || !field('database_path')?.editable} aria-label="Index database path" placeholder="Default" value={form().database} onInput={event => update({ database: event.currentTarget.value })} /></label>
+      <label class="field"><span>Store directory</span><input disabled={!status() || !field('store_directory')?.editable} aria-label="Index store directory" placeholder="Default" value={form().store} onInput={event => update({ store: event.currentTarget.value })} /></label>
     </details>
-    <div class="actions"><span class="spacer" /><button disabled={busy()} onClick={() => void save(false)}>Save settings</button><button class="primary" disabled={busy() || !form().enabled} onClick={() => void save(true)}>Index now</button></div>
+    <div class="actions"><span class="spacer" /><Show when={field('save')?.editable}><button disabled={busy() || !status()} onClick={() => void save(false)}>{field('save')?.label}</button></Show><Show when={field('reindex')?.editable}><button class="primary" disabled={busy() || !status() || !form().enabled} onClick={() => void save(true)}>{field('reindex')?.label}</button></Show></div>
   </div>;
 }

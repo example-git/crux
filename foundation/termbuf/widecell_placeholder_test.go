@@ -3,7 +3,7 @@ package termbuf
 import (
 	"testing"
 
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
 )
 
 // TestStyledWideCellPlaceholderDetection reproduces the placeholder-detection

@@ -11,8 +11,8 @@ import (
 	"time"
 	"unicode/utf16"
 
-	"github.com/charmbracelet/x/ansi"
-	xwindows "github.com/charmbracelet/x/windows"
+	"github.com/example-git/crux/foundation/ansi"
+	xwindows "github.com/example-git/crux/foundation/windows"
 	"github.com/muesli/cancelreader"
 	"golang.org/x/sys/windows"
 )

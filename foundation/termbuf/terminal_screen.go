@@ -9,9 +9,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/charmbracelet/colorprofile"
-	"github.com/charmbracelet/x/ansi"
-	"github.com/charmbracelet/x/term"
+	"github.com/example-git/crux/foundation/ansi"
+	"github.com/example-git/crux/foundation/outpost"
+	"github.com/example-git/crux/foundation/spectrum"
 )
 
 // TerminalScreen represents a terminal screen, providing methods for managing
@@ -23,7 +23,7 @@ type TerminalScreen struct {
 	rend    *TerminalRenderer
 	rbuf    *RenderBuffer
 	env     Environ
-	profile colorprofile.Profile
+	profile spectrum.Profile
 
 	// Terminal state
 	altScreen            bool
@@ -58,7 +58,7 @@ func NewTerminalScreen(w io.Writer, env Environ) *TerminalScreen {
 	s.buf = &bytes.Buffer{}
 	s.win = NewWindow(0, 0, nil)
 	s.w = w
-	s.profile = colorprofile.Detect(w, env)
+	s.profile = spectrum.Detect(w, env)
 	s.rend = NewTerminalRenderer(s.buf, env)
 	s.rend.SetFullscreen(false)    // by default, we start in inline mode
 	s.rend.SetRelativeCursor(true) // by default, we start in inline mode
@@ -74,9 +74,9 @@ func NewTerminalScreen(w io.Writer, env Environ) *TerminalScreen {
 	}
 
 	// Configure renderer optimizations based on console settings.
-	f, ok := w.(term.File)
+	f, ok := w.(outpost.File)
 	if ok {
-		state, err := term.GetState(f.Fd())
+		state, err := outpost.GetState(f.Fd())
 		if err == nil || isWindows { // Windows supports tabs and backspace by default, so we can ignore errors here.
 			useTabs, useBspace := optimizeMovements(state)
 			if useTabs {
@@ -193,7 +193,7 @@ func (s *TerminalScreen) enableGraphemeWidth() {
 // SetColorProfile sets the color profile for the terminal screen.
 // This is automatically detected when creating the terminal screen. However,
 // you can override it using this method.
-func (s *TerminalScreen) SetColorProfile(profile colorprofile.Profile) {
+func (s *TerminalScreen) SetColorProfile(profile spectrum.Profile) {
 	s.profile = profile
 	s.rend.SetColorProfile(profile)
 }

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/x/term"
+	"github.com/example-git/crux/foundation/outpost"
 	"github.com/example-git/crux/internal/connection"
 	"github.com/spf13/cobra"
 )
@@ -103,7 +103,7 @@ var connectionsRemoveCmd = &cobra.Command{
 		case connectionsRemoveAll:
 			if !connectionsRemoveForce {
 				input, ok := cmd.InOrStdin().(*os.File)
-				if !ok || !term.IsTerminal(input.Fd()) {
+				if !ok || !outpost.IsTerminal(input.Fd()) {
 					return errors.New("removing all connections requires confirmation; rerun with --force in non-interactive use")
 				}
 				if _, err := fmt.Fprint(cmd.ErrOrStderr(), "Remove all saved client connections? [y/N] "); err != nil {
@@ -334,7 +334,7 @@ var connectionsRevokeCmd = &cobra.Command{
 		name := strings.TrimSpace(args[0])
 		if !connectionsRevokeForce && connectionsRevokeOperation == "" {
 			input, ok := cmd.InOrStdin().(*os.File)
-			if !ok || !term.IsTerminal(input.Fd()) {
+			if !ok || !outpost.IsTerminal(input.Fd()) {
 				return errors.New("revocation requires confirmation; rerun with --force in non-interactive use")
 			}
 			if _, err := fmt.Fprintf(cmd.ErrOrStderr(), "Revoke authorized client %s? [y/N] ", name); err != nil {

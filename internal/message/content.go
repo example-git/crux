@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/x/ansi"
 	fantasy "github.com/example-git/crux/foundation"
+	"github.com/example-git/crux/foundation/ansi"
 	"github.com/example-git/crux/foundation/catalog"
 	"github.com/example-git/crux/internal/stringext"
 )

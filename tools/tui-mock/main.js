@@ -10,7 +10,7 @@ const instance=crypto.randomUUID();
 const terminal=new Terminal({fontFamily:'Menlo, Consolas, monospace',fontSize:12,lineHeight:1.1,theme:{background:'#202026',foreground:'#d1ceda'},cursorBlink:false,scrollback:0,screenReaderMode:true,convertEol:true});
 const fit=new FitAddon();terminal.loadAddon(fit);terminal.open(host);
 let captureError=null;try{const webgl=new WebglAddon(true);terminal.loadAddon(webgl);webgl.onContextLoss(()=>{captureError="WebGL context lost; reload the preview to restore PNG capture";webgl.dispose();});}catch(error){captureError=error.message;}
-const defaults={importId:'',messageNumber:0,bottom:false,data:{},focusItem:'',modal:'none',popover:'none',menuRow:0,example:'all',resetRevision:0,model:'dummy-coder',scenario:'working',compact:false,planExpanded:true,toolsExpanded:false,toolsCompact:false,input:'',scroll:0,submitted:[]};
+const defaults={importId:'',messageNumber:0,bottom:false,data:{},focusItem:'',modal:'none',popover:'none',menuRow:0,submenu:0,settingsView:'',example:'all',resetRevision:0,model:'dummy-coder',scenario:'working',compact:false,planExpanded:true,toolsExpanded:false,toolsCompact:false,input:'',scroll:0,submitted:[]};
 let state={...defaults},revision=0,busy=false,pending=false,connected=false,frame=null;
 const clicks=[];
 const renderEvents=new EventTarget();let paintedRevision=0,lastCatalog=null;
@@ -21,11 +21,14 @@ async function flush(){
  if(busy||!pending)return;
  if(terminal.cols<45||terminal.rows<15){status('Enlarge the terminal to at least 45 columns × 15 rows.',true);return;}
  busy=true;pending=false;const version=revision;
- const click=clicks.shift();
+ const click=clicks.shift(), requestedModal=state.modal;
  try{
   const response=await fetch('/api/preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...state,instance,cols:terminal.cols,rows:terminal.rows,...(click?{click}:{})})});
   const result=await response.json();if(!response.ok)throw new Error(result.error||`Go renderer returned ${response.status}`);
   if(result.renderer!=='crux/internal/ui/model.UI.View')throw new Error('Unexpected renderer identity');
+  if(click && result.settingsTabs?.includes(result.selectedModal) && state.modal===requestedModal && result.selectedModal!==requestedModal){
+   state.modal=result.selectedModal;state.menuRow=0;state.submenu=0;state.settingsView='';syncControls();
+  }
   connected=true;
   if(version===revision){frame=result;$('example-note').textContent=result.exampleNote;await new Promise(resolve=>terminal.write('\x1b[?25l\x1b[?7l\x1b[0m\x1b[2J\x1b[H'+result.content.replace(/\r?\n/g,'\r\n')+'\x1b[0m',resolve));await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));paintedRevision=version;renderEvents.dispatchEvent(new Event('painted'));$('jump-message').max=result.storedMessages?.length||result.messageCount||1;$('dimensions').textContent=`${result.cols} × ${result.rows} · sidebar ${result.sidebarColumns} cols · ${result.messageCount} items`;status(`Connected · actual Go UI.View · ${result.compact?'compact layout':'full layout'}`);}
  }catch(error){connected=false;status(`Go preview unavailable: ${error.message}`,true);renderEvents.dispatchEvent(new CustomEvent('failed',{detail:error}));}
@@ -35,7 +38,7 @@ let lastResize='';
 function resize(){const controlHeight=document.querySelector('.preview-controls').getBoundingClientRect().height;const key=[host.clientWidth,host.clientHeight,controlHeight,terminal.options.fontSize,terminal.options.lineHeight].join(':');if(key===lastResize)return;lastResize=key;document.documentElement.style.setProperty('--controls-height',document.querySelector('.preview-controls').getBoundingClientRect().height+'px');fit.fit();requestFrame();}
 new ResizeObserver(()=>requestAnimationFrame(resize)).observe(host);new ResizeObserver(()=>requestAnimationFrame(resize)).observe(document.querySelector('.preview-controls'));
 terminal.onResize(requestFrame);
-for(const [id,key] of [['model','model'],['scenario','scenario'],['example','example'],['modal','modal'],['popover','popover']])$(id).addEventListener('change',e=>{state[key]=e.target.value;if(key==='example'){state.focusItem='';state.messageNumber=0;state.bottom=false;state.importId='';state.data={};state.model=defaults.model;void catalog();}if(key==='modal'||key==='popover'){state.menuRow=0;$('menu-row').value=0;const other=key==='modal'?'popover':'modal';state[other]='none';$(other).value='none';}state.scroll=key==='scenario'&&state[key]!=='working'?100000:0;requestFrame();});
+for(const [id,key] of [['model','model'],['scenario','scenario'],['example','example'],['modal','modal'],['popover','popover']])$(id).addEventListener('change',e=>{state[key]=e.target.value;if(key==='example'){state.focusItem='';state.messageNumber=0;state.bottom=false;state.importId='';state.data={};state.model=defaults.model;void catalog();}if(key==='modal'||key==='popover'){state.menuRow=0;state.submenu=0;state.settingsView='';$('menu-row').value=0;const other=key==='modal'?'popover':'modal';state[other]='none';$(other).value='none';}state.scroll=key==='scenario'&&state[key]!=='working'?100000:0;requestFrame();});
 for(const [id,key] of [['compact','compact'],['plan','planExpanded'],['expanded','toolsExpanded'],['compact-tools','toolsCompact']])$(id).addEventListener('change',e=>{state[key]=e.target.checked;requestFrame();});
 $('menu-row').addEventListener('input',e=>{state.menuRow=Number(e.target.value);requestFrame();});
 $('font-size').addEventListener('input',e=>{terminal.options.fontSize=Number(e.target.value);$('font-value').textContent=e.target.value+'px';resize();});
@@ -44,6 +47,32 @@ $('reset').addEventListener('click',()=>{state={...defaults,submitted:[],resetRe
 function syncControls(){$('menu-row').value=state.menuRow;for(const key of ['model','scenario','example','modal','popover'])$(key).value=state[key];for(const [id,key] of [['compact','compact'],['plan','planExpanded'],['expanded','toolsExpanded'],['compact-tools','toolsCompact']])$(id).checked=state[key];}
 function scrollBy(lines){state.scroll=Math.max(0,(frame?.scrollOffset??state.scroll)+lines);state.focusItem='';state.messageNumber=0;state.bottom=false;}
 terminal.onData(data=>{
+ const tabs=frame?.settingsTabs;
+ if(tabs?.includes(state.modal)){
+  const category=id=>frame.settingsCategories[id];
+  const current=category(state.modal), groups=[...new Set(tabs.map(category))];
+  const sections=tabs.filter(id=>category(id)===current);
+  const studio=state.modal==='provider-studio';
+  let view;
+  if(state.settingsView&&data==='\x1b')view='';
+  else if(state.modal==='settings-agents'&&!state.settingsView)view=({n:'new',e:'edit','\r':'edit'})[data];
+  else if(studio)view=({'\x1ba':'advanced','\x1be':'advanced','\x1bo':'oauth'})[data];
+  if(view!==undefined){state.settingsView=view;state.menuRow=0;syncControls();requestFrame();return;}
+  if(studio&&/^\x1b\[17(;2)?~$/.test(data)){
+   state.settingsView='';state.submenu+=data.includes(';2')?-1:1;state.menuRow=0;syncControls();requestFrame();return;
+  }
+  if(!state.settingsView&&/^\x1b\[(1;5)?[CD]$/.test(data)){
+   state.submenu+=data.endsWith('C')?1:-1;requestFrame();return;
+  }
+  let target;
+  if(data==='\t'||data==='\x1b[Z'||/^[1-9]$/.test(data)){
+   const index=/^[1-9]$/.test(data)?Number(data)-1:(groups.indexOf(current)+(data==='\t'?1:-1)+groups.length)%groups.length;
+   target=tabs.find(id=>category(id)===groups[index]);
+  }else if(!state.settingsView && sections.length>1 && (data==='\x1b[A'||data==='\x1b[B')){
+   target=sections[(sections.indexOf(state.modal)+(data.endsWith('A')?-1:1)+sections.length)%sections.length];
+  }
+  if(target){state.modal=target;state.menuRow=0;state.submenu=0;state.settingsView='';syncControls();requestFrame();return;}
+ }
  if(state.modal!=='none'||state.popover!=='none'){if(data==='\x1b'||data==='\x03'){state.modal='none';state.popover='none';syncControls();}else if(data==='\x1b[A'||data==='\x1b[B'){state.menuRow=Math.max(0,Math.min(100,state.menuRow+(data.endsWith('A')?-1:1)));$('menu-row').value=state.menuRow;}requestFrame();return;}
 
  if(data==='\x14'||data==='\x1b[Z'){state.planExpanded=!state.planExpanded;$('plan').checked=state.planExpanded;}

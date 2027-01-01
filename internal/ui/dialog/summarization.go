@@ -4,7 +4,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
 	"github.com/example-git/crux/foundation/termbuf"
 	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/foundation/tuiwidgets/help"
@@ -62,7 +62,7 @@ func (d *Summarization) HandleMsg(msg tuiloop.Msg) Action {
 				if d.cursor == 2 {
 					field = "options.summarization_max_tokens"
 				}
-				if err := d.com.Workspace.SetConfigField(config.ScopeWorkspace, field, value); err != nil {
+				if err := d.com.Workspace.SetConfigField(config.ScopeGlobal, field, value); err != nil {
 					d.status = err.Error()
 					return nil
 				}
@@ -73,7 +73,7 @@ func (d *Summarization) HandleMsg(msg tuiloop.Msg) Action {
 				}
 				d.editing = false
 				d.input.Blur()
-				d.status = "Saved for this project. Applies to newly admitted turns."
+				d.status = "Saved globally. Applies to newly admitted turns."
 				return nil
 			}
 		} else {
@@ -86,30 +86,30 @@ func (d *Summarization) HandleMsg(msg tuiloop.Msg) Action {
 				return nil
 			case "enter", "space":
 				if d.cursor == 4 {
-					if err := d.com.Workspace.SetConfigField(config.ScopeWorkspace, "options.codex_compaction_v2", !d.compactionV2); err != nil {
+					if err := d.com.Workspace.SetConfigField(config.ScopeGlobal, "options.codex_compaction_v2", !d.compactionV2); err != nil {
 						d.status = err.Error()
 						return nil
 					}
 					d.compactionV2 = !d.compactionV2
-					d.status = "Saved for this project. Applies to newly admitted turns."
+					d.status = "Saved globally. Applies to newly admitted turns."
 					return nil
 				}
 				if d.cursor == 3 {
-					if err := d.com.Workspace.SetConfigField(config.ScopeWorkspace, "options.summarization_fast_mode", !d.fastMode); err != nil {
+					if err := d.com.Workspace.SetConfigField(config.ScopeGlobal, "options.summarization_fast_mode", !d.fastMode); err != nil {
 						d.status = err.Error()
 						return nil
 					}
 					d.fastMode = !d.fastMode
-					d.status = "Saved for this project. Applies to newly admitted turns."
+					d.status = "Saved globally. Applies to newly admitted turns."
 					return nil
 				}
 				if d.cursor == 0 {
-					if err := d.com.Workspace.SetConfigField(config.ScopeWorkspace, "options.disable_auto_summarize", !d.disabled); err != nil {
+					if err := d.com.Workspace.SetConfigField(config.ScopeGlobal, "options.disable_auto_summarize", !d.disabled); err != nil {
 						d.status = err.Error()
 						return nil
 					}
 					d.disabled = !d.disabled
-					d.status = "Saved for this project. Applies to newly admitted turns."
+					d.status = "Saved globally. Applies to newly admitted turns."
 					return nil
 				}
 				value := d.contextCap

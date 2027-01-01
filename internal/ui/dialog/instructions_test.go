@@ -12,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/charmbracelet/x/ansi"
 	fantasy "github.com/example-git/crux/foundation"
+	"github.com/example-git/crux/foundation/ansi"
 	"github.com/example-git/crux/foundation/catalog"
 	"github.com/example-git/crux/foundation/termbuf"
 	"github.com/example-git/crux/foundation/termstyle"

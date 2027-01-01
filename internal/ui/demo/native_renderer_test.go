@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/charmbracelet/colorprofile"
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
+	"github.com/example-git/crux/foundation/spectrum"
 	"github.com/example-git/crux/foundation/termbuf"
 	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/stretchr/testify/require"
@@ -34,7 +34,7 @@ func TestNativeProgramWidthGuard(t *testing.T) {
 	p := tuiloop.NewProgram(programFrame{},
 		tuiloop.WithContext(ctx), tuiloop.WithInput(nil), tuiloop.WithOutput(output),
 		tuiloop.WithEnvironment([]string{"TERM=xterm-256color", "TERM_PROGRAM=iTerm.app"}),
-		tuiloop.WithWindowSize(cols, rows), tuiloop.WithColorProfile(colorprofile.TrueColor),
+		tuiloop.WithWindowSize(cols, rows), tuiloop.WithColorProfile(spectrum.TrueColor),
 		tuiloop.WithoutSignalHandler(),
 	)
 	done := make(chan error, 1)

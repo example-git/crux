@@ -1,7 +1,7 @@
 package diffview
 
 import (
-	"github.com/charmbracelet/x/exp/charmtone"
+	"github.com/example-git/crux/foundation/blacksite"
 	"github.com/example-git/crux/foundation/termstyle"
 )
 
@@ -29,55 +29,55 @@ func DefaultLightStyle() Style {
 	return Style{
 		DividerLine: LineStyle{
 			LineNumber: termstyle.NewStyle().
-				Foreground(charmtone.Iron).
-				Background(charmtone.Thunder),
+				Foreground(blacksite.Iron).
+				Background(blacksite.Thunder),
 			Code: termstyle.NewStyle().
-				Foreground(charmtone.Oyster).
-				Background(charmtone.Anchovy),
+				Foreground(blacksite.Oyster).
+				Background(blacksite.Anchovy),
 		},
 		MissingLine: LineStyle{
 			LineNumber: termstyle.NewStyle().
-				Background(charmtone.Sash),
+				Background(blacksite.Sash),
 			Code: termstyle.NewStyle().
-				Background(charmtone.Sash),
+				Background(blacksite.Sash),
 		},
 		EqualLine: LineStyle{
 			LineNumber: termstyle.NewStyle().
-				Foreground(charmtone.Char).
-				Background(charmtone.Sash),
+				Foreground(blacksite.Char).
+				Background(blacksite.Sash),
 			Code: termstyle.NewStyle().
-				Foreground(charmtone.Pepper).
-				Background(charmtone.Salt),
+				Foreground(blacksite.Pepper).
+				Background(blacksite.Salt),
 		},
 		InsertLine: LineStyle{
 			LineNumber: termstyle.NewStyle().
-				Foreground(charmtone.Turtle).
+				Foreground(blacksite.Turtle).
 				Background(termstyle.Color("#c8e6c9")),
 			Symbol: termstyle.NewStyle().
-				Foreground(charmtone.Turtle).
+				Foreground(blacksite.Turtle).
 				Background(termstyle.Color("#e8f5e9")),
 			Code: termstyle.NewStyle().
-				Foreground(charmtone.Pepper).
+				Foreground(blacksite.Pepper).
 				Background(termstyle.Color("#e8f5e9")),
 		},
 		DeleteLine: LineStyle{
 			LineNumber: termstyle.NewStyle().
-				Foreground(charmtone.Cherry).
+				Foreground(blacksite.Cherry).
 				Background(termstyle.Color("#ffcdd2")),
 			Symbol: termstyle.NewStyle().
-				Foreground(charmtone.Cherry).
+				Foreground(blacksite.Cherry).
 				Background(termstyle.Color("#ffebee")),
 			Code: termstyle.NewStyle().
-				Foreground(charmtone.Pepper).
+				Foreground(blacksite.Pepper).
 				Background(termstyle.Color("#ffebee")),
 		},
 		Filename: LineStyle{
 			LineNumber: termstyle.NewStyle().
-				Foreground(charmtone.Iron).
-				Background(charmtone.Thunder),
+				Foreground(blacksite.Iron).
+				Background(blacksite.Thunder),
 			Code: termstyle.NewStyle().
-				Foreground(charmtone.Iron).
-				Background(charmtone.Thunder),
+				Foreground(blacksite.Iron).
+				Background(blacksite.Thunder),
 		},
 	}
 }
@@ -87,55 +87,55 @@ func DefaultDarkStyle() Style {
 	return Style{
 		DividerLine: LineStyle{
 			LineNumber: termstyle.NewStyle().
-				Foreground(charmtone.Smoke).
-				Background(charmtone.Sapphire),
+				Foreground(blacksite.Smoke).
+				Background(blacksite.Sapphire),
 			Code: termstyle.NewStyle().
-				Foreground(charmtone.Smoke).
-				Background(charmtone.Ox),
+				Foreground(blacksite.Smoke).
+				Background(blacksite.Ox),
 		},
 		MissingLine: LineStyle{
 			LineNumber: termstyle.NewStyle().
-				Background(charmtone.Char),
+				Background(blacksite.Char),
 			Code: termstyle.NewStyle().
-				Background(charmtone.Char),
+				Background(blacksite.Char),
 		},
 		EqualLine: LineStyle{
 			LineNumber: termstyle.NewStyle().
-				Foreground(charmtone.Sash).
-				Background(charmtone.Char),
+				Foreground(blacksite.Sash).
+				Background(blacksite.Char),
 			Code: termstyle.NewStyle().
-				Foreground(charmtone.Salt).
-				Background(charmtone.Pepper),
+				Foreground(blacksite.Salt).
+				Background(blacksite.Pepper),
 		},
 		InsertLine: LineStyle{
 			LineNumber: termstyle.NewStyle().
-				Foreground(charmtone.Turtle).
+				Foreground(blacksite.Turtle).
 				Background(termstyle.Color("#293229")),
 			Symbol: termstyle.NewStyle().
-				Foreground(charmtone.Turtle).
+				Foreground(blacksite.Turtle).
 				Background(termstyle.Color("#303a30")),
 			Code: termstyle.NewStyle().
-				Foreground(charmtone.Salt).
+				Foreground(blacksite.Salt).
 				Background(termstyle.Color("#303a30")),
 		},
 		DeleteLine: LineStyle{
 			LineNumber: termstyle.NewStyle().
-				Foreground(charmtone.Cherry).
+				Foreground(blacksite.Cherry).
 				Background(termstyle.Color("#332929")),
 			Symbol: termstyle.NewStyle().
-				Foreground(charmtone.Cherry).
+				Foreground(blacksite.Cherry).
 				Background(termstyle.Color("#3a3030")),
 			Code: termstyle.NewStyle().
-				Foreground(charmtone.Salt).
+				Foreground(blacksite.Salt).
 				Background(termstyle.Color("#3a3030")),
 		},
 		Filename: LineStyle{
 			LineNumber: termstyle.NewStyle().
-				Foreground(charmtone.Smoke).
-				Background(charmtone.Sapphire),
+				Foreground(blacksite.Smoke).
+				Background(blacksite.Sapphire),
 			Code: termstyle.NewStyle().
-				Foreground(charmtone.Smoke).
-				Background(charmtone.Sapphire),
+				Foreground(blacksite.Smoke).
+				Background(blacksite.Sapphire),
 		},
 	}
 }

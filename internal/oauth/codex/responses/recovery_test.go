@@ -123,6 +123,69 @@ func TestStreamedReasoningPreservesContinuation(t *testing.T) {
 	require.Equal(t, []inputItem{testMessageItem("user", "next")}, next.Input)
 }
 
+func TestServiceRestartRecovery(t *testing.T) {
+	const pending = `{"type":"response.output_item.added","item":{"type":"function_call","id":"fn","name":"view"}}`
+	const reasoning = `{"type":"response.output_item.done","item":{"type":"reasoning","id":"rs","encrypted_content":"opaque"}}`
+	for _, tc := range []struct {
+		name     string
+		events   []string
+		attempts int32
+		fail     bool
+	}{
+		{"before output", nil, 2, false},
+		{"pending call", []string{pending, `{"type":"response.function_call_arguments.delta","item_id":"fn","delta":"{"}`}, 2, false},
+		{"checkpoint then pending call", []string{reasoning, pending}, 2, false},
+		{"partial text", []string{`{"type":"response.output_text.delta","delta":"partial"}`}, 1, true},
+		{"completed call", []string{pending, `{"type":"response.output_item.done","item":{"type":"function_call","id":"fn","name":"view","arguments":"{}"}}`}, 1, true},
+		{"retry budget", []string{pending}, 2, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var connections atomic.Int32
+			upgrader := websocket.Upgrader{}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				conn, err := upgrader.Upgrade(w, r, nil)
+				if err != nil {
+					return
+				}
+				defer conn.Close()
+				var request requestFrame
+				if conn.ReadJSON(&request) != nil {
+					return
+				}
+				n := connections.Add(1)
+				if n == 1 || (tc.fail && n <= tc.attempts) {
+					for _, frame := range tc.events {
+						_ = conn.WriteMessage(websocket.TextMessage, []byte(frame))
+					}
+					_ = conn.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseServiceRestart, ""))
+					return
+				}
+				if request.PreviousResponseID != "" || len(request.Input) == 0 || request.Input[0].Type != "message" {
+					t.Error("expected full replay")
+				}
+				if len(tc.events) > 0 && tc.events[0] == reasoning && (len(request.Input) != 2 || request.Input[1].EncryptedContent != "opaque") {
+					t.Error("missing completed reasoning")
+				}
+				_ = conn.WriteJSON(map[string]any{"type": "response.output_text.delta", "delta": "finished"})
+				_ = conn.WriteJSON(map[string]any{"type": "response.completed", "response": map[string]string{"id": "resp"}})
+			}))
+			defer server.Close()
+			store := NewSessionStore()
+			defer store.Close()
+			model := lifecycleModel(server, store, func() string { return "token" })
+			response, err := model.Generate(t.Context(), fantasy.Call{Headers: map[string]string{"x-session-id": "conversation"}, Prompt: fantasy.Prompt{fantasy.NewUserMessage("start")}})
+			require.Equal(t, tc.attempts, connections.Load())
+			if tc.fail {
+				require.ErrorContains(t, err, "1012")
+				return
+			}
+			require.NoError(t, err)
+			require.Empty(t, response.Warnings)
+			require.Equal(t, "finished", response.Content.Text())
+		})
+	}
+}
+
 func TestCheckpointRejectsUnfinishedAndToolOutput(t *testing.T) {
 	raw := json.RawMessage(`{"type":"reasoning","encrypted_content":"opaque"}`)
 	for _, event := range []eventFrame{

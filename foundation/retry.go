@@ -83,6 +83,7 @@ func RetryWithExponentialBackoffRespectingRetryHeaders[T any](options RetryOptio
 // RetryOptions configures the retry behavior.
 type RetryOptions struct {
 	MaxRetries     int
+	BoundedRetries bool // Apply MaxRetries even to provider overload and connection limits.
 	InitialDelayIn time.Duration
 	BackoffFactor  float64
 	OnRetry        OnRetryCallback
@@ -133,7 +134,8 @@ func retryWithExponentialBackoff[T any](ctx context.Context, fn RetryFn[T], opti
 			return zero, err
 		}
 
-		indefinite := IsIndefinitelyRetryable(err)
+		normallyUnlimited := IsIndefinitelyRetryable(err)
+		indefinite := normallyUnlimited && !options.BoundedRetries
 		if options.MaxRetries == 0 {
 			return zero, err
 		}
@@ -144,7 +146,7 @@ func retryWithExponentialBackoff[T any](ctx context.Context, fn RetryFn[T], opti
 			return zero, &RetryError{errorsSeen}
 		}
 
-		if indefinite || isRetryableError(err) {
+		if normallyUnlimited || isRetryableError(err) {
 			retryDelay := getRetryDelayInMs(err, delay)
 			var providerErr *ProviderError
 			if options.OnRetry != nil {

@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, Match, Show, Switch, type JSX } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, Match, Show, Switch, type JSX } from 'solid-js';
 import type { Part } from './types.ts';
 import { Markdown } from './markdown.tsx';
 import { compact, Icon } from './ui.tsx';
@@ -309,8 +309,9 @@ function ToolOutput(props: { name: string; content: string; error: boolean; open
   </Switch>;
 }
 
-export function ToolCard(props: { call: Part; result?: Part; showOutput?: boolean; openTask?: (id: string) => void }) {
+export function ToolCard(props: { call: Part; result?: Part; searchMatch?: boolean; showOutput?: boolean; openTask?: (id: string) => void }) {
   const [open, setOpen] = createSignal(false);
+  createEffect(() => { if (props.searchMatch) setOpen(true); });
   const [raw, setRaw] = createSignal(false);
   const input = createMemo(() => parseInput(props.call.data.input ?? ''));
   const name = () => props.call.data.name as string;

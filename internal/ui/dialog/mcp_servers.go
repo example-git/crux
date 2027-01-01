@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
 	"github.com/example-git/crux/foundation/termbuf"
 	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/foundation/tuiloop"
@@ -294,6 +294,16 @@ func (d *MCPServers) drawList(scr termbuf.Screen, area termbuf.Rectangle) *tuilo
 	t := d.com.Styles
 	width := max(0, min(78, area.Dx()-t.Dialog.View.GetHorizontalBorderSize()))
 	innerWidth := max(0, width-t.Dialog.View.GetHorizontalFrameSize())
+	rc := NewRenderContext(t, width)
+	rc.Title = "MCP Servers"
+	rc.AddPart(termstyle.JoinVertical(termstyle.Left, d.listRows(innerWidth)...))
+	rc.Help = renderDialogHelp(t, &d.help, d, innerWidth)
+	DrawCenter(scr, area, rc.Render())
+	return nil
+}
+
+func (d *MCPServers) listRows(innerWidth int) []string {
+	t := d.com.Styles
 	names := d.serverNames()
 	rows := make([]string, 0, len(names)+4)
 	for i, name := range names {
@@ -312,12 +322,7 @@ func (d *MCPServers) drawList(scr termbuf.Screen, area termbuf.Rectangle) *tuilo
 	if d.lastError != "" {
 		rows = append(rows, t.Dialog.TitleError.Render(ansi.Truncate(d.lastError, innerWidth, "…")))
 	}
-	rc := NewRenderContext(t, width)
-	rc.Title = "MCP Servers"
-	rc.AddPart(termstyle.JoinVertical(termstyle.Left, rows...))
-	rc.Help = renderDialogHelp(t, &d.help, d, innerWidth)
-	DrawCenter(scr, area, rc.Render())
-	return nil
+	return rows
 }
 
 func (d *MCPServers) drawForm(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {

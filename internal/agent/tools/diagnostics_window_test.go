@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/charmbracelet/x/powernap/pkg/lsp/protocol"
 	fantasy "github.com/example-git/crux/foundation"
+	"github.com/example-git/crux/foundation/liaison/protocol"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/lsp"
 	"github.com/stretchr/testify/require"

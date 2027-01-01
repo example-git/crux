@@ -489,7 +489,7 @@ func (p *Permissions) renderHeader(contentWidth int) string {
 	// Add tool-specific header info.
 	switch p.permission.ToolName {
 	case tools.BashToolName:
-		if params, ok := p.permission.Params.(tools.BashPermissionsParams); ok {
+		if params, ok := p.permission.Params.(tools.BashPermissionsParams); ok && params.Description != "" {
 			lines = append(lines, p.renderKeyValue("Desc", params.Description, contentWidth))
 		}
 	case tools.DownloadToolName:

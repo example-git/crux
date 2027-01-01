@@ -5,7 +5,7 @@ import (
 	"io"
 	"sync/atomic"
 
-	"github.com/charmbracelet/colorprofile"
+	"github.com/example-git/crux/foundation/spectrum"
 )
 
 // ProgramOption is used to set options when initializing a Program. Program can
@@ -156,7 +156,7 @@ func WithFPS(fps int) ProgramOption {
 // Tea will try to detect the terminal's color profile from environment
 // variables and terminfo capabilities. Use [tuiloop.WithEnvironment] to set custom
 // environment variables.
-func WithColorProfile(profile colorprofile.Profile) ProgramOption {
+func WithColorProfile(profile spectrum.Profile) ProgramOption {
 	return func(p *Program) {
 		p.profile = &profile
 	}

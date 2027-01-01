@@ -573,6 +573,11 @@ func (g *languageModel) Stream(ctx context.Context, call fantasy.Call) (fantasy.
 				yield(fantasy.StreamPart{Type: fantasy.StreamPartTypeError, Error: err})
 				return
 			}
+			if event.resetStaged {
+				clear(fnCalls)
+				pendingReasoningSummaryBoundary = false
+				reasoningSummaryPartOpen = false
+			}
 			switch event.Type {
 			case "response.output_text.delta":
 				if event.Delta == "" {

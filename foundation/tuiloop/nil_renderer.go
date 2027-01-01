@@ -1,8 +1,8 @@
 package tuiloop
 
 import (
-	"github.com/charmbracelet/colorprofile"
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
+	"github.com/example-git/crux/foundation/spectrum"
 )
 
 // nilRenderer is a no-op renderer. It implements the Renderer interface but
@@ -24,7 +24,7 @@ func (n nilRenderer) insertAbove(string) error { return nil }
 func (n nilRenderer) resize(int, int) {}
 
 // setColorProfile implements renderer.
-func (n nilRenderer) setColorProfile(colorprofile.Profile) {}
+func (n nilRenderer) setColorProfile(spectrum.Profile) {}
 
 // flush implements the Renderer interface.
 func (nilRenderer) flush(bool) error { return nil }

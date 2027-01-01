@@ -64,6 +64,7 @@ const (
 // Overlay manages multiple dialogs as an overlay.
 type Overlay struct {
 	dialogs []Dialog
+	nav     settingsNavigation
 
 	// Grace period state for the front dialog. Only active when the
 	// dialog was opened via OpenDialogWithGrace.
@@ -103,6 +104,9 @@ func (d *Overlay) ContainsDialog(dialogID string) bool {
 // OpenDialog opens a new dialog to the stack.
 func (d *Overlay) OpenDialog(dialog Dialog) {
 	d.dialogs = append(d.dialogs, dialog)
+	if _, i := settingsEditor(dialog); i >= 0 {
+		d.nav = settingsNavigation{}
+	}
 	d.graceOpenedAt = time.Time{}
 	d.graceLastInputAt = time.Time{}
 }
@@ -238,6 +242,18 @@ func (d *Overlay) Update(msg tuiloop.Msg) tuiloop.Msg {
 		return nil
 	}
 
+	if _, current := settingsEditor(dialog); current >= 0 && !editorCapturesNavigation(dialog) {
+		if target, handled := d.nav.input(msg, globalPages, current, false); handled {
+			if target < 0 || target == current {
+				return nil
+			}
+			page := globalPages[target]
+			if connections, ok := dialog.(*ServerConnections); ok && page.DialogID == ServerConnectionsID {
+				return connections.setTab(page.ServerTab)
+			}
+			return ActionSettingsSection{page, d.nav.sidebar}
+		}
+	}
 	return dialog.HandleMsg(msg)
 }
 
@@ -269,6 +285,9 @@ func DrawCenterCursor(scr termbuf.Screen, area termbuf.Rectangle, view string, c
 	width = min(width, area.Dx())
 	height = min(height, area.Dy())
 	center := common.CenterRect(area, width, height)
+	if _, embedded := scr.(settingsPane); embedded {
+		center = area
+	}
 	if cur != nil {
 		cur.X += center.Min.X
 		cur.Y += center.Min.Y
@@ -305,7 +324,17 @@ func DrawOnboardingCursor(scr termbuf.Screen, area termbuf.Rectangle, view strin
 func (d *Overlay) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
 	var cur *tuiloop.Cursor
 	for _, dialog := range d.dialogs {
-		cur = dialog.Draw(scr, area)
+		pane := area
+		screen := scr
+		if com, current := settingsEditor(dialog); current >= 0 {
+			pane = d.nav.draw(scr, area, com.Styles, globalPages, current, false)
+			screen = settingsPane{scr}
+		}
+		if connections, ok := dialog.(*ServerConnections); ok {
+			cur = connections.drawConnections(scr, pane, true)
+		} else {
+			cur = dialog.Draw(screen, pane)
+		}
 	}
 	return cur
 }

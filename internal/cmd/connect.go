@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/charmbracelet/x/term"
+	"github.com/example-git/crux/foundation/outpost"
 	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/connection"
 	"github.com/example-git/crux/internal/workspace"
@@ -96,7 +96,7 @@ var connectCmd = &cobra.Command{
 
 		// No target specified: open the interactive Server & Connections hub
 		// when running in a terminal.
-		if !term.IsTerminal(os.Stdin.Fd()) || !term.IsTerminal(os.Stdout.Fd()) {
+		if !outpost.IsTerminal(os.Stdin.Fd()) || !outpost.IsTerminal(os.Stdout.Fd()) {
 			return errors.New("specify a connection name, --local-daemon, or --in-process in non-interactive mode")
 		}
 		return runConnectionsHub(cmd)

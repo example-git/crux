@@ -3,7 +3,7 @@ package termbuf
 import (
 	"strings"
 
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
 )
 
 // scrollOptimize optimizes the screen to transform the old buffer into the new

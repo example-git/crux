@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	xstrings "github.com/charmbracelet/x/exp/strings"
+	"github.com/example-git/crux/foundation/lexicon"
 	"github.com/example-git/crux/internal/config"
 )
 
@@ -92,7 +92,7 @@ func validateMatches(matches []modelMatch, modelID, label string) (modelMatch, e
 			"%s model: model %q found in multiple providers: %s. Please specify provider using 'provider/model' format",
 			label,
 			modelID,
-			xstrings.EnglishJoin(names, true),
+			lexicon.EnglishJoin(names, true),
 		)
 	}
 	return matches[0], nil

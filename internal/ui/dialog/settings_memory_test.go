@@ -3,8 +3,10 @@ package dialog
 import (
 	"image"
 	"os"
+	"strings"
 	"testing"
 
+	"github.com/example-git/crux/foundation/ansi"
 	"github.com/example-git/crux/foundation/termbuf"
 	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/automemory"
@@ -13,6 +15,31 @@ import (
 	"github.com/example-git/crux/internal/ui/styles"
 	"github.com/stretchr/testify/require"
 )
+
+func TestMemorySingleLineRowsAndTabs(t *testing.T) {
+	t.Parallel()
+	s, _ := newSettingsTestDialog(t, SettingsTabMemory)
+	s.mem.hoveredRow = 1
+	for i := range 3 {
+		line := ansi.Strip(s.memoryListRow(32, i, 0, strings.Repeat("長い topic ", 8)))
+		require.NotContains(t, line, "\n")
+		require.Equal(t, 32, ansi.StringWidth(line))
+		require.True(t, strings.HasSuffix(strings.TrimSpace(line), "…"))
+	}
+	for _, tab := range []int{memoryTabProject, memoryTabConflicts, memoryTabHistory, memoryTabUser} {
+		s.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyRight})
+		require.Equal(t, tab, s.activeMemoryTab())
+	}
+	for _, width := range []int{42, 120} {
+		s.drawMemoryTab(width, 20, 3, 4)
+		for _, tab := range []int{memoryTabHistory, memoryTabProject, memoryTabConflicts, memoryTabUser} {
+			pt := s.mem.tabSpans[tab].Min
+			require.True(t, s.memoryPointerAt(pt.X, pt.Y))
+			s.handleMemoryClick(pt.X, pt.Y)
+			require.Equal(t, tab, s.activeMemoryTab())
+		}
+	}
+}
 
 func TestSettingsMemoryTabBrowsePinAppliesToMoveAndRender(t *testing.T) {
 	t.Setenv("CRUX_DISABLE_AUTO_MEMORY", "")
@@ -85,7 +112,7 @@ func TestSettingsMemoryTabBrowsePinAppliesToMoveAndRender(t *testing.T) {
 	require.Equal(t, []string{"~/Downloads/**"}, s.mem.userOverview.Entries[0].AppliesTo)
 	require.True(t, s.mem.userOverview.Entries[0].Excluded)
 
-	// Switch to History sub-view ('v' twice: Topics -> Conflicts -> History) and render.
+	// Cycle to History without leaving the user scope.
 	s.HandleMsg(tuiloop.KeyPressMsg{Text: "v"})
 	s.HandleMsg(tuiloop.KeyPressMsg{Text: "v"})
 	require.Equal(t, memoryViewHistory, s.mem.view)

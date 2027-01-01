@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	powernap "github.com/charmbracelet/x/powernap/pkg/lsp"
-	"github.com/charmbracelet/x/powernap/pkg/lsp/protocol"
 	fantasy "github.com/example-git/crux/foundation"
+	"github.com/example-git/crux/foundation/liaison"
+	"github.com/example-git/crux/foundation/liaison/protocol"
 	"github.com/example-git/crux/internal/db"
 	lsputil "github.com/example-git/crux/internal/lsp/util"
 	"github.com/example-git/crux/internal/pathtranslate"
@@ -223,7 +223,7 @@ func TestProtectedWorkspaceMovesPreserveOriginalAndAllowUnprotectedMove(t *testi
 			require.NoFileExists(t, destination)
 		} else {
 			require.NoError(t, err)
-			require.NoError(t, lsputil.ApplyWorkspaceEdit(*edit, powernap.UTF16))
+			require.NoError(t, lsputil.ApplyWorkspaceEdit(*edit, liaison.UTF16))
 			require.NoFileExists(t, source)
 			require.FileExists(t, destination)
 		}

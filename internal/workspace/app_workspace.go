@@ -170,6 +170,17 @@ func (w *AppWorkspace) ListMessages(ctx context.Context, sessionID string) ([]me
 	return w.app.Messages.List(ctx, sessionID)
 }
 
+func (w *AppWorkspace) VisitSessionMessages(ctx context.Context, sessionID string, visit func(message.Message)) error {
+	if err := w.app.Messages.FlushAll(ctx); err != nil {
+		return err
+	}
+	return message.VisitSession(ctx, w.app.Messages, sessionID, visit)
+}
+
+func (w *AppWorkspace) ReadSessionMessage(ctx context.Context, id string) (message.Message, error) {
+	return w.app.Messages.Get(ctx, id)
+}
+
 func (w *AppWorkspace) ListUserMessages(ctx context.Context, sessionID string) ([]message.Message, error) {
 	return w.app.Messages.ListUserMessages(ctx, sessionID)
 }
@@ -508,6 +519,10 @@ func (w *AppWorkspace) LSPGetDiagnosticCounts(name string) lsp.DiagnosticCounts 
 }
 
 // -- Config (read-only) --
+
+func (w *AppWorkspace) SettingsMenu(context.Context) (config.SettingsDocument, error) {
+	return w.store.SettingsMenu()
+}
 
 func (w *AppWorkspace) Config() *config.Config {
 	return w.store.Config()

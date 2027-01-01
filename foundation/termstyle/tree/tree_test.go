@@ -3,8 +3,8 @@ package tree_test
 import (
 	"testing"
 
-	"github.com/charmbracelet/x/ansi"
-	"github.com/charmbracelet/x/exp/golden"
+	"github.com/example-git/crux/foundation/ansi"
+	"github.com/example-git/crux/foundation/golden"
 	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/foundation/termstyle/list"
 	"github.com/example-git/crux/foundation/termstyle/table"

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"text/template"
 
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
 	"github.com/example-git/crux/foundation/termstyle"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"

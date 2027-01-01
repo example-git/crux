@@ -91,6 +91,82 @@ func TestSearchToolRejectsInvalidModeCombinations(t *testing.T) {
 	}
 }
 
+func TestSearchContentOptions(t *testing.T) {
+	root := t.TempDir()
+	for name, text := range map[string]string{
+		"one/main.go":      "before\nNeedle\nafter\nNeedles\nneedle needle\n",
+		"one/main_test.go": "needle\n",
+		"two/other.ts":     "needle\n",
+		"two/other.md":     "needle\n",
+	} {
+		path := filepath.Join(root, name)
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+		require.NoError(t, os.WriteFile(path, []byte(text), 0o600))
+	}
+	tool := NewSearchTool(nil, root, config.ToolSearch{})
+	run := func(p SearchParams) fantasy.ToolResponse {
+		t.Helper()
+		result := runWorkspaceSearchTool(t, tool, t.Context(), p)
+		require.False(t, result.IsError, result.Content)
+		var meta SearchResponseMetadata
+		require.NoError(t, json.Unmarshal([]byte(result.Metadata), &meta))
+		require.NotEmpty(t, meta.Paths)
+		for _, ref := range meta.Paths {
+			require.Equal(t, ref.Path, result.Content[ref.Start:ref.End])
+		}
+		return result
+	}
+	p := SearchParams{Mode: SearchModeContent, Pattern: "needle", IgnoreCase: true, WholeWord: true,
+		Paths: []string{"one", "two", "one/main.go"}, Includes: []string{"*.go", "*.ts"}, Excludes: []string{"*_test.go"}, OutputMode: "count"}
+	counts := run(p)
+	require.Contains(t, counts.Content, "main.go:2")
+	require.Contains(t, counts.Content, "other.ts:1")
+	require.NotContains(t, counts.Content, "main_test")
+	require.NotContains(t, counts.Content, "other.md")
+	var meta SearchResponseMetadata
+	require.NoError(t, json.Unmarshal([]byte(counts.Metadata), &meta))
+	require.Equal(t, 2, meta.NumberOfFiles)
+	require.Equal(t, 3, meta.NumberOfMatches)
+	p.OutputMode = "files_with_matches"
+	files := run(p)
+	require.Contains(t, files.Content, "main.go")
+	require.Contains(t, files.Content, "other.ts")
+	require.NotContains(t, files.Content, "needle")
+	p.OutputMode, p.Paths, p.Context, p.Limit = "", []string{"one"}, 1, 1
+	lines := run(p)
+	require.Contains(t, lines.Content, "Context 1: before")
+	require.Contains(t, lines.Content, "Line 2, Char 1: Needle")
+	require.Contains(t, lines.Content, "Context 3: after")
+	require.NotContains(t, lines.Content, "Needles")
+	require.Contains(t, lines.Content, "Results are truncated")
+	multi := run(SearchParams{Mode: SearchModeContent, Path: "one/main.go", Pattern: `Needle\nafter`, Multiline: true, BeforeContext: 1, AfterContext: 1, Limit: 1})
+	require.Contains(t, multi.Content, "Found 1 matches")
+	var multiMeta SearchResponseMetadata
+	require.NoError(t, json.Unmarshal([]byte(multi.Metadata), &multiMeta))
+	require.Equal(t, 1, multiMeta.NumberOfMatches)
+	require.False(t, multiMeta.Truncated)
+	require.Contains(t, multi.Content, "Context 1: before")
+	require.Contains(t, multi.Content, "Line 3, Char 1: after")
+	require.Contains(t, multi.Content, "Context 4: Needles")
+	paths := run(SearchParams{Mode: SearchModeFiles, Paths: []string{"one", "two"}, Pattern: "**/*", Excludes: []string{"*.md", "*_test.go"}})
+	require.NotContains(t, paths.Content, "main_test")
+	require.NotContains(t, paths.Content, "other.md")
+}
+
+func TestSearchRejectsInvalidOptionsAndOutsideRoots(t *testing.T) {
+	root := t.TempDir()
+	tool := NewRootedSearchTool(nil, root, config.ToolSearch{})
+	for _, p := range []SearchParams{
+		{Limit: maxSearchResults + 1}, {Limit: -1}, {BeforeContext: -1}, {AfterContext: maxSearchContext + 1},
+		{OutputMode: "invalid"}, {OutputMode: "count", Context: 1}, {Path: ".", Paths: []string{"."}},
+		{Paths: []string{".", t.TempDir()}},
+	} {
+		p.Mode, p.Pattern = SearchModeContent, "needle"
+		response := runWorkspaceSearchTool(t, tool, t.Context(), p)
+		require.True(t, response.IsError, "%+v", p)
+	}
+}
+
 func TestSearchToolUsesModeSpecificExternalPermissions(t *testing.T) {
 	workingDir := filepath.Join(t.TempDir(), "workspace")
 	require.NoError(t, os.Mkdir(workingDir, 0o755))

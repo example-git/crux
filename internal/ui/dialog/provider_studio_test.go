@@ -2,16 +2,52 @@ package dialog
 
 import (
 	"path/filepath"
+	"slices"
 	"testing"
 
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
 	"github.com/example-git/crux/foundation/termbuf"
 	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/config"
+	"github.com/example-git/crux/internal/providerplugin/manifest"
 	"github.com/example-git/crux/internal/providertemplates"
 	"github.com/example-git/crux/internal/ui/common"
 	"github.com/stretchr/testify/require"
 )
+
+func TestStudioArrowsCrossBuilderWithoutChangingProtocol(t *testing.T) {
+	s := NewProviderStudioWithService(common.DefaultCommon(nil), false, providertemplates.Service{})
+	s.setTab(studioTabQuickSetup)
+	for _, tab := range []studioTab{studioTabCustomBuilder, studioTabImportBundle, studioTabInstalled} {
+		s.HandleMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyRight})
+		require.Equal(t, tab, s.tab)
+	}
+	require.Zero(t, s.customProtoIdx)
+}
+
+func TestStudioNestedOAuthEdit(t *testing.T) {
+	draft, err := providertemplates.NewStudioDraft(providertemplates.CustomProviderSpec{
+		Protocol: providertemplates.ProtocolOpenAIResponses, Name: "Example lab", BaseURL: "https://api.example.org/v1", ModelIDs: []string{"chat"},
+		OAuth: &providertemplates.OAuthSpec{ClientID: "public", AuthorizeURL: "https://auth.example.org/authorize", TokenURL: "https://auth.example.org/token", Scopes: "openid offline_access"},
+	})
+	require.NoError(t, err)
+	e := studioEditor{draft: draft}
+	e.rebuild()
+	for _, name := range []string{"capabilities.oauth", "[0]", "redirect"} {
+		e.index = slices.Index(e.rows, name)
+		require.GreaterOrEqual(t, e.index, 0)
+		v, err := e.currentValue()
+		require.NoError(t, err)
+		require.True(t, e.openLevel(v))
+	}
+	e.index = slices.Index(e.rows, "callback_path")
+	require.GreaterOrEqual(t, e.index, 0)
+	require.NoError(t, e.applyValue(`"/return"`))
+	updated, err := manifest.DecodeStrict(draft.Files["manifest.json"])
+	require.NoError(t, err)
+	require.Equal(t, "/return", updated.Capabilities.OAuth[0].Redirect.CallbackPath)
+	require.Equal(t, "chat", updated.Models[0].ID)
+}
 
 func TestProviderStudioTabsFilterInstallAndTwoChoiceRemove(t *testing.T) {
 	root := t.TempDir()

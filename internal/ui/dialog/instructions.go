@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/charmbracelet/x/ansi"
 	fantasy "github.com/example-git/crux/foundation"
+	"github.com/example-git/crux/foundation/ansi"
 	"github.com/example-git/crux/foundation/termbuf"
 	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/foundation/tuiloop"
@@ -726,9 +726,12 @@ func (d *Instructions) editFile(path, initialContent string) Action {
 }
 
 func (d *Instructions) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
-	t := d.com.Styles
+	t := paneStyles(scr, d.com.Styles)
 	frameStyle := t.Dialog.View
 	dialogWidth := max(min(d.maxWidth, area.Dx()), 1)
+	if _, embedded := scr.(settingsPane); embedded {
+		dialogWidth = area.Dx()
+	}
 	innerWidth := max(dialogWidth-frameStyle.GetHorizontalFrameSize(), 1)
 
 	rowCount := 0

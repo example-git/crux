@@ -9,7 +9,7 @@ import (
 	"os"
 	"sync"
 
-	xwindows "github.com/charmbracelet/x/windows"
+	xwindows "github.com/example-git/crux/foundation/windows"
 	"github.com/muesli/cancelreader"
 	"golang.org/x/sys/windows"
 )

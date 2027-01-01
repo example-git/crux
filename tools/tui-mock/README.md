@@ -119,7 +119,7 @@ Select the filesystem source **only at process startup**:
 ./crux demo --project /path/to/project -s SESSIONID
 ```
 
-`-s` is the short form of `--session`; full IDs and unambiguous session short hashes follow the continue command's resolution rules. With `-s` and no `--project`, the startup working directory (or `--cwd`) supplies the project. The server looks only for that project's `.crux/crux.db`, opens it with the existing read-only SQLite connection, and performs no migrations. Without these flags, initial data remains dummy. `--project` without `-s` enables the saved-session picker but still starts on the dummy fixture.
+`-s` is the short form of `--session`; full IDs and unambiguous session short hashes follow the continue command's resolution rules. With `-s` and no `--project`, the startup working directory (or `--cwd`) supplies the project. The server uses Crux's normal project data directory resolution, including centralized workspace storage, configured overrides, and existing legacy databases. It opens `crux.db` read-only and performs no migrations. Without these flags, initial data remains dummy. `--project` without `-s` enables the saved-session picker but still starts on the dummy fixture.
 
 The API accepts **session IDs only**, never a project directory or database path:
 

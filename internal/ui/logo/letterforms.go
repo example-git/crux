@@ -4,7 +4,7 @@ import (
 	"strings"
 
 	"github.com/MakeNowJust/heredoc"
-	"github.com/charmbracelet/x/exp/slice"
+	"github.com/example-git/crux/foundation/partition"
 	"github.com/example-git/crux/foundation/termstyle"
 )
 
@@ -24,7 +24,7 @@ func renderWord(spacing int, stretchIndex int, letterforms ...letterform) string
 
 	if spacing > 0 {
 		// Add spaces between the letters and render.
-		renderedLetterforms = slice.Intersperse(renderedLetterforms, strings.Repeat(" ", spacing))
+		renderedLetterforms = partition.Intersperse(renderedLetterforms, strings.Repeat(" ", spacing))
 	}
 	return strings.TrimSpace(
 		termstyle.JoinHorizontal(termstyle.Top, renderedLetterforms...),

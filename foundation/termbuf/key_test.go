@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/charmbracelet/x/ansi"
-	"github.com/charmbracelet/x/ansi/kitty"
-	"github.com/charmbracelet/x/ansi/parser"
+	"github.com/example-git/crux/foundation/ansi"
+	"github.com/example-git/crux/foundation/ansi/kitty"
+	"github.com/example-git/crux/foundation/ansi/parser"
 	"github.com/lucasb-eyer/go-colorful"
 )
 

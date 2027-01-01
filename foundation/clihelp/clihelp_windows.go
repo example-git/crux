@@ -7,13 +7,13 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/charmbracelet/x/term"
+	"github.com/example-git/crux/foundation/outpost"
 	"golang.org/x/sys/windows"
 )
 
 func enableVirtualTerminalProcessing(w io.Writer) error {
-	f, ok := w.(term.File)
-	if !ok || !term.IsTerminal(f.Fd()) {
+	f, ok := w.(outpost.File)
+	if !ok || !outpost.IsTerminal(f.Fd()) {
 		return nil
 	}
 	var mode uint32

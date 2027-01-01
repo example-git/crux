@@ -16,10 +16,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/charmbracelet/x/ansi"
-	"github.com/charmbracelet/x/term"
 	fantasy "github.com/example-git/crux/foundation"
+	"github.com/example-git/crux/foundation/ansi"
 	"github.com/example-git/crux/foundation/catalog"
+	"github.com/example-git/crux/foundation/outpost"
 	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/agent"
 	"github.com/example-git/crux/internal/agent/notify"
@@ -125,6 +125,9 @@ func New(ctx context.Context, conn *sql.DB, store *config.ConfigStore, skillsMgr
 	sessions := session.NewService(q, conn, session.WithModelSource(func() (json.RawMessage, error) {
 		return json.Marshal(store.RuntimeSnapshot().AgentModelState())
 	}))
+	if err := message.RecoverMissingCheckpoints(ctx, conn); err != nil {
+		slog.Error("Failed to recover missing compaction checkpoints", "error", err)
+	}
 	messages := message.NewService(q, message.WithCompactionStore(conn, sessions))
 	homeDirectory, err := os.UserHomeDir()
 	if err != nil {
@@ -449,7 +452,7 @@ func (app *App) RunNonInteractive(ctx context.Context, output io.Writer, prompt,
 		progress  bool
 	)
 
-	stderrTTY = term.IsTerminal(os.Stderr.Fd())
+	stderrTTY = outpost.IsTerminal(os.Stderr.Fd())
 	progress = app.config.Config().Options.Progress == nil || *app.config.Config().Options.Progress
 
 	if !hideSpinner && stderrTTY {
@@ -732,26 +735,20 @@ func (app *App) RewindSession(ctx context.Context, sessionID, messageID string, 
 		return fmt.Errorf("rewind file checkpoints: %w", err)
 	}
 
-	summaryDeleted := false
+	retained := msgs[:idx:idx]
 	for _, m := range msgs[idx:] {
 		if summarize && m.ID == sess.SummaryMessageID {
+			retained = append(retained, m)
 			continue
 		}
 		if err := app.Messages.Delete(ctx, m.ID); err != nil {
 			return err
 		}
-		if m.ID == sess.SummaryMessageID {
-			summaryDeleted = true
-		}
 	}
 
-	if summaryDeleted {
-		sess.SummaryMessageID = ""
-		if _, err := app.Sessions.Save(ctx, sess); err != nil {
-			return err
-		}
-	}
-	return nil
+	message.RepairPrefixContext(&sess, retained)
+	_, err = app.Sessions.Save(ctx, sess)
+	return err
 }
 
 func (app *App) UpdateAgentModel(ctx context.Context, expected config.AgentModelState) error {

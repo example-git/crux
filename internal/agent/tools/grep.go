@@ -12,7 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -49,71 +49,78 @@ func (rc *regexCache) get(pattern string) (*regexp.Regexp, error) {
 // ResetCache clears compiled regex caches to prevent unbounded growth across sessions.
 func ResetCache() {
 	searchRegexCache.Reset(map[string]*regexp.Regexp{})
-	globRegexCache.Reset(map[string]*regexp.Regexp{})
 }
 
-// Global regex cache instances
-var (
-	searchRegexCache = newRegexCache()
-	globRegexCache   = newRegexCache()
-	// Pre-compiled regex for glob conversion (used frequently)
-	globBraceRegex = regexp.MustCompile(`\{([^}]+)\}`)
-)
+var searchRegexCache = newRegexCache()
 
 type grepMatch struct {
-	path     string
-	modTime  time.Time
-	lineNum  int
-	charNum  int
-	lineText string
+	context      bool
+	continuation bool
+	count        int // Match starts on this line, or the file total in count mode.
+	path         string
+	modTime      time.Time
+	lineNum      int
+	charNum      int
+	lineText     string
 }
 
 const maxSearchContentWidth = 500
 
-// escapeRegexPattern escapes special regex characters so they're treated as literal characters
-func escapeRegexPattern(pattern string) string {
-	specialChars := []string{"\\", ".", "+", "*", "?", "(", ")", "[", "]", "{", "}", "^", "$", "|"}
-	escaped := pattern
-
-	for _, char := range specialChars {
-		escaped = strings.ReplaceAll(escaped, char, "\\"+char)
-	}
-
-	return escaped
-}
-
 func searchFiles(ctx context.Context, pattern, rootPath, include string, limit int) ([]grepMatch, bool, error) {
-	matches, err := searchWithRipgrep(ctx, pattern, rootPath, include)
-	if err != nil {
-		matches, err = searchFilesWithRegex(pattern, rootPath, include)
-		if err != nil {
-			return nil, false, err
-		}
-	}
-
-	// Use a stable sort so that the multiple matches a single file can
-	// contribute (all sharing the same modTime) keep their original
-	// line order and stay grouped together in the rendered output.
-	sort.SliceStable(matches, func(i, j int) bool {
-		return matches[i].modTime.After(matches[j].modTime)
-	})
-
-	truncated := len(matches) > limit
-	if truncated {
-		matches = matches[:limit]
-	}
-
-	return matches, truncated, nil
+	p := SearchParams{Pattern: pattern, Include: include, OutputMode: "content", Limit: limit}
+	return collectSearchMatches(ctx, p, []string{rootPath}, "")
 }
 
 const maxRipgrepCandidateMatches = 5000
 
-func searchWithRipgrep(ctx context.Context, pattern, path, include string) ([]grepMatch, error) {
-	cmd := getRgSearchCmd(ctx, pattern, path, include)
+func ripgrepMatches(ctx context.Context, p SearchParams, path string) ([]grepMatch, error) {
+	cmd := getRgSearchCmd(ctx, p.Pattern, path, p.Include)
 	if cmd == nil {
 		return nil, fmt.Errorf("embedded ripgrep is unavailable on this platform")
 	}
 
+	if filepath.IsAbs(path) {
+		if info, err := os.Stat(path); err == nil && info.IsDir() {
+			cmd.Dir = path
+		}
+	}
+	if p.LiteralText {
+		cmd.Args = append(cmd.Args, "--fixed-strings")
+	}
+	if p.IgnoreCase {
+		cmd.Args = append(cmd.Args, "--ignore-case")
+	}
+	if p.WholeWord {
+		cmd.Args = append(cmd.Args, "--word-regexp")
+	}
+	if p.Multiline {
+		cmd.Args = append(cmd.Args, "--multiline")
+	}
+	if p.BeforeContext > 0 {
+		cmd.Args = append(cmd.Args, fmt.Sprintf("--before-context=%d", p.BeforeContext))
+	}
+	if p.AfterContext > 0 {
+		cmd.Args = append(cmd.Args, fmt.Sprintf("--after-context=%d", p.AfterContext))
+	}
+	for _, glob := range p.Includes {
+		cmd.Args = append(cmd.Args, "--glob="+glob)
+	}
+	for _, glob := range p.Excludes {
+		cmd.Args = append(cmd.Args, "--glob=!"+glob)
+	}
+	if p.OutputMode == "content" {
+		cmd.Args = append(cmd.Args, "--json", "--line-number")
+	} else {
+		// Count directly in rg instead of decoding every matching line.
+		if p.Multiline {
+			cmd.Args = append(cmd.Args, "--count-matches")
+		} else {
+			cmd.Args = append(cmd.Args, "--count")
+		}
+		if p.OutputMode == "files_with_matches" {
+			cmd.Args = append(cmd.Args, "--max-count=1")
+		}
+	}
 	// Only add ignore files if they exist
 	for _, ignoreFile := range []string{".gitignore", ".cruxignore"} {
 		ignorePath := filepath.Join(path, ignoreFile)
@@ -126,55 +133,94 @@ func searchWithRipgrep(ctx context.Context, pattern, path, include string) ([]gr
 	if err != nil {
 		return nil, err
 	}
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
 
 	if err := cmd.Start(); err != nil {
-		return nil, err
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return regexMatches(ctx, p, path)
 	}
 
 	var matches []grepMatch
 	modTimes := make(map[string]time.Time)
-	statFailed := make(map[string]bool)
+	skipped := make(map[string]bool)
+	walker := fsext.NewFastGlobWalker(path)
 	scanner := bufio.NewScanner(stdout)
 	scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
+	if p.OutputMode != "content" {
+		scanner.Split(splitRipgrepCount)
+	}
 	capped := false
+	var parseErr error
 	for scanner.Scan() {
-		line := bytes.TrimSpace(scanner.Bytes())
-		if len(line) == 0 {
-			continue
-		}
 		var match ripgrepMatch
-		if err := json.Unmarshal(line, &match); err != nil {
-			continue
-		}
-		if match.Type != "match" {
-			continue
-		}
-		for _, m := range match.Data.Submatches {
-			filePath := match.Data.Path.Text
-			if statFailed[filePath] {
+		var count int
+		if p.OutputMode != "content" {
+			name, n, _ := strings.Cut(scanner.Text(), "\x00")
+			match.Data.Path.Text = name
+			count, parseErr = strconv.Atoi(strings.TrimSpace(n))
+			if parseErr != nil {
 				break
 			}
-			modTime, ok := modTimes[filePath]
-			if !ok {
-				fi, statErr := os.Stat(filePath)
-				if statErr != nil {
-					statFailed[filePath] = true
-					break
-				}
-				modTime = fi.ModTime()
-				modTimes[filePath] = modTime
+		} else {
+			if parseErr = json.Unmarshal(scanner.Bytes(), &match); parseErr != nil {
+				break
 			}
-			matches = append(matches, grepMatch{
-				path:     filePath,
-				modTime:  modTime,
-				lineNum:  match.Data.LineNumber,
-				charNum:  m.Start + 1, // ensure 1-based
-				lineText: strings.TrimSpace(match.Data.Lines.Text),
-			})
-			// only get the first match of each line
-			break
+			if match.Type != "match" && match.Type != "context" {
+				continue
+			}
+		}
+		filePath := match.Data.Path.Text
+		if filePath == "" || skipped[filePath] {
+			continue
+		}
+		modTime, ok := modTimes[filePath]
+		if !ok {
+			fi, statErr := os.Stat(filePath)
+			if statErr != nil || walker.ShouldSkip(filePath) || (filePath == path && !p.acceptsFile(path, filePath)) {
+				skipped[filePath] = true
+				continue
+			}
+			modTime = fi.ModTime()
+			modTimes[filePath] = modTime
+		}
+		if p.OutputMode != "content" {
+			matches = append(matches, grepMatch{path: filePath, modTime: modTime, count: count})
+			if len(matches) >= maxRipgrepCandidateMatches {
+				capped = true
+				break
+			}
+			continue
+		}
+		column := 0
+		if len(match.Data.Submatches) > 0 {
+			column = match.Data.Submatches[0].Start + 1
+		}
+		text := strings.TrimSuffix(match.Data.Lines.Text, "\n")
+		if !p.Multiline && p.BeforeContext+p.AfterContext == 0 {
+			text = strings.TrimSpace(text)
+		}
+		lineNum := match.Data.LineNumber
+		offset, next := 0, 0
+		for line := range strings.SplitSeq(text, "\n") {
+			row := grepMatch{path: filePath, modTime: modTime, lineNum: lineNum, charNum: column, lineText: boundedSearchText(strings.TrimSuffix(line, "\r")), context: match.Type == "context"}
+			if p.Multiline && !row.context {
+				spans := match.Data.Submatches
+				row.continuation = next > 0 && spans[next-1].End > offset
+				for next < len(spans) && spans[next].Start <= offset+len(line) {
+					row.count++
+					next++
+				}
+				offset += len(line) + 1
+			} else if !row.context {
+				row.count = 1
+			}
+			matches = append(matches, row)
+			if len(matches) >= maxRipgrepCandidateMatches {
+				break
+			}
+			lineNum++
+			column = 1
 		}
 		if len(matches) >= maxRipgrepCandidateMatches {
 			capped = true
@@ -184,19 +230,38 @@ func searchWithRipgrep(ctx context.Context, pattern, path, include string) ([]gr
 	scanErr := scanner.Err()
 	_ = stdout.Close()
 	waitErr := cmd.Wait()
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	if capped {
 		return matches, nil
 	}
-	if waitErr != nil && len(matches) == 0 {
+	if parseErr != nil {
+		return nil, parseErr
+	}
+	if scanErr != nil {
+		return nil, scanErr
+	}
+	if waitErr != nil {
 		if exitErr, ok := waitErr.(*exec.ExitError); ok && exitErr.ExitCode() == 1 {
 			return []grepMatch{}, nil
 		}
-		return nil, waitErr
-	}
-	if scanErr != nil && len(matches) == 0 {
-		return nil, scanErr
+		return nil, fmt.Errorf("ripgrep: %w", waitErr)
 	}
 	return matches, nil
+}
+
+// --count -H -0 separates the path from the count with NUL. Paths may contain newlines.
+func splitRipgrepCount(data []byte, eof bool) (int, []byte, error) {
+	if sep := bytes.IndexByte(data, 0); sep >= 0 {
+		if n := bytes.IndexByte(data[sep:], '\n'); n >= 0 {
+			return sep + n + 1, data[:sep+n], nil
+		}
+	}
+	if eof && len(data) > 0 {
+		return 0, nil, io.ErrUnexpectedEOF
+	}
+	return 0, nil, nil
 }
 
 type ripgrepMatch struct {
@@ -211,32 +276,39 @@ type ripgrepMatch struct {
 		LineNumber int `json:"line_number"`
 		Submatches []struct {
 			Start int `json:"start"`
+			End   int `json:"end"`
 		} `json:"submatches"`
 	} `json:"data"`
 }
 
-func searchFilesWithRegex(pattern, rootPath, include string) ([]grepMatch, error) {
-	matches := []grepMatch{}
-
+func regexMatches(ctx context.Context, p SearchParams, rootPath string) ([]grepMatch, error) {
+	var matches []grepMatch
+	pattern := p.Pattern
+	if p.LiteralText {
+		pattern = regexp.QuoteMeta(pattern)
+	}
+	if p.WholeWord {
+		pattern = `\b(?:` + pattern + `)\b`
+	}
+	if p.IgnoreCase {
+		pattern = "(?i)" + pattern
+	}
+	if p.Multiline {
+		pattern = "(?m)" + pattern
+	}
 	// Use cached regex compilation
 	regex, err := searchRegexCache.get(pattern)
 	if err != nil {
 		return nil, fmt.Errorf("invalid regex pattern: %w", err)
 	}
 
-	var includePattern *regexp.Regexp
-	if include != "" {
-		regexPattern := globToRegex(include)
-		includePattern, err = globRegexCache.get(regexPattern)
-		if err != nil {
-			return nil, fmt.Errorf("invalid include pattern: %w", err)
-		}
-	}
-
 	// Create walker with gitignore and cruxignore support
 	walker := fsext.NewFastGlobWalker(rootPath)
 
 	err = filepath.Walk(rootPath, func(path string, info os.FileInfo, err error) error {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		if err != nil {
 			return nil // Skip errors
 		}
@@ -260,86 +332,26 @@ func searchFilesWithRegex(pattern, rootPath, include string) ([]grepMatch, error
 			return nil
 		}
 
-		if includePattern != nil && !includePattern.MatchString(path) {
+		if !info.Mode().IsRegular() || !p.acceptsFile(rootPath, path) || !isTextFile(path) {
 			return nil
 		}
-
-		lineMatches, err := fileMatches(path, regex)
+		rows, err := regexFileRows(ctx, p, regex, path, maxRipgrepCandidateMatches-len(matches))
 		if err != nil {
-			return nil // Skip files we can't read
+			return err
 		}
-
-		for _, lm := range lineMatches {
-			matches = append(matches, grepMatch{
-				path:     path,
-				modTime:  info.ModTime(),
-				lineNum:  lm.lineNum,
-				charNum:  lm.charNum,
-				lineText: lm.lineText,
-			})
-			if len(matches) >= 200 {
-				return filepath.SkipAll
-			}
+		for i := range rows {
+			rows[i].path = path
+			rows[i].modTime = info.ModTime()
+		}
+		matches = append(matches, rows...)
+		if len(matches) >= maxRipgrepCandidateMatches {
+			return filepath.SkipAll
 		}
 
 		return nil
 	})
 	if err != nil {
 		return nil, err
-	}
-
-	return matches, nil
-}
-
-// lineMatch is a single matching line within a file: its 1-based line
-// number, the 1-based column of the first match on that line, and the
-// line text (with the trailing newline stripped).
-type lineMatch struct {
-	lineNum  int
-	charNum  int
-	lineText string
-}
-
-// fileMatches returns every line in filePath that matches pattern. Like
-// ripgrep, it reports one entry per matching line (using the first match
-// on the line for the column) instead of stopping at the first match in
-// the file.
-func fileMatches(filePath string, pattern *regexp.Regexp) ([]lineMatch, error) {
-	if pattern == nil {
-		return nil, nil
-	}
-	// Only search text files.
-	if !isTextFile(filePath) {
-		return nil, nil
-	}
-
-	file, err := os.Open(filePath)
-	if err != nil {
-		return nil, err
-	}
-	defer file.Close()
-
-	var matches []lineMatch
-	reader := bufio.NewReader(file)
-	lineNum := 0
-	for {
-		line, err := reader.ReadString('\n')
-		lineNum++
-		line = strings.TrimSuffix(line, "\n")
-		line = strings.TrimSuffix(line, "\r")
-		if loc := pattern.FindStringIndex(line); loc != nil {
-			matches = append(matches, lineMatch{
-				lineNum:  lineNum,
-				charNum:  loc[0] + 1,
-				lineText: line,
-			})
-		}
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return nil, err
-		}
 	}
 
 	return matches, nil
@@ -369,18 +381,4 @@ func isTextFile(filePath string) bool {
 		contentType == "application/xml" ||
 		contentType == "application/javascript" ||
 		contentType == "application/x-sh"
-}
-
-func globToRegex(glob string) string {
-	regexPattern := strings.ReplaceAll(glob, ".", "\\.")
-	regexPattern = strings.ReplaceAll(regexPattern, "*", ".*")
-	regexPattern = strings.ReplaceAll(regexPattern, "?", ".")
-
-	// Use pre-compiled regex instead of compiling each time
-	regexPattern = globBraceRegex.ReplaceAllStringFunc(regexPattern, func(match string) string {
-		inner := match[1 : len(match)-1]
-		return "(" + strings.ReplaceAll(inner, ",", "|") + ")"
-	})
-
-	return regexPattern
 }

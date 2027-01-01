@@ -151,6 +151,7 @@ type eventFrame struct {
 	Code        string          `json:"code,omitempty"`
 	Message     string          `json:"message,omitempty"`
 	mappedError error           `json:"-"`
+	resetStaged bool            `json:"-"`
 }
 
 // outputItem is one item in a completed response's output array (also the

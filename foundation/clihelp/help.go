@@ -13,9 +13,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/charmbracelet/colorprofile"
-	"github.com/charmbracelet/x/ansi"
-	"github.com/charmbracelet/x/term"
+	"github.com/example-git/crux/foundation/ansi"
+	"github.com/example-git/crux/foundation/outpost"
+	"github.com/example-git/crux/foundation/spectrum"
 	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -32,14 +32,14 @@ var width = sync.OnceValue(func() int {
 		w, _ := strconv.Atoi(s)
 		return w
 	}
-	w, _, err := term.GetSize(os.Stdout.Fd())
+	w, _, err := outpost.GetSize(os.Stdout.Fd())
 	if err != nil {
 		return 120
 	}
 	return min(w, 120)
 })
 
-func helpFn(c *cobra.Command, w *colorprofile.Writer, styles Styles) {
+func helpFn(c *cobra.Command, w *spectrum.Writer, styles Styles) {
 	writeLongShort(w, styles, cmp.Or(c.Long, c.Short))
 	usage := styleUsage(c, styles.Codeblock.Program, true)
 	examples := styleExamples(c, styles)
@@ -54,7 +54,7 @@ func helpFn(c *cobra.Command, w *colorprofile.Writer, styles Styles) {
 
 	// if the color profile is ascii or notty, or if the block has no
 	// background color set, remove the vertical padding.
-	if w.Profile <= colorprofile.Ascii || reflect.DeepEqual(blockStyle.GetBackground(), termstyle.NoColor{}) {
+	if w.Profile <= spectrum.Ascii || reflect.DeepEqual(blockStyle.GetBackground(), termstyle.NoColor{}) {
 		blockStyle = blockStyle.PaddingTop(0).PaddingBottom(0)
 	}
 
@@ -109,10 +109,10 @@ func helpFn(c *cobra.Command, w *colorprofile.Writer, styles Styles) {
 
 // DefaultErrorHandler is the default [ErrorHandler] implementation.
 func DefaultErrorHandler(w io.Writer, styles Styles, err error) {
-	if w, ok := w.(term.File); ok {
+	if w, ok := w.(outpost.File); ok {
 		// if stderr is not a tty, simply print the error without any
 		// styling or going through an [ErrorHandler]:
-		if !term.IsTerminal(w.Fd()) {
+		if !outpost.IsTerminal(w.Fd()) {
 			_, _ = fmt.Fprintln(w, err.Error())
 			return
 		}
@@ -149,7 +149,7 @@ func isUsageError(err error) bool {
 	return false
 }
 
-func writeLongShort(w *colorprofile.Writer, styles Styles, longShort string) {
+func writeLongShort(w *spectrum.Writer, styles Styles, longShort string) {
 	if longShort == "" {
 		return
 	}

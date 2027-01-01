@@ -14,8 +14,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/charmbracelet/x/exp/slice"
 	"github.com/example-git/crux/foundation/jsonrepair"
+	"github.com/example-git/crux/foundation/partition"
 	"github.com/example-git/crux/foundation/schema"
 )
 
@@ -302,6 +302,7 @@ type (
 
 // AgentStreamCall represents a streaming call to an agent.
 type AgentStreamCall struct {
+	BoundedRetries bool `json:"-"`
 	Prompt           string        `json:"prompt"`
 	UserParts        []MessagePart `json:"user_parts"`
 	Files            []FilePart    `json:"files"`
@@ -1058,6 +1059,7 @@ func (a *agent) Stream(ctx context.Context, opts AgentStreamCall) (*AgentResult,
 		if call.MaxRetries != nil {
 			retryOptions.MaxRetries = *call.MaxRetries
 		}
+		retryOptions.BoundedRetries = opts.BoundedRetries
 		retryOptions.OnRetry = call.OnRetry
 		retryOptions.OnAuthRefresh = call.OnAuthRefresh
 		retry := RetryWithExponentialBackoffRespectingRetryHeaders[stepExecutionResult](retryOptions)
@@ -1285,7 +1287,7 @@ func (a *agent) createPrompt(system, prompt string, messages []Message, userPart
 	// Validation: empty prompt is only allowed when there are messages,
 	// no files to attach, and the last message is a user or tool message.
 	if prompt == "" && userParts == nil {
-		lastMessage, hasMessages := slice.Last(messages)
+		lastMessage, hasMessages := partition.Last(messages)
 
 		if !hasMessages {
 			return nil, &Error{

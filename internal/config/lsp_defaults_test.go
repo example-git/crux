@@ -13,7 +13,7 @@ func TestApplyLSPDefaults(t *testing.T) {
 	config := &Config{
 		LSP: map[string]LSPConfig{
 			"gopls": {
-				Command: "gopls", // This should get defaults from powernap
+				Command: "gopls", // This should get defaults from liaison
 			},
 			"custom": {
 				Command:     "custom-lsp",

@@ -19,10 +19,7 @@ import (
 	"github.com/google/uuid"
 )
 
-const (
-	defaultBackgroundAgentStopTimeout = 5 * time.Second
-	defaultMaxActiveBackgroundAgents  = 4
-)
+const defaultBackgroundAgentStopTimeout = 5 * time.Second
 
 type BackgroundAgentInfo struct {
 	ID                  string
@@ -119,7 +116,6 @@ type BackgroundAgentManager struct {
 	workspaceID      string
 	tasks            map[string]*BackgroundAgentTask
 	active           int
-	maxActive        int
 	globalAdmission  *backgroundAgentAdmission
 	backgroundShells *shell.BackgroundShellManager
 	recordStore      *managedtask.Store
@@ -140,8 +136,14 @@ func NewBackgroundAgentManager(workspaceID string, backgroundShells ...*shell.Ba
 	return manager
 }
 
+func (m *BackgroundAgentManager) setSubagentLimitSource(source func() (int, error)) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.globalAdmission.currentLimit = source
+}
+
 func NewBackgroundAgentManagerWithStore(workspaceID string, backgroundShells *shell.BackgroundShellManager, recordStore *managedtask.Store) (*BackgroundAgentManager, error) {
-	admission, err := newSystemBackgroundAgentAdmission(defaultMaxActiveBackgroundAgents)
+	admission, err := newSystemBackgroundAgentAdmission(0)
 	if err != nil {
 		return nil, err
 	}
@@ -149,7 +151,7 @@ func NewBackgroundAgentManagerWithStore(workspaceID string, backgroundShells *sh
 }
 
 func NewBackgroundAgentManagerWithAdmissionDirectory(workspaceID string, backgroundShells *shell.BackgroundShellManager, recordStore *managedtask.Store, directory string) (*BackgroundAgentManager, error) {
-	admission, err := newBackgroundAgentAdmission(directory, defaultMaxActiveBackgroundAgents)
+	admission, err := newBackgroundAgentAdmission(directory, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -163,7 +165,6 @@ func newBackgroundAgentManager(workspaceID string, backgroundShells *shell.Backg
 	manager := &BackgroundAgentManager{
 		workspaceID:      workspaceID,
 		tasks:            make(map[string]*BackgroundAgentTask),
-		maxActive:        defaultMaxActiveBackgroundAgents,
 		globalAdmission:  admission,
 		backgroundShells: backgroundShells,
 		recordStore:      recordStore,
@@ -333,9 +334,6 @@ func (m *BackgroundAgentManager) reserve(ctx context.Context, prompt, agentType,
 	defer m.mu.Unlock()
 	if m.closed {
 		return nil, fmt.Errorf("background agent manager is closed")
-	}
-	if m.active >= m.maxActive {
-		return nil, fmt.Errorf("background agent workspace capacity reached: %d active tasks", m.maxActive)
 	}
 	id, err := managedtask.NewID(managedtask.TypeAgent)
 	if err != nil {
@@ -534,7 +532,12 @@ func (m *BackgroundAgentManager) StopAll(ctx context.Context) {
 	m.closed = true
 	tasks := make([]*BackgroundAgentTask, 0, len(m.tasks))
 	for _, backgroundTask := range m.tasks {
-		tasks = append(tasks, backgroundTask)
+		select {
+		case <-backgroundTask.executionDone:
+			continue
+		default:
+			tasks = append(tasks, backgroundTask)
+		}
 	}
 	m.mu.Unlock()
 
@@ -618,8 +621,13 @@ func (t *BackgroundAgentTask) Info() BackgroundAgentInfo {
 
 func (t *BackgroundAgentTask) finish(result backgroundAgentResult) {
 	t.mu.Lock()
+	t.cancel = nil
 	if t.state.Status.Terminal() {
+		lost := t.state.Status == managedtask.StatusLost
 		t.mu.Unlock()
+		if lost {
+			t.release()
+		}
 		return
 	}
 	now := time.Now()
@@ -698,10 +706,15 @@ func (t *BackgroundAgentTask) markLost(reason string) {
 	t.state.Status = managedtask.StatusLost
 	t.state.EndedAt = time.Now()
 	t.state.LostReason = reason
+	// Losing contact ends the wait, not the execution. A claimed worker
+	// returns both workspace and global capacity when it actually finishes.
+	claimed := t.executionClaimed
 	notification := t.persistTerminalLocked()
 	t.mu.Unlock()
 	t.cleanupOwnedShells()
-	t.release()
+	if !claimed {
+		t.release()
+	}
 	t.terminalOnce.Do(func() { close(t.done) })
 	if notification != nil {
 		t.notify(*notification)
@@ -1141,20 +1154,10 @@ func (c *coordinator) stopManagedTask(ctx context.Context, id string) (ManagedTa
 }
 
 func (c *coordinator) refreshBackgroundAgentProgress(info BackgroundAgentInfo) BackgroundAgentInfo {
-	if info.ChildSessionID == "" {
+	if info.ChildSessionID == "" || info.State.Status.Terminal() {
 		return info
 	}
-	usage := managedtask.AgentUsage{}
-	if persisted, err := c.sessions.Get(context.Background(), info.ChildSessionID); err == nil {
-		usage.PromptTokens = persisted.PromptTokens
-		usage.CompletionTokens = persisted.CompletionTokens
-		usage.Cost = persisted.Cost
-	}
-	if messages, err := c.messages.List(context.Background(), info.ChildSessionID); err == nil {
-		for _, msg := range messages {
-			usage.ToolUseCount += len(msg.ToolCalls())
-		}
-	}
+	usage := c.backgroundAgentUsage(info.ChildSessionID)
 	_ = c.backgroundAgents.UpdateProgress(info.ID, usage)
 	updated, ok := c.backgroundAgents.Get(info.ID)
 	if !ok {

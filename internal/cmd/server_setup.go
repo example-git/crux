@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/x/term"
+	"github.com/example-git/crux/foundation/outpost"
 	"github.com/example-git/crux/internal/connection"
 	"github.com/example-git/crux/internal/daemon"
 	"github.com/example-git/crux/internal/server"
@@ -159,7 +159,7 @@ func resolveAdvertiseAddress(cmd *cobra.Command, hostURL *url.URL, explicit stri
 	}
 	addrs, _ := connection.DetectNonLoopbackAddrs()
 	input, isFile := cmd.InOrStdin().(*os.File)
-	interactive := isFile && term.IsTerminal(input.Fd())
+	interactive := isFile && outpost.IsTerminal(input.Fd())
 	if !interactive {
 		if len(addrs) == 0 {
 			return "", errors.New("--advertise tcp://HOST:PORT is required when --host uses a wildcard address")

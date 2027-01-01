@@ -13,9 +13,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/charmbracelet/colorprofile"
-	"github.com/charmbracelet/x/ansi"
 	"github.com/dop251/goja"
+	"github.com/example-git/crux/foundation/ansi"
+	"github.com/example-git/crux/foundation/spectrum"
 	"github.com/example-git/crux/foundation/termbuf"
 	"github.com/example-git/crux/internal/ui/model"
 	"github.com/stretchr/testify/require"
@@ -72,7 +72,7 @@ func TestDemoSidebarIncrementalRedraw(t *testing.T) {
 
 				var output bytes.Buffer
 				writer := termbuf.NewTerminalRenderer(&output, []string{"TERM=xterm-256color", "TERM_PROGRAM=iTerm.app"})
-				writer.SetColorProfile(colorprofile.TrueColor)
+				writer.SetColorProfile(spectrum.TrueColor)
 				writer.SetFullscreen(true)
 				writer.SetWidthMethod(ansi.WcWidth)
 				writer.SetScrollOptim(true)
@@ -269,7 +269,7 @@ func TestDemoSidebarViewBufferIncrementalRedraw(t *testing.T) {
 
 			var output bytes.Buffer
 			writer := termbuf.NewTerminalRenderer(&output, []string{"TERM=xterm-256color", "TERM_PROGRAM=iTerm.app"})
-			writer.SetColorProfile(colorprofile.TrueColor)
+			writer.SetColorProfile(spectrum.TrueColor)
 			writer.SetFullscreen(true)
 			writer.SetWidthMethod(ansi.WcWidth)
 			writer.SetScrollOptim(true)

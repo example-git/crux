@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/charmbracelet/colorprofile"
+	"github.com/example-git/crux/foundation/spectrum"
 	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -25,7 +25,7 @@ func _zeroTime(time.Time) time.Time {
 func TestNilStyles(t *testing.T) {
 	st := DefaultStyles()
 	l := New(io.Discard)
-	l.SetColorProfile(colorprofile.TrueColor)
+	l.SetColorProfile(spectrum.TrueColor)
 	l.SetStyles(nil)
 	assert.Equal(t, st, l.styles)
 }
@@ -228,7 +228,7 @@ func TestTextHelper(t *testing.T) {
 func TestTextFatal(t *testing.T) {
 	var buf bytes.Buffer
 	logger := New(&buf)
-	logger.SetColorProfile(colorprofile.TrueColor)
+	logger.SetColorProfile(spectrum.TrueColor)
 	logger.SetReportCaller(true)
 	if os.Getenv("FATAL") == "1" {
 		logger.Fatal("i'm dead")
@@ -247,7 +247,7 @@ func TestTextFatal(t *testing.T) {
 func TestTextValueStyles(t *testing.T) {
 	var buf bytes.Buffer
 	logger := New(&buf)
-	logger.SetColorProfile(colorprofile.ANSI256)
+	logger.SetColorProfile(spectrum.ANSI256)
 	st := DefaultStyles()
 	st.Value = termstyle.NewStyle().Bold(true)
 	st.Values["key3"] = st.Value.Underline(true)
@@ -413,7 +413,7 @@ func TestTextValueStyles(t *testing.T) {
 func TestCustomLevelStyle(t *testing.T) {
 	var buf bytes.Buffer
 	l := New(&buf)
-	l.SetColorProfile(colorprofile.TrueColor)
+	l.SetColorProfile(spectrum.TrueColor)
 	st := DefaultStyles()
 	lvl := Level(1234)
 	st.Levels[lvl] = termstyle.NewStyle().Bold(true).SetString("FUNKY")

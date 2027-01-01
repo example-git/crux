@@ -4,7 +4,7 @@ import (
 	"image/color"
 	"os"
 
-	"github.com/charmbracelet/colorprofile"
+	"github.com/example-git/crux/foundation/spectrum"
 	"github.com/example-git/crux/foundation/termstyle"
 )
 
@@ -13,7 +13,7 @@ var (
 	HasDarkBackground = termstyle.HasDarkBackground(os.Stdin, os.Stdout)
 
 	// Profile is the color profile of the terminal.
-	Profile = colorprofile.Detect(os.Stdout, os.Environ())
+	Profile = spectrum.Detect(os.Stdout, os.Environ())
 )
 
 // AdaptiveColor provides color options for light and dark backgrounds. The
@@ -49,11 +49,11 @@ type CompleteColor struct {
 // interface.
 func (c CompleteColor) RGBA() (uint32, uint32, uint32, uint32) {
 	switch Profile { //nolint:exhaustive
-	case colorprofile.TrueColor:
+	case spectrum.TrueColor:
 		return c.TrueColor.RGBA()
-	case colorprofile.ANSI256:
+	case spectrum.ANSI256:
 		return c.ANSI256.RGBA()
-	case colorprofile.ANSI:
+	case spectrum.ANSI:
 		return c.ANSI.RGBA()
 	}
 	return termstyle.NoColor{}.RGBA()

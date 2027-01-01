@@ -24,10 +24,14 @@ func Fit(source image.Image, maximumWidth, maximumHeight int) image.Image {
 		return source
 	}
 	bounds := source.Bounds()
-	width := bounds.Dx()
-	height := bounds.Dy()
-	if width <= maximumWidth && height <= maximumHeight {
-		return source
+	width, height := FitSize(bounds.Dx(), bounds.Dy(), maximumWidth, maximumHeight)
+	return Resize(source, width, height)
+}
+
+// FitSize returns the dimensions Fit would produce without resizing pixels.
+func FitSize(width, height, maximumWidth, maximumHeight int) (int, int) {
+	if maximumWidth <= 0 || maximumHeight <= 0 || (width <= maximumWidth && height <= maximumHeight) {
+		return width, height
 	}
 	if width*maximumHeight > height*maximumWidth {
 		height = max(1, height*maximumWidth/width)
@@ -36,5 +40,5 @@ func Fit(source image.Image, maximumWidth, maximumHeight int) image.Image {
 		width = max(1, width*maximumHeight/height)
 		height = maximumHeight
 	}
-	return Resize(source, width, height)
+	return width, height
 }

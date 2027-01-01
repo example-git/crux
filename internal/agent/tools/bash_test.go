@@ -107,7 +107,10 @@ func TestBashToolExposesTTYSchema(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, "boolean", tty["type"])
 	require.Contains(t, tty["description"], "real interactive terminal")
-	require.NotContains(t, info.Required, "tty")
+	require.Equal(t, []string{"command"}, info.Required)
+	require.Contains(t, info.Parameters, "description")
+	require.Contains(t, info.Description, "`description` (optional)")
+	require.Contains(t, info.Description, "Prefer `search`")
 }
 
 func TestBashToolRejectsBackgroundTTY(t *testing.T) {

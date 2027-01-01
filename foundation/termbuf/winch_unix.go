@@ -7,14 +7,14 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/charmbracelet/x/term"
-	"github.com/charmbracelet/x/termios"
+	"github.com/example-git/crux/foundation/outpost"
+	"github.com/example-git/crux/foundation/switchboard"
 )
 
 func (n *SizeNotifier) start() error {
 	n.m.Lock()
 	defer n.m.Unlock()
-	if n.f == nil || !term.IsTerminal(n.f.Fd()) {
+	if n.f == nil || !outpost.IsTerminal(n.f.Fd()) {
 		return ErrNotTerminal
 	}
 
@@ -33,7 +33,7 @@ func (n *SizeNotifier) getWindowSize() (cells Size, pixels Size, err error) {
 	n.m.Lock()
 	defer n.m.Unlock()
 
-	winsize, err := termios.GetWinsize(int(n.f.Fd()))
+	winsize, err := switchboard.GetWinsize(int(n.f.Fd()))
 	if err != nil {
 		return Size{}, Size{}, err //nolint:wrapcheck
 	}

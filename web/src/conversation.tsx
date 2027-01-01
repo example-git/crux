@@ -4,6 +4,7 @@ import { taskNotification } from './notifications.ts';
 import { Icon } from './ui.tsx';
 import { Markdown } from './markdown.tsx';
 import { ToolCard } from './tool-views.tsx';
+import { toolSearchText } from './transcript-index.ts';
 
 export { Markdown } from './markdown.tsx';
 export { diffLines, toolSummary } from './tool-views.tsx';
@@ -13,13 +14,20 @@ const finishText: Record<string, string> = {
   content_filter: 'The provider declined this response', 'content-filter': 'The provider declined this response',
 };
 
-function PartView(props: { part: Part; streaming: boolean; results: Map<string, Part>; calls?: Map<string, Part>; localResults?: Set<string>; openTask?: (id: string) => void }) {
+function PartView(props: { part: Part; toolQuery?: string; streaming: boolean; results: Map<string, Part>; calls?: Map<string, Part>; localResults?: Set<string>; openTask?: (id: string) => void }) {
   const data = () => props.part.data;
+  const toolMatch = () => {
+    const query = props.toolQuery;
+    if (!query) return false;
+    if (toolSearchText(props.part).toLowerCase().includes(query)) return true;
+    const result = props.localResults?.has(data().id) && props.results.get(data().id);
+    return !!result && toolSearchText(result).toLowerCase().includes(query);
+  };
   return <Switch>
     <Match when={props.part.type === 'text' && data().text}><Markdown text={data().text} streaming={props.streaming} /></Match>
     <Match when={props.part.type === 'reasoning' && data().thinking}><details class="thinking"><summary><Icon name="spark" size={13} />{data().finished_at ? 'Thought' : 'Thinking…'}<Show when={data().finished_at && data().started_at}> for {Math.max(1, Math.round(data().finished_at - data().started_at))}s</Show></summary><Markdown text={data().thinking} streaming={props.streaming} /></details></Match>
-    <Match when={props.part.type === 'tool_call'}><ToolCard call={props.part} result={props.results.get(data().id)} showOutput={props.localResults?.has(data().id) ?? true} openTask={props.openTask} /></Match>
-    <Match when={props.part.type === 'tool_result'}><ToolCard call={props.calls?.get(data().tool_call_id) ?? { type: 'tool_call', data: { id: data().tool_call_id, name: data().name, input: '{}', finished: true } }} result={props.part} openTask={props.openTask} /></Match>
+    <Match when={props.part.type === 'tool_call'}><ToolCard searchMatch={toolMatch()} call={props.part} result={props.results.get(data().id)} showOutput={props.localResults?.has(data().id) ?? true} openTask={props.openTask} /></Match>
+    <Match when={props.part.type === 'tool_result'}><ToolCard searchMatch={toolMatch()} call={props.calls?.get(data().tool_call_id) ?? { type: 'tool_call', data: { id: data().tool_call_id, name: data().name, input: '{}', finished: true } }} result={props.part} openTask={props.openTask} /></Match>
     <Match when={props.part.type === 'shell_command'}><details class="shell-entry"><summary><Icon name="terminal" size={13} /><code>$ {data().command}</code><span classList={{ bad: data().exit_code !== 0 }}>exit {data().exit_code}</span></summary><pre>{data().output || '(no output)'}</pre></details></Match>
     <Match when={props.part.type === 'image_url'}><img class="inline-image" src={data().url} alt="Attachment" loading="lazy" /></Match>
     <Match when={props.part.type === 'binary'}><Show when={String(data().MIMEType ?? data().mime_type ?? '').startsWith('image/')} fallback={<span class="file-chip"><Icon name="file" size={13} />{data().Path || data().path || data().MIMEType || 'Attachment'}</span>}><img class="inline-image" src={`data:${data().MIMEType ?? data().mime_type};base64,${data().Data ?? data().data}`} alt={data().Path || 'Image attachment'} loading="lazy" /></Show></Match>
@@ -33,7 +41,7 @@ function PartView(props: { part: Part; streaming: boolean; results: Map<string, 
 
 export function messageText(message: Message) { return message.parts.filter(part => part.type === 'text').map(part => part.data.text ?? '').join('\n'); }
 
-export function MessageView(props: { message: Message; results: Map<string, Part>; calls: Map<string, Part>; tint?: string; highlighted?: boolean; rewind?: () => void; openTask?: (id: string) => void }) {
+export function MessageView(props: { message: Message; results: Map<string, Part>; calls: Map<string, Part>; tint?: string; highlighted?: boolean; toolQuery?: string; rewind?: () => void; openTask?: (id: string) => void }) {
   const [copied, setCopied] = createSignal<'' | 'copied' | 'failed'>('');
   const notification = createMemo(() => taskNotification(props.message));
   const streaming = createMemo(() => props.message.role === 'assistant' && !props.message.parts?.some(part => part.type === 'finish'));
@@ -55,14 +63,14 @@ export function MessageView(props: { message: Message; results: Map<string, Part
   return <Show when={!notification()} fallback={<TaskNotice item={notification()!} id={props.message.id} highlighted={props.highlighted} openTask={props.openTask} />}>
     <Show when={visibleParts().length || props.message.is_summary_message}>
       <article class={`message ${props.message.role}`} classList={{ highlighted: props.highlighted, 'summary-message': props.message.is_summary_message }} style={props.tint ? { '--message-tint': props.tint } : undefined} data-message-id={props.message.id}>
-        <Show when={props.message.is_summary_message} fallback={<Show when={props.message.role === 'user'} fallback={<div class="message-body"><Index each={visibleParts()}>{part => <PartView part={part()} streaming={streaming()} results={props.results} calls={props.calls} localResults={localResults()} openTask={props.openTask} />}</Index></div>}>
-          <div class="bubble"><Index each={visibleParts()}>{part => <PartView part={part()} streaming={false} results={props.results} />}</Index></div>
+        <Show when={props.message.is_summary_message} fallback={<Show when={props.message.role === 'user'} fallback={<div class="message-body"><Index each={visibleParts()}>{part => <PartView part={part()} toolQuery={props.toolQuery} streaming={streaming()} results={props.results} calls={props.calls} localResults={localResults()} openTask={props.openTask} />}</Index></div>}>
+          <div class="bubble"><Index each={visibleParts()}>{part => <PartView part={part()} toolQuery={props.toolQuery} streaming={false} results={props.results} />}</Index></div>
         </Show>}>
           <details class="conversation-summary" open={Boolean(props.highlighted) || streaming()}>
             <summary>Conversation summary<Show when={streaming()}><span class="muted pulse"> · Summarizing…</span></Show></summary>
-            <div class="message-body"><Index each={visibleParts().filter(part => part.type !== 'finish')}>{part => <PartView part={part()} streaming={streaming()} results={props.results} calls={props.calls} localResults={localResults()} openTask={props.openTask} />}</Index></div>
+            <div class="message-body"><Index each={visibleParts().filter(part => part.type !== 'finish')}>{part => <PartView part={part()} toolQuery={props.toolQuery} streaming={streaming()} results={props.results} calls={props.calls} localResults={localResults()} openTask={props.openTask} />}</Index></div>
           </details>
-          <Index each={visibleParts().filter(part => part.type === 'finish')}>{part => <PartView part={part()} streaming={false} results={props.results} />}</Index>
+          <Index each={visibleParts().filter(part => part.type === 'finish')}>{part => <PartView part={part()} toolQuery={props.toolQuery} streaming={false} results={props.results} />}</Index>
         </Show>
         <div class="message-actions">
           <Show when={props.message.role !== 'tool'}><button class="ghost small" onClick={copy} aria-label="Copy message"><Icon name={copied() === 'copied' ? 'check' : copied() === 'failed' ? 'warning' : 'copy'} size={13} />{copied() === 'copied' ? 'Copied' : copied() === 'failed' ? 'Copy failed' : 'Copy'}</button></Show>

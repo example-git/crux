@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
 	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/internal/agent"
 	"github.com/example-git/crux/internal/agent/tools"
@@ -85,6 +85,11 @@ func (a *activityHistoryStubItem) ID() string {
 
 func (a *activityHistoryStubItem) Finished() bool {
 	return true
+}
+
+// Hidden children can change independently of the stub's render version.
+func (a *activityHistoryStubItem) SearchCacheable() bool {
+	return len(a.hidden) == 0
 }
 
 func (a *activityHistoryStubItem) ToggleExpanded() bool {
@@ -182,6 +187,15 @@ func CompactActivityHistory(sty *styles.Styles, items []MessageItem, limit int) 
 		result = append(result, item)
 	}
 	return result
+}
+
+func IsToolActivity(item list.Item) bool {
+	switch item.(type) {
+	case ToolMessageItem, *activityHistoryStubItem, *taskNotificationMessageItem:
+		return true
+	default:
+		return false
+	}
 }
 
 func IsAgentTaskActivity(item MessageItem) bool {

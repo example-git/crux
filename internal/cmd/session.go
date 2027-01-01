@@ -14,10 +14,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/charmbracelet/colorprofile"
-	"github.com/charmbracelet/x/ansi"
-	"github.com/charmbracelet/x/exp/charmtone"
-	"github.com/charmbracelet/x/term"
+	"github.com/example-git/crux/foundation/ansi"
+	"github.com/example-git/crux/foundation/blacksite"
+	"github.com/example-git/crux/foundation/outpost"
+	"github.com/example-git/crux/foundation/spectrum"
 	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/internal/agent/tools"
 	"github.com/example-git/crux/internal/config"
@@ -160,11 +160,11 @@ func runSessionList(cmd *cobra.Command, _ []string) error {
 	w, cleanup, usingPager := sessionWriter(ctx, len(list))
 	defer cleanup()
 
-	hashStyle := termstyle.NewStyle().Foreground(charmtone.Malibu)
-	dateStyle := termstyle.NewStyle().Foreground(charmtone.Damson)
+	hashStyle := termstyle.NewStyle().Foreground(blacksite.Malibu)
+	dateStyle := termstyle.NewStyle().Foreground(blacksite.Damson)
 
 	width := sessionOutputWidth
-	if tw, _, err := term.GetSize(os.Stdout.Fd()); err == nil && tw > 0 {
+	if tw, _, err := outpost.GetSize(os.Stdout.Fd()); err == nil && tw > 0 {
 		width = tw
 	}
 	// 7 (hash) + 1 (space) + 25 (RFC3339 date) + 1 (space) = 34 chars prefix.
@@ -423,13 +423,13 @@ func outputSessionHuman(ctx context.Context, cfg *config.ConfigStore, sess sessi
 	toolResults := chat.BuildToolResultMap(msgs)
 
 	width := sessionOutputWidth
-	if w, _, err := term.GetSize(os.Stdout.Fd()); err == nil && w > 0 {
+	if w, _, err := outpost.GetSize(os.Stdout.Fd()); err == nil && w > 0 {
 		width = w
 	}
 	contentWidth := min(width, sessionMaxContentWidth)
 
-	keyStyle := termstyle.NewStyle().Foreground(charmtone.Damson)
-	valStyle := termstyle.NewStyle().Foreground(charmtone.Malibu)
+	keyStyle := termstyle.NewStyle().Foreground(blacksite.Damson)
+	valStyle := termstyle.NewStyle().Foreground(blacksite.Malibu)
 
 	hash := session.HashID(sess.ID)[:12]
 	created := time.Unix(sess.CreatedAt, 0).Format("Mon Jan 2 15:04:05 2006 -0700")
@@ -499,21 +499,21 @@ func isBrokenPipe(err error) bool {
 
 // sessionWriter returns a writer, cleanup function, and a bool indicating if a pager is used.
 // When the content fits within the terminal (or stdout is not a TTY), it returns
-// a colorprofile.Writer wrapping stdout. When content exceeds terminal height,
+// a spectrum.Writer wrapping stdout. When content exceeds terminal height,
 // it starts a pager process (respecting $PAGER, defaulting to "less -R").
 func sessionWriter(ctx context.Context, contentHeight int) (io.Writer, func(), bool) {
 	// Use NewWriter which automatically detects TTY and strips ANSI when redirected
-	if runtime.GOOS == "windows" || !term.IsTerminal(os.Stdout.Fd()) {
-		return colorprofile.NewWriter(os.Stdout, os.Environ()), func() {}, false
+	if runtime.GOOS == "windows" || !outpost.IsTerminal(os.Stdout.Fd()) {
+		return spectrum.NewWriter(os.Stdout, os.Environ()), func() {}, false
 	}
 
-	_, termHeight, err := term.GetSize(os.Stdout.Fd())
+	_, termHeight, err := outpost.GetSize(os.Stdout.Fd())
 	if err != nil || contentHeight <= termHeight {
-		return colorprofile.NewWriter(os.Stdout, os.Environ()), func() {}, false
+		return spectrum.NewWriter(os.Stdout, os.Environ()), func() {}, false
 	}
 
 	// Detect color profile from stderr since stdout is piped to the pager.
-	profile := colorprofile.Detect(os.Stderr, os.Environ())
+	profile := spectrum.Detect(os.Stderr, os.Environ())
 
 	pager := os.Getenv("PAGER")
 	if pager == "" {
@@ -527,14 +527,14 @@ func sessionWriter(ctx context.Context, contentHeight int) (io.Writer, func(), b
 
 	pipe, err := cmd.StdinPipe()
 	if err != nil {
-		return colorprofile.NewWriter(os.Stdout, os.Environ()), func() {}, false
+		return spectrum.NewWriter(os.Stdout, os.Environ()), func() {}, false
 	}
 
 	if err := cmd.Start(); err != nil {
-		return colorprofile.NewWriter(os.Stdout, os.Environ()), func() {}, false
+		return spectrum.NewWriter(os.Stdout, os.Environ()), func() {}, false
 	}
 
-	writer := &colorprofile.Writer{
+	writer := &spectrum.Writer{
 		Forward: pipe,
 		Profile: profile,
 	}

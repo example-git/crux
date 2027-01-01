@@ -7,8 +7,8 @@ import (
 	"io"
 	"strings"
 
-	"github.com/charmbracelet/colorprofile"
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
+	"github.com/example-git/crux/foundation/spectrum"
 )
 
 // ErrInvalidDimensions is returned when the dimensions of a window are invalid
@@ -149,7 +149,7 @@ type TerminalRenderer struct {
 
 	// profile is the color profile to use when downsampling colors. This is
 	// used to determine the appropriate color the terminal can display.
-	profile colorprofile.Profile
+	profile spectrum.Profile
 }
 
 // NewTerminalRenderer returns a new [TerminalRenderer] that uses the given
@@ -165,7 +165,7 @@ type TerminalRenderer struct {
 func NewTerminalRenderer(w io.Writer, env []string) (s *TerminalRenderer) {
 	s = new(TerminalRenderer)
 	s.w = w
-	s.profile = colorprofile.Detect(w, env)
+	s.profile = spectrum.Detect(w, env)
 	s.buf = new(bytes.Buffer)
 	s.term = Environ(env).Getenv("TERM")
 	s.caps = xtermCaps(s.term)
@@ -183,7 +183,7 @@ func (s *TerminalRenderer) SetLogger(logger Logger) {
 
 // SetColorProfile sets the color profile to use for downsampling colors. This
 // is used to determine the appropriate color the terminal can display.
-func (s *TerminalRenderer) SetColorProfile(profile colorprofile.Profile) {
+func (s *TerminalRenderer) SetColorProfile(profile spectrum.Profile) {
 	s.profile = profile
 }
 
@@ -576,7 +576,7 @@ func (s *TerminalRenderer) updatePen(cell *Cell) {
 		return
 	}
 
-	// Downsample pen when we don't have a [colorprofile.TrueColor],
+	// Downsample pen when we don't have a [spectrum.TrueColor],
 	// otherwise, use the original style.
 	newStyle := ConvertStyle(cell.Style, s.profile)
 	newLink := ConvertLink(cell.Link, s.profile)

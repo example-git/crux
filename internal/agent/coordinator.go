@@ -261,6 +261,7 @@ func NewCoordinator(ctx context.Context, opts CoordinatorOptions) (Coordinator, 
 			return nil, fmt.Errorf("initialize global background agent admission: %w", err)
 		}
 	}
+	opts.BackgroundAgents.setSubagentLimitSource(opts.Config.SubagentLimit)
 	if opts.BackgroundImages == nil {
 		opts.BackgroundImages = imagegen.NewJobManager(opts.Config.WorkingDir())
 	}
@@ -692,6 +693,8 @@ func (c *coordinator) run(ctx context.Context, accept *AcceptedRun, internal boo
 			RunID: RunIDFromContext(ctx), MessageRunID: MessageRunIDFromContext(ctx),
 			UserMessageID: UserMessageIDFromContext(ctx), AssistantItemID: AssistantItemIDFromContext(ctx),
 			TurnInstructions:     TurnInstructionsFromContext(ctx),
+			bindQueuedRuntime:    c.bindSessionRuntime,
+			runOverrides:         permission.CaptureRunOverrides(ctx),
 			InstructionIsolation: InstructionIsolationFromContext(ctx), InstructionIsolationTools: InstructionIsolationToolsFromContext(ctx), InputMaterializer: InputMaterializerFromContext(ctx), OnAdmitted: AdmissionCallbackFromContext(ctx), Accepted: accept,
 		}
 		if err := ValidateCall(call); err != nil {
@@ -761,29 +764,14 @@ func (c *coordinator) run(ctx context.Context, accept *AcceptedRun, internal boo
 		return nil, err
 	}
 
-	// Coalesce per-attempt RunComplete payloads so only the final
-	// outcome reaches subscribers. Without this, the first attempt's
-	// failed RunComplete (unauthorized) would race ahead of the
-	// retry's success, and `crux run` would exit on the stale error
-	// before ever seeing the retry result. Each attempt's
-	// SessionAgentCall.OnComplete hook overwrites latest; we publish
-	// exactly once after retries resolve, via PublishMustDeliver, so
-	// a momentarily-full subscriber buffer can't silently drop the
-	// terminal event.
-	var (
-		latest    notify.RunComplete
-		hasLatest bool
-	)
-	onComplete := func(rc notify.RunComplete) {
-		latest = rc
-		hasLatest = true
+	// Provider retries finish inside the turn. Publish its terminal result
+	// before the session agent starts draining independent queued turns.
+	if c.runComplete != nil {
+		call.OnComplete = func(rc notify.RunComplete) {
+			c.runComplete.PublishMustDeliver(ctx, pubsub.UpdatedEvent, rc)
+			MarkRunCompletePublished(ctx)
+		}
 	}
-	// Propagate the caller-supplied RunID (set via agent.WithRunID
-	// at the HTTP boundary in backend.SendMessage) onto the
-	// SessionAgentCall so the terminal RunComplete event echoes it
-	// back. Both attempts in the retry chain reuse the same RunID;
-	// the coalesce closure publishes the final outcome under that
-	// same correlator.
 	runID := RunIDFromContext(ctx)
 	submissionID := SubmissionIDFromContext(ctx)
 	if submissionID == "" {
@@ -821,7 +809,6 @@ func (c *coordinator) run(ctx context.Context, accept *AcceptedRun, internal boo
 	call.Attachments = attachments
 	call.InputParts = InputPartsFromContext(ctx)
 	call.InputMaterializer = InputMaterializerFromContext(ctx)
-	call.OnComplete = onComplete
 	call.OnAdmitted = AdmissionCallbackFromContext(ctx)
 	call.Accepted = accept
 	call.Internal = internal
@@ -839,14 +826,6 @@ func (c *coordinator) run(ctx context.Context, accept *AcceptedRun, internal boo
 		c.memoryWorker.Enqueue(sessionID)
 	}
 
-	if hasLatest && c.runComplete != nil {
-		c.runComplete.PublishMustDeliver(ctx, pubsub.UpdatedEvent, latest)
-		// Signal to the dispatcher (backend.runAgent) that the
-		// authoritative terminal RunComplete for this run was already
-		// emitted, so it does not publish a duplicate fallback for the
-		// error it is about to receive.
-		MarkRunCompletePublished(ctx)
-	}
 	return result, originalErr
 }
 
@@ -1341,6 +1320,7 @@ func (c *coordinator) buildAgentWithSnapshotAndWorkingDir(ctx context.Context, p
 	largeProviderCfg, _ := cfg.Providers.Get(large.ModelCfg.Provider)
 	opts := SessionAgentOptions{
 		beginAuxiliary:          c.beginAuxiliaryWork,
+		resolveSummary:          c.resolveSummary,
 		MCPRuntime:              mcp.For(c.cfg),
 		LargeModel:              large,
 		SmallModel:              small,
@@ -1581,6 +1561,9 @@ func (c *coordinator) buildToolsForSkillsWithWorkingDir(ctx context.Context, age
 		tools.NewViewTool(c.lspManager, c.permissions, c.filetracker, tracker, workingDir, snapshot.ResolvedPaths...),
 		tools.NewWriteTool(c.lspManager, c.permissions, c.history, c.filetracker, workingDir),
 	)
+	if !isSubAgent {
+		allTools = append(allTools, tools.NewConversationHistoryTool(c.messages, c.sessions))
+	}
 	if !isSubAgent && cfg.Tools.CodebaseSearch.IsEnabled() {
 		allTools = append(allTools, tools.NewCodebaseSearchTool(workingDir, cfg.Tools.CodebaseSearch, nil, c.requestCodebaseIndexReconcile, runtimeSnapshot.CodebaseIndexToken))
 	}
@@ -2845,14 +2828,26 @@ func (c *coordinator) QueuedPromptsList(sessionID string) []QueuedPrompt {
 
 func (c *coordinator) Summarize(ctx context.Context, sessionID string) error {
 	ctx = log.WithTrafficContext(ctx, c.trafficContext)
-	runtime, err := c.runtimeForSession(ctx, sessionID)
+	request, err := c.resolveSummary(ctx, sessionID)
 	if err != nil {
 		return err
+	}
+	err = c.currentAgent.SummarizeWithRuntime(ctx, sessionID, request.options, request.refresh, request.runtime)
+	if err != nil {
+		request.onError(err)
+	}
+	return err
+}
+
+func (c *coordinator) resolveSummary(ctx context.Context, sessionID string) (summaryRequest, error) {
+	runtime, err := c.runtimeForSession(ctx, sessionID)
+	if err != nil {
+		return summaryRequest{}, err
 	}
 	runtime, refreshErr := c.refreshAdmittedRuntime(ctx, runtime)
 	if refreshErr != nil {
 		if runtime.Snapshot.IsClientOwned() {
-			return refreshErr
+			return summaryRequest{}, refreshErr
 		}
 		slog.Error("Failed to refresh OAuth2 token before summarize. Proceeding with existing token.", "error", refreshErr)
 	}
@@ -2860,7 +2855,7 @@ func (c *coordinator) Summarize(ctx context.Context, sessionID string) error {
 	cfg := runtime.Snapshot.Config()
 	providerCfg, ok := cfg.Providers.Get(model.ModelCfg.Provider)
 	if !ok {
-		return errModelProviderNotConfigured
+		return summaryRequest{}, errModelProviderNotConfigured
 	}
 	providerCfg.ID = model.ModelCfg.Provider
 
@@ -2869,14 +2864,16 @@ func (c *coordinator) Summarize(ctx context.Context, sessionID string) error {
 	registration, registered := runtime.Snapshot.ProviderBehaviorRegistration(model.ModelCfg.Provider, providerCfg)
 	providerOptions, err := getProviderOptions(model, providerCfg, registration)
 	if err != nil {
-		return fmt.Errorf("provider %s options: %w", model.ModelCfg.Provider, err)
+		return summaryRequest{}, fmt.Errorf("provider %s options: %w", model.ModelCfg.Provider, err)
 	}
-	providerOptions = c.oauthReasoningOptionsForRegistration(model.ModelCfg.Provider, model.ModelCfg.Model, registration, registered, providerOptions)
-	err = c.currentAgent.SummarizeWithRuntime(ctx, sessionID, providerOptions, c.makeAuthRefreshCallback(runtime.Snapshot, providerCfg), runtime)
-	if err != nil {
-		c.disableOAuthReasoningForRegistration(model.ModelCfg.Provider, model.ModelCfg.Model, registration, registered, err.Error())
-	}
-	return err
+	return summaryRequest{
+		runtime: runtime,
+		options: c.oauthReasoningOptionsForRegistration(model.ModelCfg.Provider, model.ModelCfg.Model, registration, registered, providerOptions),
+		refresh: c.makeAuthRefreshCallback(runtime.Snapshot, providerCfg),
+		onError: func(err error) {
+			c.disableOAuthReasoningForRegistration(model.ModelCfg.Provider, model.ModelCfg.Model, registration, registered, err.Error())
+		},
+	}, nil
 }
 
 // GenerateTitle generates a session title using the current agent.

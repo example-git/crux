@@ -43,7 +43,7 @@ export function installControls(ctx){
   }
   if(patch.example!==undefined||patch.focusItem!==undefined)next.scroll=patch.scroll??0;
   if(patch.example!==undefined){next.focusItem=patch.focusItem??'';next.messageNumber=patch.messageNumber??0;next.bottom=patch.bottom??false;}
-  if(patch.modal&&patch.modal!=='none'){if(patch.popover&&patch.popover!=='none')throw Error('Choose one modal or popover');next.popover='none';next.menuRow=patch.menuRow??0;}
+  if(patch.modal&&patch.modal!=='none'){if(patch.popover&&patch.popover!=='none')throw Error('Choose one modal or popover');next.popover='none';next.menuRow=patch.menuRow??0;next.submenu=patch.submenu??0;next.settingsView=patch.settingsView??'';}
   if(patch.popover&&patch.popover!=='none'){next.modal='none';next.menuRow=patch.menuRow??0;}
   return next;
  }
@@ -73,7 +73,7 @@ export function installControls(ctx){
    if(command.action==='reset'){ctx.setState(clone({...defaults,resetRevision:previous.resetRevision+1}));ctx.clicks.length=0;terminal.options.fontSize=12;terminal.options.lineHeight=1.1;document.getElementById('font-size').value=12;document.getElementById('font-value').textContent='12px';document.getElementById('line-height').value='1.1';await ctx.reloadCatalog();ctx.resize();}
    if(command.action==='click'){
     const {x,y}=command.cell||{};if(!Number.isInteger(x)||!Number.isInteger(y)||x<0||y<0||x>=terminal.cols||y>=terminal.rows)throw Error('cell must contain zero-based integer x/y within the terminal');
-    if(previous.modal!=='none'||previous.popover!=='none')throw Error('Menu selection uses state.menuRow; menu actions are not executed by this fixture');
+    if(previous.popover!=='none'||(previous.modal!=='none'&&!ctx.getFrame()?.settingsTabs?.includes(previous.modal)))throw Error('Menu selection uses state.menuRow; menu actions are not executed by this fixture');
     ctx.clicks.push({x,y});
    }
    await paint();const result=inspect();

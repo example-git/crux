@@ -45,6 +45,8 @@ type PreviewOptions struct {
 	Modal         string          `json:"modal"`
 	Popover       string          `json:"popover"`
 	MenuRow       int             `json:"menuRow"`
+	Submenu       int             `json:"submenu,omitempty"`
+	SettingsView  string          `json:"settingsView,omitempty"`
 	Example       string          `json:"example"`
 	ResetRevision uint64          `json:"resetRevision"`
 	Cols          int             `json:"cols"`
@@ -76,21 +78,24 @@ type PreviewItem struct {
 	Index int    `json:"index"`
 }
 type PreviewFrame struct {
-	SchemaNote     string                     `json:"schemaNote,omitempty"`
-	ScrollOffset   int                        `json:"scrollOffset"`
-	StoredMessages []PreviewStoredMessage     `json:"storedMessages,omitempty"`
-	Imported       bool                       `json:"imported"`
-	Regions        map[string]image.Rectangle `json:"regions"`
-	Items          []PreviewItem              `json:"items"`
-	ExampleNote    string                     `json:"exampleNote"`
-	Content        string                     `json:"content"`
-	Renderer       string                     `json:"renderer"`
-	Cols           int                        `json:"cols"`
-	Rows           int                        `json:"rows"`
-	Compact        bool                       `json:"compact"`
-	SidebarColumns int                        `json:"sidebarColumns"`
-	MessageCount   int                        `json:"messageCount"`
-	Model          string                     `json:"model"`
+	SettingsTabs       []string                   `json:"settingsTabs,omitempty"`
+	SettingsCategories map[string]string          `json:"settingsCategories,omitempty"`
+	SelectedModal      string                     `json:"selectedModal,omitempty"`
+	SchemaNote         string                     `json:"schemaNote,omitempty"`
+	ScrollOffset       int                        `json:"scrollOffset"`
+	StoredMessages     []PreviewStoredMessage     `json:"storedMessages,omitempty"`
+	Imported           bool                       `json:"imported"`
+	Regions            map[string]image.Rectangle `json:"regions"`
+	Items              []PreviewItem              `json:"items"`
+	ExampleNote        string                     `json:"exampleNote"`
+	Content            string                     `json:"content"`
+	Renderer           string                     `json:"renderer"`
+	Cols               int                        `json:"cols"`
+	Rows               int                        `json:"rows"`
+	Compact            bool                       `json:"compact"`
+	SidebarColumns     int                        `json:"sidebarColumns"`
+	MessageCount       int                        `json:"messageCount"`
+	Model              string                     `json:"model"`
 }
 
 // Unused workspace operations are deliberately absent: there is no real
@@ -314,6 +319,14 @@ func (p *Preview) Render(o PreviewOptions) (PreviewFrame, error) {
 		p.key = ""
 	}
 
+	switch o.Modal {
+	case "codebase-index":
+		o.Modal = "workspace-settings-index"
+	case "providers":
+		o.Modal = "provider-studio"
+	case "summarization":
+		o.Modal = "settings-summarization"
+	}
 	if !previewMenuValid(o.Modal, PreviewModals) || !previewMenuValid(o.Popover, PreviewPopovers) || o.MenuRow < 0 || o.MenuRow > 100 {
 		return PreviewFrame{}, fmt.Errorf("invalid preview menu selection")
 	}
@@ -462,6 +475,16 @@ func (p *Preview) Render(o PreviewOptions) (PreviewFrame, error) {
 		return PreviewFrame{}, err
 	}
 	view := u.View()
+	// Only tab hit targets are interactive: never replay a settings write.
+	if tabs := settingsTabGroups[o.Modal]; len(tabs) > 0 && panelClick != nil {
+		if n := u.dialog.SettingsTarget(panelClick.X, panelClick.Y); n >= 0 && n < len(tabs) {
+			o.Modal, o.MenuRow, o.Submenu = tabs[n], 0, 0
+			if err := p.applyPreviewOverlays(o); err != nil {
+				return PreviewFrame{}, err
+			}
+			view = u.View()
+		}
+	}
 	if o.Hover != nil {
 		u.Update(tuiloop.MouseMotionMsg{X: o.Hover.X, Y: o.Hover.Y, Button: termbuf.MouseNone})
 		view = u.View()
@@ -475,7 +498,7 @@ func (p *Preview) Render(o PreviewOptions) (PreviewFrame, error) {
 		}
 		view = u.View()
 	}
-	if o.Drag != nil {
+	if o.Drag != nil && len(settingsTabGroups[o.Modal]) == 0 {
 		u.Update(tuiloop.MouseClickMsg{X: o.Drag.From.X, Y: o.Drag.From.Y, Button: termbuf.MouseLeft})
 		u.Update(tuiloop.MouseMotionMsg{X: o.Drag.To.X, Y: o.Drag.To.Y, Button: termbuf.MouseLeft})
 		u.Update(tuiloop.MouseReleaseMsg{X: o.Drag.To.X, Y: o.Drag.To.Y, Button: termbuf.MouseLeft})
@@ -495,7 +518,11 @@ func (p *Preview) frame(o PreviewOptions, content string) PreviewFrame {
 	}
 	layout := p.ui.layout
 	regions := map[string]image.Rectangle{"header": layout.header, "chat": layout.main, "todos": layout.pills, "editor": layout.editor, "sidebar": layout.sidebar, "status": layout.status}
-	return PreviewFrame{SchemaNote: p.schemaNote, ScrollOffset: p.ui.chat.list.Offset(), Imported: p.imported, StoredMessages: p.storedMessages, Regions: regions, Items: items, ExampleNote: p.previewNote(o), Content: content, Renderer: "crux/internal/ui/model.UI.View", Cols: o.Cols, Rows: o.Rows, Compact: p.ui.isCompact, SidebarColumns: p.ui.layout.sidebar.Dx(), MessageCount: p.ui.chat.Len(), Model: o.Model}
+	var categories map[string]string
+	if len(settingsTabGroups[o.Modal]) > 0 {
+		categories = settingsCategories
+	}
+	return PreviewFrame{SettingsCategories: categories, SettingsTabs: settingsTabGroups[o.Modal], SelectedModal: o.Modal, SchemaNote: p.schemaNote, ScrollOffset: p.ui.chat.list.Offset(), Imported: p.imported, StoredMessages: p.storedMessages, Regions: regions, Items: items, ExampleNote: p.previewNote(o), Content: content, Renderer: "crux/internal/ui/model.UI.View", Cols: o.Cols, Rows: o.Rows, Compact: p.ui.isCompact, SidebarColumns: p.ui.layout.sidebar.Dx(), MessageCount: p.ui.chat.Len(), Model: o.Model}
 }
 
 func (p *Preview) previewNote(o PreviewOptions) string {

@@ -221,6 +221,13 @@ func (c *Commands) HandleMsg(msg tuiloop.Msg) Action {
 			}
 		default:
 			var cmd tuiloop.Cmd
+			if c.selected == SystemCommands && c.input.Value() == "" && msg.Mod != 0 {
+				for _, item := range c.defaultCommands() {
+					if msg.String() == item.Shortcut() {
+						return item.Action()
+					}
+				}
+			}
 			for _, item := range c.list.FilteredItems() {
 				if item, ok := item.(*CommandItem); ok && item != nil {
 					if msg.String() == item.Shortcut() {
@@ -228,8 +235,12 @@ func (c *Commands) HandleMsg(msg tuiloop.Msg) Action {
 					}
 				}
 			}
+			wasEmpty := c.input.Value() == ""
 			c.input, cmd = c.input.Update(msg)
 			value := c.input.Value()
+			if c.selected == SystemCommands && wasEmpty != (value == "") {
+				c.list.SetItems(c.systemItems(value != "")...)
+			}
 			c.list.SetFilter(value)
 			c.list.ScrollToTop()
 			c.list.SetSelected(0)
@@ -389,6 +400,30 @@ func (c *Commands) previousCommandType() CommandType {
 	}
 }
 
+// Keep direct section commands searchable without listing them beside their parent menus.
+func (c *Commands) systemItems(searching bool) []list.FilterableItem {
+	var items []list.FilterableItem
+	for _, cmd := range c.defaultCommands() {
+		if !searching {
+			switch a := cmd.Action().(type) {
+			case ActionOpenSettings:
+				if a.Tab != SettingsTabGeneral {
+					continue
+				}
+			case ActionOpenServerConnections, ActionOpenProviderStudio:
+				continue
+			case ActionOpenDialog:
+				switch a.DialogID {
+				case CodebaseIndexID, MCPServersID, PathTranslationID, NotificationsID, InstructionsID, SummarizationID, AgentDefinitionsID, ErrorsID, AccountSwitcherID, AuthenticationHistoryID, SavedAuthenticationID:
+					continue
+				}
+			}
+		}
+		items = append(items, cmd)
+	}
+	return items
+}
+
 // setCommandItems sets the command items based on the specified command type.
 func (c *Commands) setCommandItems(commandType CommandType) {
 	c.selected = commandType
@@ -396,9 +431,7 @@ func (c *Commands) setCommandItems(commandType CommandType) {
 	commandItems := []list.FilterableItem{}
 	switch c.selected {
 	case SystemCommands:
-		for _, cmd := range c.defaultCommands() {
-			commandItems = append(commandItems, cmd)
-		}
+		commandItems = c.systemItems(false)
 	case UserCommands:
 		for _, cmd := range c.customCommandItems() {
 			commandItems = append(commandItems, cmd)
@@ -575,7 +608,8 @@ func (c *Commands) defaultCommands() []*CommandItem {
 	// Account management: login, logout, and the account switcher live in
 	// this menu (no key combos; the bottom bar is out of space).
 	commands = append(commands,
-		NewCommandItem(c.com.Styles, "settings", "Settings & Statistics", "alt+,", ActionOpenSettings{Tab: SettingsTabGeneral}).WithAliases("prefs", "preferences", "config"),
+		NewCommandItem(c.com.Styles, "settings", "Global Settings", "alt+,", ActionOpenSettings{Tab: SettingsTabGeneral}).WithAliases("prefs", "preferences", "config"),
+		NewCommandItem(c.com.Styles, WorkspaceSettingsID, "Workspace Settings", "", ActionOpenDialog{DialogID: WorkspaceSettingsID}).WithAliases("workspace_config", "overrides"),
 		NewCommandItem(c.com.Styles, "memory", "Memory Management & Conflicts", "", ActionOpenSettings{Tab: SettingsTabMemory}).WithAliases("memories", "conflicts"),
 		NewCommandItem(c.com.Styles, "tool_policy", "Tool Whitelist & Blacklist", "", ActionOpenSettings{Tab: SettingsTabTools}).WithAliases("tools", "whitelist", "blacklist"),
 		NewCommandItem(c.com.Styles, "connections", "Server & Connections", "alt+c", ActionOpenServerConnections{Tab: ServerTabConnections}).WithAliases("remote", "connect", "connections"),
@@ -587,15 +621,18 @@ func (c *Commands) defaultCommands() []*CommandItem {
 		NewCommandItem(c.com.Styles, "providers", "Provider Studio (Add / Manage Providers)", "alt+p", ActionOpenProviderStudio{}).WithAliases("provider", "add provider", "setup"),
 		NewCommandItem(c.com.Styles, "login", "Log In to a Provider", "", ActionOpenDialog{DialogID: LoginID}).WithAliases("login"),
 		NewCommandItem(c.com.Styles, "logout", "Log Out of a Provider", "", ActionOpenDialog{DialogID: LogoutID}).WithAliases("logout", "signout"),
-		NewCommandItem(c.com.Styles, "authentication_history", "Authentication History", "", ActionOpenDialog{DialogID: AuthenticationHistoryID}).WithAliases("auth_history"),
-		NewCommandItem(c.com.Styles, "review_saved_authentication", "Review Saved Authentication", "", ActionOpenDialog{DialogID: SavedAuthenticationID}).WithAliases("saved_auth", "reload_auth"),
 		NewCommandItem(c.com.Styles, "switch_account", "Switch Account", "", ActionOpenDialog{DialogID: AccountSwitcherID}).WithAliases("accounts"),
 	)
 
-	// Add a command for selecting notification style via picker dialog.
+	if supportsAuthHistory(c.com.Workspace) {
+		commands = append(commands, NewCommandItem(c.com.Styles, "authentication_history", "Authentication History", "", ActionOpenDialog{DialogID: AuthenticationHistoryID}).WithAliases("auth_history"))
+	}
+	if supportsSavedAuth(c.com.Workspace) {
+		commands = append(commands, NewCommandItem(c.com.Styles, "review_saved_authentication", "Review Saved Authentication", "", ActionOpenDialog{DialogID: SavedAuthenticationID}).WithAliases("saved_auth", "reload_auth"))
+	}
 	notificationLabel := "Notification Style"
 	commands = append(commands, NewCommandItem(c.com.Styles, "select_notifications", notificationLabel, "", ActionOpenDialog{DialogID: NotificationsID}))
-	commands = append(commands, NewCommandItem(c.com.Styles, "summarization", "Summarization Settings", "", ActionOpenSettings{Tab: SettingsTabSummarization}).WithAliases("compaction", "context_cap"))
+	commands = append(commands, NewCommandItem(c.com.Styles, "summarization", "Global Summarization Settings", "", ActionOpenDialog{DialogID: SummarizationID}).WithAliases("compaction", "context_cap"))
 	commands = append(commands, NewCommandItem(c.com.Styles, "projects", "Projects", "", ActionOpenDialog{DialogID: ProjectsID}).WithAliases("project"))
 	commands = append(commands, NewCommandItem(c.com.Styles, "tmux_sessions", "Crux tmux Sessions", "", ActionOpenDialog{DialogID: TmuxSessionsID}).WithAliases("tmux", "captures"))
 	commands = append(commands, NewCommandItem(c.com.Styles, "codebase_index", "Codebase Index", "ctrl+i", ActionOpenDialog{DialogID: CodebaseIndexID}).WithAliases("index", "semantic_index"))

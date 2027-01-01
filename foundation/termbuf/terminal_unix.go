@@ -4,21 +4,21 @@
 package termbuf
 
 import (
-	"github.com/charmbracelet/x/term"
-	"github.com/charmbracelet/x/termios"
+	"github.com/example-git/crux/foundation/outpost"
+	"github.com/example-git/crux/foundation/switchboard"
 )
 
-func makeRaw(inTty, outTty term.File) (inTtyState, outTtyState *term.State, err error) {
+func makeRaw(inTty, outTty outpost.File) (inTtyState, outTtyState *outpost.State, err error) {
 	if inTty == nil && outTty == nil {
 		return nil, nil, ErrNotTerminal
 	}
 
 	// Check if we have a terminal.
-	for _, f := range []term.File{inTty, outTty} {
+	for _, f := range []outpost.File{inTty, outTty} {
 		if f == nil {
 			continue
 		}
-		inTtyState, err = term.MakeRaw(f.Fd())
+		inTtyState, err = outpost.MakeRaw(f.Fd())
 		if err == nil {
 			break
 		}
@@ -31,14 +31,14 @@ func makeRaw(inTty, outTty term.File) (inTtyState, outTtyState *term.State, err 
 	return inTtyState, outTtyState, nil
 }
 
-func getWinsize(inTty, outTty term.File) (ws Winsize, err error) {
+func getWinsize(inTty, outTty outpost.File) (ws Winsize, err error) {
 	// Try both inTty and outTty to get the size.
 	err = ErrNotTerminal
-	for _, f := range []term.File{inTty, outTty} {
+	for _, f := range []outpost.File{inTty, outTty} {
 		if f == nil {
 			continue
 		}
-		size, err := termios.GetWinsize(int(f.Fd()))
+		size, err := switchboard.GetWinsize(int(f.Fd()))
 		if err == nil {
 			return Winsize(*size), nil
 		}
@@ -46,11 +46,11 @@ func getWinsize(inTty, outTty term.File) (ws Winsize, err error) {
 	return
 }
 
-func getSize(inTty, outTty term.File) (w, h int, err error) {
+func getSize(inTty, outTty outpost.File) (w, h int, err error) {
 	ws, err := getWinsize(inTty, outTty)
 	return int(ws.Col), int(ws.Row), err
 }
 
-func optimizeMovements(state *term.State) (useTabs, useBspace bool) {
+func optimizeMovements(state *outpost.State) (useTabs, useBspace bool) {
 	return supportsHardTabs(uint64(state.Oflag)), supportsBackspace(uint64(state.Lflag)) //nolint:unconvert,nolintlint
 }

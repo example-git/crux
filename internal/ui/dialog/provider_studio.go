@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
 	"github.com/example-git/crux/foundation/catalog"
 	"github.com/example-git/crux/foundation/termbuf"
 	"github.com/example-git/crux/foundation/termstyle"
@@ -111,6 +111,9 @@ type ProviderStudio struct {
 	customField    int // 0..8
 	customProtoIdx int
 	customAuthKey  bool
+	customOAuth    bool
+	oauthFields    []textinput.Model
+	advanced       *studioEditor
 	customName     textinput.Model
 	customID       textinput.Model
 	customBaseURL  textinput.Model
@@ -178,11 +181,12 @@ func NewProviderStudioWithService(com *common.Common, isOnboarding bool, svc pro
 		setupFilter:     makeInput("Filter official APIs, local servers, & 26 presets..."),
 		setupAll:        providertemplates.All(),
 		customAuthKey:   true,
+		oauthFields:     []textinput.Model{makeInput("Public client ID"), makeInput("https://…/authorize"), makeInput("https://…/token"), makeInput("Space-separated scopes")},
 		customName:      makeInput("e.g. My vLLM Cluster"),
 		customID:        makeInput("optional (auto from name)"),
-		customBaseURL:   makeInput("https://api.example.com/v1 or http://127.0.0.1:8000/v1"),
+		customBaseURL:   makeInput("https://api.example.com/v1"),
 		customEnvVar:    makeInput("optional $MY_API_KEY (openai-compat)"),
-		customModels:    makeInput("model-1, model-2 (or ctrl+r to probe /models)"),
+		customModels:    makeInput("model-1, model-2"),
 		customBrand:     makeInput("SHORT #7FC4FF (optional)"),
 		importSource:    makeInput("~/path/to/my.plugin or https://github.com/org/repo.git"),
 		importRef:       makeInput("optional git branch, tag, or commit"),
@@ -190,7 +194,7 @@ func NewProviderStudioWithService(com *common.Common, isOnboarding bool, svc pro
 	}
 	s.help.Styles = t.DialogHelpStyles()
 
-	s.km.Tab = key.NewBinding(key.WithKeys("tab", "shift+tab"), key.WithHelp("tab", "switch tab"))
+	s.km.Tab = key.NewBinding(key.WithKeys("ctrl+left", "ctrl+right", "f6", "shift+f6"), key.WithHelp("F6/⇧F6", "studio tab"))
 	s.km.Nav = key.NewBinding(key.WithKeys("up", "down", "ctrl+n", "ctrl+shift+n"), key.WithHelp("↑/↓ ^n/^N", "navigate"))
 	s.km.Select = key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "install / auth"))
 	s.km.Models = key.NewBinding(key.WithKeys("ctrl+o", "alt+m"), key.WithHelp("ctrl+o", "models"))
@@ -239,6 +243,7 @@ func (s *ProviderStudio) RefreshFromReload(msg ActionProviderStudioReloaded) tui
 	} else {
 		s.errMsg = ""
 		s.status = msg.Message
+		s.advanced = nil
 		s.refreshInstalled()
 		if msg.ProviderID != "" {
 			s.setTab(studioTabInstalled)
@@ -537,6 +542,23 @@ func (s *ProviderStudio) isTemplateInstalled(entry providertemplates.TemplateEnt
 
 // HandleMsg implements [Dialog].
 func (s *ProviderStudio) HandleMsg(msg tuiloop.Msg) Action {
+	if result, ok := msg.(studioDraftMsg); ok {
+		if result.owner != s {
+			return nil
+		}
+		s.busy = false
+		s.status = ""
+		if result.err != nil {
+			s.errMsg = result.err.Error()
+			return nil
+		}
+		s.advanced = &studioEditor{draft: result.draft}
+		s.advanced.rebuild()
+		return nil
+	}
+	if s.advanced != nil {
+		return s.handleAdvanced(msg)
+	}
 	if delta, ok := wheelDeltaLines(msg); ok {
 		if !s.confirmRemoveActive {
 			step := 1
@@ -619,7 +641,17 @@ func (s *ProviderStudio) handleKey(msg tuiloop.KeyPressMsg) Action {
 		return s.handleRemoveConfirmKey(msg)
 	}
 
-	switch msg.String() {
+	k := msg.String()
+	if k == "left" || k == "right" {
+		switch {
+		case s.tab == studioTabInstalled && s.installedFilter.Value() == "",
+			s.tab == studioTabQuickSetup && s.setupFilter.Value() == "",
+			s.tab == studioTabCustomBuilder && (s.customField == 0 || s.customField == 4 || s.customField == 8),
+			s.tab == studioTabImportBundle && s.importSource.Value() == "" && s.importRef.Value() == "":
+			k = "ctrl+" + k
+		}
+	}
+	switch k {
 	case "esc", "alt+esc":
 		return ActionClose{}
 	case "ctrl+c":
@@ -636,10 +668,10 @@ func (s *ProviderStudio) handleKey(msg tuiloop.KeyPressMsg) Action {
 	case "alt+4":
 		s.setTab(studioTabImportBundle)
 		return nil
-	case "tab", "ctrl+right":
+	case "tab", "ctrl+right", "f6":
 		s.setTab(studioTab((int(s.tab) + 1) % len(studioTabLabels)))
 		return nil
-	case "shift+tab", "ctrl+left":
+	case "shift+tab", "ctrl+left", "shift+f6":
 		s.setTab(studioTab((int(s.tab) + len(studioTabLabels) - 1) % len(studioTabLabels)))
 		return nil
 	case "ctrl+o", "alt+m":
@@ -719,6 +751,13 @@ func (s *ProviderStudio) handleInstalledKey(msg tuiloop.KeyPressMsg) Action {
 			s.installedCursor = (s.installedCursor + len(s.installedView) - 1) % len(s.installedView)
 		}
 		return nil
+	case msg.String() == "alt+e" && s.installedCursor < len(s.installedView):
+		item := s.installedView[s.installedCursor]
+		if item.pluginID == "" || item.digest == "" {
+			s.errMsg = "This provider has no installed plugin bundle"
+			return nil
+		}
+		return s.loadDraft(item, nil)
 	case msg.String() == "enter" || msg.String() == "ctrl+a":
 		if s.installedCursor >= len(s.installedView) {
 			return nil
@@ -860,18 +899,17 @@ func (s *ProviderStudio) handleCustomBuilderKey(msg tuiloop.KeyPressMsg) Action 
 			}
 			return providerStudioProbeMsg{models: ids}
 		}}
-	case s.customField == 0 && (msg.String() == "left" || msg.String() == "right" || msg.String() == " "):
-		if msg.String() == "left" {
-			s.customProtoIdx = (s.customProtoIdx + len(protos) - 1) % len(protos)
-		} else {
-			s.customProtoIdx = (s.customProtoIdx + 1) % len(protos)
+	case s.customField == 0 && (msg.String() == " " || msg.String() == "space"):
+		s.customProtoIdx = (s.customProtoIdx + 1) % len(protos)
+		return nil
+	case s.customField == 4 && (msg.String() == " " || msg.String() == "space"):
+		s.customAuthKey, s.customOAuth = !s.customAuthKey && !s.customOAuth, s.customAuthKey
+		return nil
+	case msg.String() == "enter" || msg.String() == "alt+a" || msg.String() == "alt+o":
+		if msg.String() == "alt+o" {
+			s.customAuthKey, s.customOAuth = false, true
 		}
-		return nil
-	case s.customField == 4 && (msg.String() == "left" || msg.String() == "right" || msg.String() == " "):
-		s.customAuthKey = !s.customAuthKey
-		return nil
-	case msg.String() == "enter":
-		if s.customField < numFields-1 {
+		if msg.String() == "enter" && s.customField < numFields-1 {
 			s.customField++
 			s.focusCustomField()
 			return nil
@@ -887,6 +925,19 @@ func (s *ProviderStudio) handleCustomBuilderKey(msg tuiloop.KeyPressMsg) Action 
 			ModelIDs:      []string{s.customModels.Value()},
 			BrandShort:    short,
 			BrandColor:    colorHex,
+		}
+		if s.customOAuth {
+			if spec.Protocol == providertemplates.ProtocolOpenAICompat {
+				s.errMsg = "For OAuth choose a full protocol with Space"
+				return nil
+			}
+			s.advanced = &studioEditor{spec: &spec}
+			s.oauthFields[0].Focus()
+			s.errMsg = ""
+			return nil
+		}
+		if msg.String() == "alt+a" {
+			return s.loadDraft(studioInstalledEntry{}, &spec)
 		}
 		s.busy = true
 		s.errMsg = ""
@@ -1016,7 +1067,11 @@ func (s *ProviderStudio) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuilo
 	title := common.DialogTitle(t, titleText, g.innerWidth, t.Dialog.TitleGradFromColor, t.Dialog.TitleGradToColor)
 
 	tabY := g.originY + termstyle.Height(title)
-	tabBar, spans := renderFullScreenTabs(t, studioTabLabels, int(s.tab), s.hoveredTab, g.innerWidth, g.originX, tabY)
+	labels := studioTabLabels
+	if g.innerWidth < 72 {
+		labels = []string{"Installed", "Setup", "Builder", "Import"}
+	}
+	tabBar, spans := renderFullScreenTabs(t, labels, int(s.tab), s.hoveredTab, g.innerWidth, g.originX, tabY)
 	s.tabSpans = spans
 	divider := fullScreenDivider(t, g.innerWidth)
 
@@ -1049,6 +1104,9 @@ func (s *ProviderStudio) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuilo
 	case studioTabImportBundle:
 		body = s.drawImportBundleTab(g.innerWidth, bodyHeight)
 	}
+	if s.advanced != nil {
+		body = s.drawAdvanced(g.innerWidth, bodyHeight)
+	}
 	bodyBox := termstyle.NewStyle().Width(g.innerWidth).Height(bodyHeight).MaxHeight(bodyHeight).Render(body)
 
 	parts := []string{title, tabBar, divider}
@@ -1062,15 +1120,7 @@ func (s *ProviderStudio) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuilo
 }
 
 func (s *ProviderStudio) drawTwoPane(innerWidth, bodyHeight int, left, right string) string {
-	if innerWidth < 68 {
-		return termstyle.NewStyle().Width(innerWidth).MaxHeight(bodyHeight).Render(left)
-	}
-	leftW := (innerWidth - 3) / 2
-	rightW := innerWidth - leftW - 3
-	leftBox := termstyle.NewStyle().Width(leftW).Height(bodyHeight).MaxHeight(bodyHeight).Render(left)
-	sep := s.com.Styles.Dialog.SecondaryText.Render(strings.Repeat("│\n", max(0, bodyHeight-1)) + "│")
-	rightBox := termstyle.NewStyle().Width(rightW).Height(bodyHeight).MaxHeight(bodyHeight).PaddingLeft(1).Render(right)
-	return termstyle.JoinHorizontal(termstyle.Top, leftBox, " ", sep, " ", rightBox)
+	return renderSettingsPanes(innerWidth, bodyHeight, left, right, s.com.Styles.Dialog.SecondaryText, 1)
 }
 
 func (s *ProviderStudio) drawInstalledTab(innerWidth, bodyHeight int) string {
@@ -1254,7 +1304,9 @@ func (s *ProviderStudio) drawCustomBuilderTab(innerWidth, bodyHeight int) string
 	s.customBrand.SetWidth(inputW)
 
 	authLabel := "API Key / Bearer"
-	if !s.customAuthKey {
+	if s.customOAuth {
+		authLabel = "OAuth 2.0 / PKCE"
+	} else if !s.customAuthKey {
 		authLabel = "None (Localhost)"
 	}
 
@@ -1269,6 +1321,9 @@ func (s *ProviderStudio) drawCustomBuilderTab(innerWidth, bodyHeight int) string
 	}
 
 	btn := "[ Create & Install Provider ]"
+	if s.customOAuth {
+		btn = "[ Configure OAuth → ]"
+	}
 	if s.customField == 8 {
 		btn = t.Dialog.SelectedItem.Padding(0, 1).Render(btn)
 	} else {
@@ -1277,13 +1332,13 @@ func (s *ProviderStudio) drawCustomBuilderTab(innerWidth, bodyHeight int) string
 
 	lines := []string{
 		t.Dialog.TitleText.Render("Create a Custom Declarative Provider Bundle"),
-		t.Dialog.SecondaryText.Render("↑/↓ move field · ←/→ toggle protocol/auth · ctrl+r probe /models"),
+		t.Dialog.SecondaryText.Render("Space change · Alt+O OAuth · Alt+A advanced · Ctrl+R probe"),
 		"",
-		renderRow(0, "Protocol:", t.Dialog.NormalItem.Render("◀ "+string(protos[s.customProtoIdx])+" ▶")),
+		renderRow(0, "Protocol:", t.Dialog.NormalItem.Render(string(protos[s.customProtoIdx]))),
 		renderRow(1, "Display Name:", s.customName.View()),
 		renderRow(2, "Provider ID:", s.customID.View()),
 		renderRow(3, "Base URL:", s.customBaseURL.View()),
-		renderRow(4, "Auth Mode:", t.Dialog.NormalItem.Render("◀ "+authLabel+" ▶")),
+		renderRow(4, "Auth Mode:", t.Dialog.NormalItem.Render(authLabel)),
 		renderRow(5, "Env Var:", s.customEnvVar.View()),
 		renderRow(6, "Models:", s.customModels.View()),
 		renderRow(7, "Brand/Color:", s.customBrand.View()),
@@ -1379,7 +1434,13 @@ func clampScroll(cursor, scroll, visible, total int) int {
 
 // ShortHelp implements [help.KeyMap].
 func (s *ProviderStudio) ShortHelp() []key.Binding {
-	return []key.Binding{s.km.Tab, s.km.Nav, s.km.Select, s.km.Models, s.km.Remove, s.km.Close}
+	if s.advanced != nil {
+		return []key.Binding{s.km.Close}
+	}
+	if s.tab == studioTabInstalled {
+		return []key.Binding{s.km.Tab, key.NewBinding(key.WithKeys("alt+e"), key.WithHelp("alt+e", "edit")), s.km.Nav, s.km.Select, s.km.Models, s.km.Remove, s.km.Close}
+	}
+	return []key.Binding{s.km.Tab, s.km.Nav, s.km.Select, s.km.Models, s.km.Close}
 }
 
 // FullHelp implements [help.KeyMap].

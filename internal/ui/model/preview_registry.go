@@ -1,6 +1,7 @@
 package model
 
 import (
+	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/ui/dialog"
 )
 
@@ -9,11 +10,7 @@ type previewModalEntry struct {
 	Create func(*Preview) (dialog.Dialog, error)
 }
 
-var previewModalRegistry = []previewModalEntry{
-	{PreviewMenu{"codebase-index", "Codebase Index"}, func(p *Preview) (dialog.Dialog, error) {
-		return dialog.NewPreviewCodebaseIndex(p.ui.com, p.data.CodebaseIndex), nil
-	}},
-	{PreviewMenu{"instructions", "Instructions"}, func(p *Preview) (dialog.Dialog, error) { return dialog.NewInstructions(p.ui.com), nil }},
+var previewModalRegistry = append(settingsPreviewEntries(), []previewModalEntry{
 	{PreviewMenu{"instructions-preview", "Instructions Preview"}, func(p *Preview) (dialog.Dialog, error) {
 		return dialog.NewPreviewInstructionsContent(p.ui.com, p.data.Instructions, p.ui.width), nil
 	}},
@@ -21,7 +18,6 @@ var previewModalRegistry = []previewModalEntry{
 		return dialog.NewCommands(p.ui.com, p.data.Session.ID, true, true, true, nil, nil)
 	}},
 	{PreviewMenu{"models", "Models"}, func(p *Preview) (dialog.Dialog, error) { return dialog.NewModels(p.ui.com, false) }},
-	{PreviewMenu{"providers", "Providers"}, func(p *Preview) (dialog.Dialog, error) { return dialog.NewProviders(p.ui.com), nil }},
 	{PreviewMenu{"sessions", "Sessions"}, func(p *Preview) (dialog.Dialog, error) { return dialog.NewSessions(p.ui.com, "fixture-session-0") }},
 	{PreviewMenu{"tasks", "Background tasks"}, func(p *Preview) (dialog.Dialog, error) {
 		return dialog.NewPreviewTasks(p.ui.com, p.data.Tasks, false), nil
@@ -33,36 +29,46 @@ var previewModalRegistry = []previewModalEntry{
 		return dialog.NewPermissions(p.ui.com, p.data.Permission), nil
 	}},
 	{PreviewMenu{"reasoning", "Reasoning effort"}, func(p *Preview) (dialog.Dialog, error) { return dialog.NewReasoning(p.ui.com) }},
-	{PreviewMenu{"notifications", "Notification settings"}, func(p *Preview) (dialog.Dialog, error) { return dialog.NewNotifications(p.ui.com), nil }},
-	{PreviewMenu{"summarization", "Summarization settings"}, func(p *Preview) (dialog.Dialog, error) { return dialog.NewSummarization(p.ui.com), nil }},
-	{PreviewMenu{"settings", "Settings & Statistics"}, func(p *Preview) (dialog.Dialog, error) {
-		return dialog.NewSettings(p.ui.com, dialog.SettingsTabGeneral), nil
-	}},
-	{PreviewMenu{"settings-tools", "Settings · Tool Policies"}, func(p *Preview) (dialog.Dialog, error) {
-		return dialog.NewSettings(p.ui.com, dialog.SettingsTabTools), nil
-	}},
-	{PreviewMenu{"server-connections", "Server & Connections"}, func(p *Preview) (dialog.Dialog, error) {
-		return dialog.NewPreviewServerConnections(p.ui.com, dialog.ServerTabConnections), nil
-	}},
-	{PreviewMenu{"server-workspaces", "Server & Connections · Workspaces"}, func(p *Preview) (dialog.Dialog, error) {
-		return dialog.NewPreviewServerConnections(p.ui.com, dialog.ServerTabWorkspaces), nil
-	}},
-	{PreviewMenu{"server-daemon", "Server & Connections · Server Service"}, func(p *Preview) (dialog.Dialog, error) {
-		return dialog.NewPreviewServerConnections(p.ui.com, dialog.ServerTabLocalDaemon), nil
-	}},
-	{PreviewMenu{"server-pairing", "Server & Connections · Pair Incoming Clients"}, func(p *Preview) (dialog.Dialog, error) {
-		return dialog.NewPreviewServerConnections(p.ui.com, dialog.ServerTabHostPairing), nil
-	}},
 	{PreviewMenu{"server-menu", "Remote Server Workspaces"}, func(p *Preview) (dialog.Dialog, error) {
 		return dialog.NewPreviewServerMenu(p.ui.com.Styles, false), nil
 	}},
 	{PreviewMenu{"server-menu-browse", "Remote Server · Browse & Create"}, func(p *Preview) (dialog.Dialog, error) {
 		return dialog.NewPreviewServerMenu(p.ui.com.Styles, true), nil
 	}},
-	{PreviewMenu{"provider-studio", "Provider Studio"}, func(p *Preview) (dialog.Dialog, error) {
-		return dialog.NewProviderStudio(p.ui.com, false), nil
-	}},
 	{PreviewMenu{"quit", "Quit confirmation"}, func(p *Preview) (dialog.Dialog, error) { return dialog.NewQuit(p.ui.com), nil }},
+}...)
+
+var settingsTabGroups = map[string][]string{}
+var settingsCategories = map[string]string{}
+
+func settingsPreviewEntries() []previewModalEntry {
+	var entries []previewModalEntry
+	var global, workspace []string
+	for _, page := range dialog.GlobalSettingsPages() {
+		id := page.PreviewID
+		settingsCategories[id] = page.Category
+		global = append(global, id)
+		entries = append(entries, previewModalEntry{PreviewMenu{id, "Global Settings · " + page.Category + " · " + page.Title}, func(p *Preview) (dialog.Dialog, error) {
+			return dialog.NewPreviewSettingsPage(p.ui.com, page), nil
+		}})
+	}
+	for i, section := range config.PreviewSettingsMenu(nil).Sections {
+		id := "workspace-settings-" + section.ID
+		settingsCategories[id] = section.Category
+		if section.Category == "" {
+			settingsCategories[id] = section.Title
+		}
+		workspace = append(workspace, id)
+		entries = append(entries, previewModalEntry{PreviewMenu{id, "Workspace Settings · " + section.Title}, func(p *Preview) (dialog.Dialog, error) {
+			return dialog.NewPreviewWorkspaceSettings(p.ui.com, i, p.data.CodebaseIndex), nil
+		}})
+	}
+	for _, group := range [][]string{global, workspace} {
+		for _, id := range group {
+			settingsTabGroups[id] = group
+		}
+	}
+	return entries
 }
 
 func previewModalMenus() []PreviewMenu {

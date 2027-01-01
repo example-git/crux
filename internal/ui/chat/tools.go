@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
 	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/foundation/termstyle/tree"
 	"github.com/example-git/crux/foundation/tuiloop"
@@ -100,6 +100,7 @@ type ToolRenderOpts struct {
 	Compact         bool
 	IsSpinning      bool
 	Status          ToolStatus
+	measureOnly     bool
 }
 
 // IsPending returns true if the tool call is still pending (not finished and
@@ -290,7 +291,8 @@ func NewToolMessageItem(
 		item = NewLSPRestartToolMessageItem(sty, toolCall, result, canceled)
 	case config.ToolPaletteName:
 		item = NewToolPaletteMessageItem(sty, toolCall, result, canceled)
-	case tools.MemoryListToolName,
+	case tools.ConversationHistoryToolName,
+		tools.MemoryListToolName,
 		tools.MemoryUpsertToolName,
 		tools.MemoryRemoveToolName,
 		tools.ProjectCreateToolName,
@@ -360,8 +362,23 @@ func (t *baseToolMessageItem) Animate(msg anim.StepMsg) tuiloop.Cmd {
 	return t.anim.Animate(msg)
 }
 
+// MeasureHeight skips pixel rendering for offscreen View results. The prefix
+// is applied per line and does not change the number of lines.
+func (t *baseToolMessageItem) MeasureHeight(width int) (int, bool) {
+	v, ok := t.toolRenderer.(*ViewToolRenderContext)
+	if !ok || t.result == nil || (t.result.Data == "" && v.preview.EncodedSize == 0) ||
+		!strings.HasPrefix(t.result.MIMEType, "image/") || t.isSpinning() || t.isHighlighted() {
+		return 0, false
+	}
+	return strings.Count(t.rawRender(width, true), "\n") + 1, true
+}
+
 // RawRender implements [MessageItem].
 func (t *baseToolMessageItem) RawRender(width int) string {
+	return t.rawRender(width, false)
+}
+
+func (t *baseToolMessageItem) rawRender(width int, measureOnly bool) string {
 	prefixWidth := MessageLeftPaddingTotal
 	if t.isCompact {
 		prefixWidth = termstyle.Width(t.sty.Messages.ToolCallCompact.Render())
@@ -382,6 +399,7 @@ func (t *baseToolMessageItem) RawRender(width int) string {
 			Compact:         t.isCompact,
 			IsSpinning:      t.isSpinning(),
 			Status:          t.computeStatus(),
+			measureOnly:     measureOnly,
 		})
 
 		// Prepend hook indicator if hooks ran for this tool call.
@@ -391,6 +409,9 @@ func (t *baseToolMessageItem) RawRender(width int) string {
 			}
 		}
 
+		if measureOnly {
+			return content
+		}
 		height = termstyle.Height(content)
 		// cache the rendered content
 		t.setCachedRender(content, toolItemWidth, height)
@@ -457,9 +478,21 @@ func (t *baseToolMessageItem) Result() *message.ToolResult {
 
 // SetResult sets the tool result associated with this message item.
 func (t *baseToolMessageItem) SetResult(res *message.ToolResult) {
+	if v, ok := t.toolRenderer.(*ViewToolRenderContext); ok {
+		v.preview = fimage.PreviewInfo{}
+	}
 	t.result = res
 	t.clearCache()
 	t.Bump()
+}
+
+// SetPreviewInfo keeps layout and copy metadata when pixels are loaded on demand.
+func (t *baseToolMessageItem) SetPreviewInfo(info fimage.PreviewInfo) {
+	if v, ok := t.toolRenderer.(*ViewToolRenderContext); ok {
+		v.preview = info
+		t.clearCache()
+		t.Bump()
+	}
 }
 
 // MessageID returns the ID of the message containing this tool call.
@@ -1009,7 +1042,11 @@ func toolOutputCodePanel(sty *styles.Styles, path, content string, offset, width
 
 // toolOutputImageContent renders image data with size info.
 func toolOutputImageContent(sty *styles.Styles, data, mediaType string) string {
-	dataSize := len(data) * 3 / 4
+	return toolOutputImageHeader(sty, len(data), mediaType)
+}
+
+func toolOutputImageHeader(sty *styles.Styles, encodedSize int, mediaType string) string {
+	dataSize := encodedSize * 3 / 4
 	sizeStr := formatSize(dataSize)
 
 	return sty.Tool.Body.Render(fmt.Sprintf(
@@ -1049,15 +1086,23 @@ func renderInlineImagePanel(sty *styles.Styles, preview string, bodyWidth int, e
 	return panel + "\n" + footer
 }
 
-func toolOutputImagePreviewContent(sty *styles.Styles, id, data, mediaType string, width int, expanded bool) string {
-	header := toolOutputImageContent(sty, data, mediaType)
+func toolOutputImagePreviewContent(sty *styles.Styles, id, data, mediaType string, width int, expanded, measureOnly bool, info fimage.PreviewInfo) string {
+	header := toolOutputImageHeader(sty, max(len(data), info.EncodedSize), mediaType)
 	bodyWidth := toolBodyWidth(sty, width)
-	if id == "" || data == "" || bodyWidth < 16 {
+	if id == "" || bodyWidth < 16 {
 		return header
 	}
 	cols, rows := inlineImagePreviewDimensions(bodyWidth, expanded)
 	previewID := "tool:" + id
-	if !fimage.HasPreviewSource(previewID) {
+	if measureOnly || (data == "" && !fimage.HasTransmitted(previewID, cols, rows) && !fimage.HasPreviewSource(previewID)) {
+		n := info.Rows(previewID, data, cols, rows)
+		if n == 0 {
+			return header
+		}
+		placeholder := strings.Repeat(" \n", n-1) + " "
+		return header + "\n" + sty.Tool.Body.Render(renderInlineImagePanel(sty, placeholder, bodyWidth, expanded))
+	}
+	if data != "" && !fimage.HasPreviewSource(previewID) && !fimage.HasTransmitted(previewID, cols, rows) {
 		if raw, err := base64.StdEncoding.DecodeString(data); err == nil {
 			fimage.CachePreviewBytes(previewID, raw, cols, rows)
 		}
@@ -1621,6 +1666,9 @@ func (t *baseToolMessageItem) formatResultForCopy() string {
 		return ""
 	}
 
+	if v, ok := t.toolRenderer.(*ViewToolRenderContext); ok && v.preview.EncodedSize > 0 {
+		return fmt.Sprintf("[Image: %s]", t.result.MIMEType)
+	}
 	if t.result.Data != "" {
 		if strings.HasPrefix(t.result.MIMEType, "image/") {
 			return fmt.Sprintf("[Image: %s]", t.result.MIMEType)

@@ -11,8 +11,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/charmbracelet/x/ansi"
-	"github.com/charmbracelet/x/term"
+	"github.com/example-git/crux/foundation/ansi"
+	"github.com/example-git/crux/foundation/outpost"
 	"github.com/example-git/crux/foundation/termlog"
 	"github.com/example-git/crux/internal/agent"
 	"github.com/example-git/crux/internal/client"
@@ -254,7 +254,7 @@ func runNonInteractiveWithWorkspace(
 		progress  bool
 	)
 
-	stderrTTY = term.IsTerminal(os.Stderr.Fd())
+	stderrTTY = outpost.IsTerminal(os.Stderr.Fd())
 	cfg := retained.Config()
 	progress = cfg.Options == nil || cfg.Options.Progress == nil || *cfg.Options.Progress
 

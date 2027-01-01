@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
 	"github.com/example-git/crux/foundation/termbuf"
 	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/agent/tools"
@@ -53,8 +53,20 @@ func TestChatTranscriptSearchMatchesAndCycles(t *testing.T) {
 	// Opening search from the bottom anchors near the bottom (m3), not message #1 (m1).
 	ui.openChatSearch()
 	require.True(t, ui.chatSearchActive)
-	ui.chatSearchInput.SetValue("target")
-	ui.updateChatSearch("target")
+	for _, r := range "target" {
+		ui.handleKeyPressMsg(tuiloop.KeyPressMsg{Code: r, Text: string(r)})
+		require.Empty(t, ui.chatSearchQuery)
+		require.Empty(t, ui.chatSearchMatches)
+	}
+	ui.handleKeyPressMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyEnter})
+	require.False(t, ui.chatSearchActive)
+	require.Len(t, ui.chatSearchMatches, 3)
+	ui.openChatSearch()
+	ui.handleKeyPressMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyBackspace})
+	require.Empty(t, ui.chatSearchMatches)
+	require.Empty(t, ui.chat.searchMatchesByItem)
+	ui.handleKeyPressMsg(tuiloop.KeyPressMsg{Code: 't', Text: "t"})
+	ui.handleKeyPressMsg(tuiloop.KeyPressMsg{Code: tuiloop.KeyDown})
 	require.Len(t, ui.chatSearchMatches, 3)
 	require.Equal(t, 2, ui.chatSearchIdx)
 	require.Equal(t, "m3", ui.chat.SelectedMessageID())
@@ -156,6 +168,17 @@ func TestChatTranscriptSearchScrollsWithinTallMessageAndExpandsCollapsedTool(t *
 		chat.NewAssistantMessageItem(ui.com.Styles, tallMsg),
 		toolItem,
 	)
+
+	ui.chat.excludeToolsFromSearch = true
+	ui.updateChatSearch("hidden-needle")
+	require.Empty(t, ui.chatSearchMatches)
+	require.False(t, toolItem.(chat.SearchExpandable).IsExpanded())
+	ui.updateChatSearch("needle")
+	require.NotEmpty(t, ui.chatSearchMatches)
+	for _, match := range ui.chatSearchMatches {
+		require.Equal(t, 0, match.ItemIdx)
+	}
+	ui.chat.excludeToolsFromSearch = false
 
 	// Trigger search straight from the editor using /find hidden-needle -> auto-expands tool card!
 	ui.openChatSearchFromEditor("hidden-needle")

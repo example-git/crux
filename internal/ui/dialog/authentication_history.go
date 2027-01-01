@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
 	"github.com/example-git/crux/foundation/termbuf"
 	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/foundation/tuiwidgets/help"
@@ -251,8 +251,8 @@ func (d *AuthenticationHistory) ShortHelp() []key.Binding {
 }
 func (d *AuthenticationHistory) FullHelp() [][]key.Binding { return [][]key.Binding{d.ShortHelp()} }
 func (d *AuthenticationHistory) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
-	t := d.com.Styles
-	width := max(0, min(78, area.Dx()-t.Dialog.View.GetHorizontalBorderSize()))
+	t := paneStyles(scr, d.com.Styles)
+	width := max(0, area.Dx()-t.Dialog.View.GetHorizontalBorderSize())
 	inner := max(0, width-t.Dialog.View.GetHorizontalFrameSize())
 	footer := savedAuthenticationFooter(d.com, &d.help, d.ShortHelp(), inner)
 	available := max(0, area.Dy()-t.Dialog.View.GetVerticalFrameSize()-len(strings.Split(footer, "\n"))-2)

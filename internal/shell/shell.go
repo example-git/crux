@@ -27,7 +27,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/charmbracelet/x/exp/slice"
+	"github.com/example-git/crux/foundation/partition"
 	"mvdan.cc/sh/v3/interp"
 	"mvdan.cc/sh/v3/syntax"
 )
@@ -249,7 +249,7 @@ func ArgumentsBlocker(cmd string, args []string, flags []string) BlockFunc {
 		}
 
 		argsMatch := slices.Equal(argParts[:len(args)], args)
-		flagsMatch := slice.IsSubset(flags, flagParts)
+		flagsMatch := partition.IsSubset(flags, flagParts)
 
 		return argsMatch && flagsMatch
 	}

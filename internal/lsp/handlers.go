@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"log/slog"
 
-	powernap "github.com/charmbracelet/x/powernap/pkg/lsp"
-	"github.com/charmbracelet/x/powernap/pkg/lsp/protocol"
+	"github.com/example-git/crux/foundation/liaison"
+	"github.com/example-git/crux/foundation/liaison/protocol"
 	"github.com/example-git/crux/internal/lsp/util"
 )
 
@@ -17,10 +17,10 @@ func HandleWorkspaceConfiguration(_ context.Context, _ string, params json.RawMe
 
 // HandleWorkDoneProgressCreate handles server-initiated window/workDoneProgress/create
 // requests. The client advertises window.workDoneProgress: true in its capabilities
-// (see makeClientCapabilities in powernap), which per the LSP spec grants servers
+// (see makeClientCapabilities in liaison), which per the LSP spec grants servers
 // permission to send this request — so it must be answered, even as a no-op, or the
 // server (e.g. typescript-language-server) treats the unhandled response as fatal and
-// crashes. See github.com/charmbracelet/x issue tracking powernap capability gaps.
+// crashes.
 func HandleWorkDoneProgressCreate(_ context.Context, _ string, _ json.RawMessage) (any, error) {
 	return nil, nil
 }
@@ -60,7 +60,7 @@ func HandleRegisterCapability(_ context.Context, _ string, params json.RawMessag
 // server-initiated workspace/applyEdit requests to defend against hostile repos
 // shipping rogue LSP binaries), Crux intentionally permits configured local
 // LSP servers to apply workspace edits in trusted workspaces.
-func HandleApplyEdit(encoding powernap.OffsetEncoding) func(_ context.Context, _ string, params json.RawMessage) (any, error) {
+func HandleApplyEdit(encoding liaison.OffsetEncoding) func(_ context.Context, _ string, params json.RawMessage) (any, error) {
 	return func(_ context.Context, _ string, params json.RawMessage) (any, error) {
 		var edit protocol.ApplyWorkspaceEditParams
 		if err := json.Unmarshal(params, &edit); err != nil {

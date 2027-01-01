@@ -703,6 +703,11 @@
           ],
           "type": "string"
         },
+        "max_concurrent_subagents": {
+          "description": "Global concurrent subagent limit (0 means unlimited)",
+          "minimum": 0,
+          "type": "integer"
+        },
         "network_tracing": {
           "default": false,
           "description": "Opt in to project-scoped HTTP and WebSocket traffic recording; reopen the workspace after changing this option",
@@ -1232,6 +1237,11 @@
             "split"
           ],
           "type": "string"
+        },
+        "exclude_tools_from_search": {
+          "default": false,
+          "description": "Exclude tool calls and results from conversation search",
+          "type": "boolean"
         },
         "scrollbar": {
           "default": "default",

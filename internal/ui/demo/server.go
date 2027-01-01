@@ -8,11 +8,9 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
-	"path/filepath"
 	"strings"
 	"sync"
 
-	"github.com/example-git/crux/internal/config"
 	"github.com/example-git/crux/internal/ui/model"
 )
 
@@ -26,16 +24,9 @@ func NewHandlerWithProject(project, initialSession string) (http.Handler, error)
 }
 
 func newHandler(project, initialSession string, loadRuntime bool) (http.Handler, error) {
-	source, err := newSessionSource(project, initialSession)
+	source, err := newSessionSource(project, initialSession, loadRuntime)
 	if err != nil {
 		return nil, err
-	}
-	if source.project != "" && loadRuntime {
-		store, err := config.LoadPreview(source.project, filepath.Join(source.project, ".crux"))
-		if err != nil {
-			return nil, fmt.Errorf("load normal demo providers: %w", err)
-		}
-		source.runtimeConfig = store.Config()
 	}
 	preview, err := model.NewPreview()
 	if err != nil {

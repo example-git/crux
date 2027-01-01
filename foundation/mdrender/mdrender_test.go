@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/charmbracelet/x/exp/golden"
+	"github.com/example-git/crux/foundation/golden"
 	"github.com/example-git/crux/foundation/mdrender/styles"
 )
 

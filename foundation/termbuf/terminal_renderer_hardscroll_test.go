@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/charmbracelet/colorprofile"
+	"github.com/example-git/crux/foundation/spectrum"
 )
 
 func copyPartialBuffer(dst, src *ScreenBuffer, forceFull bool) {
@@ -100,7 +100,7 @@ func TestScrollOptimizeRepaintsUntouchedRowsInScrolledRegion(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var out bytes.Buffer
 			r := NewTerminalRenderer(&out, []string{"TERM=xterm-256color"})
-			r.SetColorProfile(colorprofile.TrueColor)
+			r.SetColorProfile(spectrum.TrueColor)
 			r.SetFullscreen(true)
 			r.SetScrollOptim(true)
 
@@ -148,7 +148,7 @@ func TestScrollOptimizeRepaintsUntouchedRowsInScrolledRegion(t *testing.T) {
 func TestUpdatePenNilResetsHyperlinkState(t *testing.T) {
 	var out bytes.Buffer
 	r := NewTerminalRenderer(&out, []string{"TERM=xterm-256color"})
-	r.SetColorProfile(colorprofile.TrueColor)
+	r.SetColorProfile(spectrum.TrueColor)
 
 	link := Link{URL: "https://example.com"}
 	cell := &Cell{Content: "A", Width: 1, Link: link}

@@ -7,7 +7,7 @@ import (
 	"hash/fnv"
 	"strings"
 
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
 	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/foundation/tuiloop"
 	"github.com/example-git/crux/internal/message"
@@ -841,6 +841,15 @@ func (a *AssistantMessageItem) SetMessage(msg *message.Message) tuiloop.Cmd {
 // version bump if anything (focus, highlight, expansion) changes.
 func (a *AssistantMessageItem) Finished() bool {
 	return a.message.IsFinished() && !a.isSpinning()
+}
+
+func (a *AssistantMessageItem) RenderCacheBytes() int {
+	return a.cachedMessageItem.RenderCacheBytes() + len(a.thinkingSec.out) + len(a.contentSec.out) +
+		len(a.errorSec.out) + len(a.streamingContent.stablePrefixRender)
+}
+
+func (a *AssistantMessageItem) ReleaseRenderCache() {
+	a.clearCache()
 }
 
 // clearCache drops every cached render for this item, including the

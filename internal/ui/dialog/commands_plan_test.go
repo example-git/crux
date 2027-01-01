@@ -3,7 +3,7 @@ package dialog
 import (
 	"testing"
 
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
 	"github.com/stretchr/testify/require"
 
 	"github.com/example-git/crux/internal/config"

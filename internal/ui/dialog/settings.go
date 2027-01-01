@@ -2,7 +2,6 @@ package dialog
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"image"
 	"os"
@@ -10,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/x/ansi"
+	"github.com/example-git/crux/foundation/ansi"
 	"github.com/example-git/crux/foundation/termbuf"
 	"github.com/example-git/crux/foundation/termstyle"
 	"github.com/example-git/crux/foundation/tuiloop"
@@ -36,38 +35,33 @@ const (
 	SettingsTabSummarization
 	SettingsTabStorage
 	SettingsTabStats
-	SettingsTabPanels
 	SettingsTabMemory
 )
-
-var settingsTabLabels = []string{
-	"1 General",
-	"2 Tools",
-	"3 Summarization",
-	"4 Storage",
-	"5 Stats",
-	"6 Panels",
-	"7 Memory",
-}
 
 // ActionOpenSettings opens the full-screen Settings dialog on a specific tab.
 type ActionOpenSettings struct {
 	Tab SettingsTab
 }
 
-// ActionSettingsOpenPanel opens another panel/dialog from the Settings hub.
-type ActionSettingsOpenPanel struct {
-	DialogID string
+type ActionSettingsSection struct {
+	Page    SettingsPage
+	Sidebar bool
 }
 
 // ActionSettingsSyncUI notifies the main UI that a visual/delivery setting changed.
 type ActionSettingsSyncUI struct {
-	CompactMode   *bool
-	AdaptiveTheme *bool
-	DeliveryMode  string
+	CompactMode            *bool
+	AdaptiveTheme          *bool
+	ExcludeToolsFromSearch *bool
+	DeliveryMode           string
 }
 
 type (
+	subagentLimitSaved struct {
+		dialog *Settings
+		limit  int
+		err    error
+	}
 	settingsStorageLoadedMsg struct {
 		report storagecleanup.UsageReport
 		err    error
@@ -84,17 +78,11 @@ type (
 	}
 )
 
-type settingsPanelEntry struct {
-	id       string
-	title    string
-	shortcut string
-	summary  string
-}
-
-// Settings is the unified full-screen TUI settings, storage, cleanup, and
-// usage-statistics dashboard. All persistent mutations write to user-level
-// config (config.ScopeGlobal) rather than scattering per-project config files.
+// Settings provides the global dashboard and workspace menu layouts.
 type Settings struct {
+	menu               *workspaceMenu
+	loadingPreferences bool
+
 	com    *common.Common
 	tab    SettingsTab
 	status string
@@ -109,12 +97,15 @@ type Settings struct {
 	genCursor                int
 	genScroll                int
 	storScroll               int
-	panelScroll              int
 	lastBodyHeight           int
+	notificationIndex        int
 	deliveryMode             string
 	executionMode            string
+	subagentLimit            int
+	savingSubagentLimit      bool
 	compactMode              bool
 	adaptiveTheme            bool
+	excludeToolsFromSearch   bool
 	networkTracing           bool
 	blocklistDisabled        bool
 	allowMetadataFetch       bool
@@ -144,7 +135,7 @@ type Settings struct {
 	toolsHoveredRow   int
 	toolsRowSpans     []toolRowSpan
 	toolsModeSpans    []termbuf.Rectangle
-	toolsScopeSpans   []termbuf.Rectangle
+	toolsBaseline     []string
 	toolsGroupSpecs   []config.ToolGroupSpec
 	toolsBuiltinSpecs []config.ToolEntrySpec
 	toolsMCPServers   []string
@@ -177,15 +168,9 @@ type Settings struct {
 	statsData        *stats.Stats
 	statsScroll      int
 
-	// Tab 6: Consolidated Workspace / Tool Panels Hub.
-	panelCursor int
-	panels      []settingsPanelEntry
+	nav settingsNavigation
 
-	// Tab 7: User & Project Memory Management.
 	mem memoryTabState
-
-	tabSpans   []termbuf.Rectangle
-	hoveredTab int
 
 	help help.Model
 	km   struct {
@@ -212,16 +197,24 @@ func (*Settings) FullScreen() bool { return true }
 
 // PointerAt implements [PointerTargetDialog].
 func (s *Settings) PointerAt(x, y int) bool {
-	if hitFullScreenTab(s.tabSpans, x, y) >= 0 {
+	if s.nav.hit(x, y) >= 0 {
 		return true
 	}
-	if s.tab == SettingsTabTools {
+	if s.menu == nil && s.tab == SettingsTabTools || s.menu.editor() == "tool-policy" {
 		return s.toolsPointerAt(x, y)
 	}
-	if s.tab == SettingsTabMemory {
+	if s.menu == nil && s.tab == SettingsTabMemory {
 		return s.memoryPointerAt(x, y)
 	}
 	pt := image.Pt(x, y)
+	if s.menu.editor() == "session-privacy" && s.menu.privacy != nil {
+		for _, hit := range s.menu.privacy.hits {
+			if pt.In(hit.area) {
+				return true
+			}
+		}
+		return false
+	}
 	for _, span := range s.bodyRowSpans {
 		if !span.rect.Empty() && pt.In(span.rect) {
 			return true
@@ -232,7 +225,13 @@ func (s *Settings) PointerAt(x, y int) bool {
 
 // NewSettings builds the full-screen Settings screen opened on initialTab.
 func NewSettings(com *common.Common, initialTab SettingsTab) *Settings {
-	cfg := com.Config()
+	s := newSettingsShell(com, initialTab, com.Config())
+	s.initToolsState(com.Config())
+	s.initMemoryState()
+	return s
+}
+
+func (s *Settings) setPreferences(cfg *config.Config) {
 	opts := cfg.Options
 	if opts == nil {
 		opts = &config.Options{}
@@ -252,54 +251,40 @@ func NewSettings(com *common.Common, initialTab SettingsTab) *Settings {
 		delivery = "queue"
 	}
 
-	s := &Settings{
-		com:                 com,
-		tab:                 initialTab,
-		deliveryMode:        delivery,
-		executionMode:       opts.EffectiveExecutionMode(),
-		compactMode:         tuiOpts.CompactMode,
-		adaptiveTheme:       tuiOpts.AdaptiveTheme,
-		networkTracing:      opts.NetworkTracing,
-		blocklistDisabled:   perms.CommandBlocklistDisabled(),
-		allowMetadataFetch:  perms.MetadataFetchAllowed(),
-		allowedCommands:     append([]string(nil), perms.AllowedCommands...),
-		safeCommands:        append([]string(nil), perms.SafeCommands...),
-		blockedCommands:     append([]string(nil), perms.BlockedCommands...),
-		projectAllowedTools: append([]string(nil), opts.EnabledTools...),
-		projectBlockedTools: append([]string(nil), opts.BlockedTools...),
+	s.notificationIndex = notificationIndex(opts.Notifications)
+	s.deliveryMode, s.executionMode = delivery, opts.EffectiveExecutionMode()
+	s.compactMode, s.adaptiveTheme = tuiOpts.CompactMode, tuiOpts.AdaptiveTheme
+	s.excludeToolsFromSearch = tuiOpts.ExcludeToolsFromSearch
+	s.networkTracing = opts.NetworkTracing
+	s.subagentLimit = opts.MaxConcurrentSubagents
+	s.blocklistDisabled, s.allowMetadataFetch = perms.CommandBlocklistDisabled(), perms.MetadataFetchAllowed()
+	s.allowedCommands = append([]string(nil), perms.AllowedCommands...)
+	s.safeCommands = append([]string(nil), perms.SafeCommands...)
+	s.blockedCommands = append([]string(nil), perms.BlockedCommands...)
+	s.sumDisabled, s.sumCap = opts.DisableAutoSummarize, opts.SummarizationContextCap
+	s.sumMaxTokens = opts.SummarizationMaxTokens
+	s.sumFastMode, s.sumCompactV2 = opts.SummarizationFastMode, opts.CodexCompactionV2
+	s.cleanupEnabled, s.maxSizeMB = cleanup.IsEnabled(), cleanup.EffectiveMaxTotalSizeMB()
+	s.taskDays, s.trafficDays = cleanup.EffectiveTaskRetentionDays(), cleanup.EffectiveTrafficRetentionDays()
+	s.snapshotDays, s.logDays = cleanup.EffectiveSnapshotRetentionDays(), cleanup.EffectiveLogRetentionDays()
+	s.archivedDays = cleanup.EffectiveArchivedSessionPruneDays()
+}
 
-		sumDisabled:  opts.DisableAutoSummarize,
-		sumCap:       opts.SummarizationContextCap,
-		sumMaxTokens: opts.SummarizationMaxTokens,
-		sumFastMode:  opts.SummarizationFastMode,
-		sumCompactV2: opts.CodexCompactionV2,
-
-		cleanupEnabled: cleanup.IsEnabled(),
-		maxSizeMB:      cleanup.EffectiveMaxTotalSizeMB(),
-		taskDays:       cleanup.EffectiveTaskRetentionDays(),
-		trafficDays:    cleanup.EffectiveTrafficRetentionDays(),
-		snapshotDays:   cleanup.EffectiveSnapshotRetentionDays(),
-		logDays:        cleanup.EffectiveLogRetentionDays(),
-		archivedDays:   cleanup.EffectiveArchivedSessionPruneDays(),
-		hoveredTab:     -1,
-		hoveredBodyRow: -1,
-	}
+func newSettingsShell(com *common.Common, initialTab SettingsTab, cfg *config.Config) *Settings {
+	s := &Settings{com: com, tab: initialTab, hoveredBodyRow: -1}
+	s.setPreferences(cfg)
 
 	s.input = textinput.New()
 	s.input.SetVirtualCursor(true)
 	s.input.SetStyles(com.Styles.TextInput)
 	s.input.CharLimit = 256
 
-	s.initToolsState(cfg)
-	s.initMemoryState()
-	s.panels = s.buildPanelEntries(cfg)
-
 	s.help = help.New()
 	s.help.Styles = com.Styles.Help
-	s.km.Tab = key.NewBinding(key.WithKeys("tab", "shift+tab", "1", "2", "3", "4", "5", "6", "7"), key.WithHelp("tab/1-7", "tabs"))
+	s.km.Tab = key.NewBinding(key.WithKeys("tab", "shift+tab"), key.WithHelp("tab", "category"))
 	s.km.Nav = key.NewBinding(key.WithKeys("up", "down", "k", "j"), key.WithHelp("↑/↓", "navigate"))
 	s.km.Select = key.NewBinding(key.WithKeys("enter", "space"), key.WithHelp("enter", "toggle/edit"))
-	s.km.Mode = key.NewBinding(key.WithKeys("m", "b", "w", "d"), key.WithHelp("b/w/d", "mode"))
+	s.km.Mode = key.NewBinding(key.WithKeys("m", "b", "w", "d", "left", "right"), key.WithHelp("←/→", "mode"))
 	s.km.ToolsScope = key.NewBinding(key.WithKeys("g"), key.WithHelp("g", "scope"))
 	s.km.Filter = key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "filter"))
 	s.km.Refresh = key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "refresh"))
@@ -309,47 +294,24 @@ func NewSettings(com *common.Common, initialTab SettingsTab) *Settings {
 	return s
 }
 
-func (s *Settings) buildPanelEntries(cfg *config.Config) []settingsPanelEntry {
-	instrMode := "all"
-	disabledSections := 0
-	if cfg != nil && cfg.Options != nil {
-		if cfg.Options.InstructionMode != "" {
-			instrMode = cfg.Options.InstructionMode
-		}
-		disabledSections = len(cfg.Options.DisabledInstructionSections)
-	}
-	mcpCount := 0
-	if cfg != nil {
-		mcpCount = len(cfg.MCP)
-	}
-	indexSummary := "Configure semantic codebase search & indexing"
-	if cfg != nil && cfg.Tools.CodebaseSearch.Enabled != nil && *cfg.Tools.CodebaseSearch.Enabled {
-		indexSummary = "Enabled · configure index store, database, and include/exclude filters"
-	}
-	providerSummary := "Manage API keys, OAuth providers, presets, and custom bundles"
-	if cfg != nil {
-		if large, ok := cfg.Models[config.SelectedModelTypeLarge]; ok && large.Provider != "" {
-			providerSummary = fmt.Sprintf("Active: %s / %s", large.Provider, large.Model)
-		}
-	}
-	return []settingsPanelEntry{
-		{id: ServerConnectionsID, title: "Server & Connections", shortcut: "alt+c", summary: "Remote mTLS servers, live pairing, remote workspaces, and local daemon"},
-		{id: ProviderStudioID, title: "Provider Studio", shortcut: "alt+p", summary: providerSummary},
-		{id: InstructionsID, title: "Instructions & Sections", shortcut: "alt+i", summary: fmt.Sprintf("Mode: %s · %d sections disabled · preview & runtime controls", instrMode, disabledSections)},
-		{id: MCPServersID, title: "MCP Servers", shortcut: "", summary: fmt.Sprintf("%d configured server(s) · add, edit, or remove MCP servers", mcpCount)},
-		{id: CodebaseIndexID, title: "Codebase Index", shortcut: "ctrl+i", summary: indexSummary},
-		{id: PathTranslationID, title: "Path Privacy & Censoring", shortcut: "", summary: "Session path aliases & image censoring before provider calls"},
-		{id: AgentDefinitionsID, title: "Custom Agent Definitions", shortcut: "", summary: "Create or inspect custom subagent definitions"},
-		{id: AccountSwitcherID, title: "Accounts & Credentials", shortcut: "", summary: "Switch, inspect, or remove stored provider OAuth accounts"},
-		{id: ErrorsID, title: "Recent Errors & Warnings", shortcut: "", summary: "Inspect recent runtime diagnostics and warnings"},
-	}
-}
-
 // ID implements [Dialog].
-func (*Settings) ID() string { return SettingsID }
+func (s *Settings) ID() string {
+	if s.menu != nil {
+		return WorkspaceSettingsID
+	}
+	return SettingsID
+}
 
 // InitialCmd starts asynchronous storage inspection, stats, and memory loading.
 func (s *Settings) InitialCmd() tuiloop.Cmd {
+	if s.menu != nil {
+		return s.loadMenu(nil)
+	}
+	s.loadingPreferences = true
+	return s.loadMenu(nil)
+}
+
+func (s *Settings) loadDashboard() tuiloop.Cmd {
 	s.storageLoading = true
 	s.statsLoading = true
 	s.mem.loading = true
@@ -421,11 +383,22 @@ func (s *Settings) loadStatsCmd(allProjects bool) tuiloop.Cmd {
 
 // ShortHelp implements [help.KeyMap].
 func (s *Settings) ShortHelp() []key.Binding {
+	if s.menu != nil {
+		switch s.menu.editor() {
+		case "tool-policy":
+			return []key.Binding{s.km.Tab, s.km.Nav, s.km.Select, s.km.Mode, s.km.Filter, s.km.Refresh, s.km.Close}
+		case "codebase-index":
+			return append([]key.Binding{s.km.Tab}, s.menu.index.ShortHelp()...)
+		case "mcp":
+			return append([]key.Binding{s.km.Tab}, s.menu.mcp.ShortHelp()...)
+		}
+		return []key.Binding{s.km.Tab, s.km.Nav, s.km.Select, s.km.Refresh, s.km.Close}
+	}
 	if s.tab == SettingsTabMemory {
-		return []key.Binding{s.km.Tab, s.km.Nav, s.km.ToolsScope, s.km.Filter, s.km.Refresh, s.km.Close}
+		return []key.Binding{key.NewBinding(key.WithKeys("left", "right", "v"), key.WithHelp("←/→", "memory tab")), s.km.ToolsScope, s.km.Nav, s.km.Filter, s.km.Refresh, s.km.Close}
 	}
 	if s.tab == SettingsTabTools {
-		return []key.Binding{s.km.Tab, s.km.Nav, s.km.Select, s.km.Mode, s.km.ToolsScope, s.km.Filter, s.km.Close}
+		return []key.Binding{s.km.Tab, s.km.Nav, s.km.Select, s.km.Mode, s.km.Filter, s.km.Close}
 	}
 	if s.tab == SettingsTabStats {
 		return []key.Binding{s.km.Tab, s.km.Nav, s.km.Scope, s.km.Refresh, s.km.Close}
@@ -443,6 +416,42 @@ func (s *Settings) FullHelp() [][]key.Binding {
 
 // HandleMsg implements [Dialog].
 func (s *Settings) HandleMsg(msg tuiloop.Msg) Action {
+	if saved, ok := msg.(subagentLimitSaved); ok {
+		if saved.dialog == s {
+			s.savingSubagentLimit = false
+			s.status = ""
+			if saved.err != nil {
+				s.errMsg = saved.err.Error()
+			} else {
+				s.subagentLimit = saved.limit
+				s.status = "Subagent limit saved. Running agents are unaffected."
+			}
+		}
+		return nil
+	}
+	if loaded, ok := msg.(menuLoaded); ok {
+		return s.installMenu(loaded)
+	}
+	if !s.loadingPreferences && !s.editing && !s.toolsFiltering && !s.confirmResetConfig && !s.memoryCapturingKeys() && !s.menu.capturing() {
+		pages, current := s.pages()
+		if target, handled := s.nav.input(msg, pages, current, s.menu == nil); handled {
+			if target < 0 {
+				return nil
+			}
+			if s.menu != nil {
+				return s.selectSection(target)
+			}
+			page := pages[target]
+			if page.DialogID != SettingsID {
+				return ActionSettingsSection{page, s.nav.sidebar}
+			}
+			s.tab, s.errMsg = page.Tab, ""
+			return s.onTabActivated()
+		}
+	}
+	if s.menu != nil || s.loadingPreferences {
+		return s.handleMenu(msg)
+	}
 	if delta, ok := wheelDeltaLines(msg); ok {
 		dir := 1
 		if delta < 0 {
@@ -451,7 +460,7 @@ func (s *Settings) HandleMsg(msg tuiloop.Msg) Action {
 		capRows := max(1, s.lastBodyHeight)
 		switch s.tab {
 		case SettingsTabGeneral:
-			s.genScroll, s.genCursor = applyWheelScroll(s.genScroll, s.genCursor, dir, capRows, 13)
+			s.genScroll, s.genCursor = applyWheelScroll(s.genScroll, s.genCursor, dir, capRows, generalRowCount)
 		case SettingsTabTools:
 			s.handleToolsWheel(dir)
 		case SettingsTabSummarization:
@@ -460,8 +469,6 @@ func (s *Settings) HandleMsg(msg tuiloop.Msg) Action {
 			s.storScroll, s.storCursor = applyWheelScroll(s.storScroll, s.storCursor, dir, capRows, 8)
 		case SettingsTabStats:
 			s.statsScroll = max(0, s.statsScroll+delta)
-		case SettingsTabPanels:
-			s.panelScroll, s.panelCursor = applyWheelScroll(s.panelScroll, s.panelCursor, dir, capRows, len(s.panels))
 		case SettingsTabMemory:
 			s.handleMemoryWheel(dir)
 		}
@@ -472,7 +479,6 @@ func (s *Settings) HandleMsg(msg tuiloop.Msg) Action {
 	}
 	switch m := msg.(type) {
 	case tuiloop.MouseMotionMsg:
-		s.hoveredTab = hitFullScreenTab(s.tabSpans, m.X, m.Y)
 		s.hoveredBodyRow = -1
 		switch s.tab {
 		case SettingsTabTools:
@@ -494,18 +500,6 @@ func (s *Settings) HandleMsg(msg tuiloop.Msg) Action {
 		return nil
 	case tuiloop.MouseClickMsg:
 		if m.Button == termbuf.MouseLeft {
-			if idx := hitFullScreenTab(s.tabSpans, m.X, m.Y); idx >= 0 && idx < len(settingsTabLabels) {
-				if s.editing {
-					s.editing = false
-					s.input.Blur()
-				}
-				s.toolsFiltering = false
-				s.mem.inputMode = memoryInputNone
-				s.mem.confirmKind = memoryConfirmNone
-				s.tab = SettingsTab(idx)
-				s.errMsg = ""
-				return s.onTabActivated()
-			}
 			if s.tab == SettingsTabTools && !s.toolsFiltering {
 				s.handleToolsClick(m.X, m.Y)
 			} else if s.tab == SettingsTabMemory && !s.memoryCapturingKeys() {
@@ -597,38 +591,6 @@ func (s *Settings) HandleMsg(msg tuiloop.Msg) Action {
 		return ActionClose{}
 	}
 
-	switch press.String() {
-	case "tab":
-		s.tab = (s.tab + 1) % SettingsTab(len(settingsTabLabels))
-		s.errMsg = ""
-		return s.onTabActivated()
-	case "shift+tab":
-		s.tab = (s.tab + SettingsTab(len(settingsTabLabels)) - 1) % SettingsTab(len(settingsTabLabels))
-		s.errMsg = ""
-		return s.onTabActivated()
-	case "1":
-		s.tab = SettingsTabGeneral
-		return s.onTabActivated()
-	case "2":
-		s.tab = SettingsTabTools
-		return s.onTabActivated()
-	case "3":
-		s.tab = SettingsTabSummarization
-		return s.onTabActivated()
-	case "4":
-		s.tab = SettingsTabStorage
-		return s.onTabActivated()
-	case "5":
-		s.tab = SettingsTabStats
-		return s.onTabActivated()
-	case "6":
-		s.tab = SettingsTabPanels
-		return s.onTabActivated()
-	case "7":
-		s.tab = SettingsTabMemory
-		return s.onTabActivated()
-	}
-
 	switch s.tab {
 	case SettingsTabGeneral:
 		return s.handleGeneralKey(press)
@@ -640,8 +602,6 @@ func (s *Settings) HandleMsg(msg tuiloop.Msg) Action {
 		return s.handleStorageKey(press)
 	case SettingsTabStats:
 		return s.handleStatsKey(press)
-	case SettingsTabPanels:
-		return s.handlePanelsKey(press)
 	case SettingsTabMemory:
 		return s.handleMemoryKey(press)
 	}
@@ -679,19 +639,6 @@ func (s *Settings) saveGlobalField(field string, value any) error {
 	return nil
 }
 
-func (s *Settings) saveWorkspaceField(path string, value any) error {
-	if s.com == nil || s.com.Workspace == nil {
-		return errors.New("workspace unavailable")
-	}
-	if err := s.com.Workspace.SetConfigField(config.ScopeWorkspace, path, value); err != nil {
-		s.errMsg = err.Error()
-		return err
-	}
-	s.errMsg = ""
-	s.status = "Saved to workspace config."
-	return nil
-}
-
 func (s *Settings) handleEditingKey(press tuiloop.KeyPressMsg) Action {
 	if key.Matches(press, CloseKey) {
 		s.editing = false
@@ -704,6 +651,20 @@ func (s *Settings) handleEditingKey(press tuiloop.KeyPressMsg) Action {
 		s.input.Blur()
 		switch s.tab {
 		case SettingsTabGeneral:
+			if s.genCursor == subagentLimitRow {
+				limit, err := strconv.Atoi(raw)
+				if err != nil || limit < 0 {
+					s.errMsg = "Enter a non-negative integer (0 means unlimited)."
+					return nil
+				}
+				ws := s.com.Workspace
+				s.errMsg, s.status = "", "Saving subagent limit…"
+				s.savingSubagentLimit = true
+				return ActionCmd{Cmd: func() tuiloop.Msg {
+					err := ws.SetConfigField(config.ScopeGlobal, "options.max_concurrent_subagents", limit)
+					return subagentLimitSaved{dialog: s, limit: limit, err: err}
+				}}
+			}
 			list := parseCSVList(raw)
 			switch s.genCursor {
 			case 7:
@@ -717,16 +678,6 @@ func (s *Settings) handleEditingKey(press tuiloop.KeyPressMsg) Action {
 			case 9:
 				if s.saveGlobalField("permissions.blocked_commands", list) == nil {
 					s.blockedCommands = list
-				}
-			case 10:
-				list = config.ParseToolListCSV(raw)
-				if s.saveWorkspaceField("options.enabled_tools", list) == nil {
-					s.projectAllowedTools = list
-				}
-			case 11:
-				list = config.ParseToolListCSV(raw)
-				if s.saveWorkspaceField("options.blocked_tools", list) == nil {
-					s.projectBlockedTools = list
 				}
 			}
 		case SettingsTabSummarization:
@@ -807,7 +758,7 @@ func (s *Settings) startEdit(initial string) Action {
 }
 
 func (s *Settings) handleGeneralKey(press tuiloop.KeyPressMsg) Action {
-	const count = 13
+	const count = generalRowCount
 	switch press.String() {
 	case "up", "k":
 		s.genCursor = (s.genCursor + count - 1) % count
@@ -876,14 +827,29 @@ func (s *Settings) handleGeneralKey(press tuiloop.KeyPressMsg) Action {
 		case 9:
 			return s.startEdit(strings.Join(s.blockedCommands, ", "))
 		case 10:
+			s.toolsScope = config.ScopeGlobal
 			s.toolsMode = toolPolicyWhitelist
 			s.tab = SettingsTabTools
 			s.rebuildToolRows()
 		case 11:
+			s.toolsScope = config.ScopeGlobal
 			s.toolsMode = toolPolicyBlacklist
 			s.tab = SettingsTabTools
 			s.rebuildToolRows()
-		case 12:
+		case notificationRow:
+			return s.cycleNotifications()
+		case searchToolsRow:
+			next := !s.excludeToolsFromSearch
+			if s.saveGlobalField("options.tui.exclude_tools_from_search", next) == nil {
+				s.excludeToolsFromSearch = next
+				s.status = "Conversation search scope updated."
+				return ActionSettingsSyncUI{ExcludeToolsFromSearch: &next}
+			}
+		case subagentLimitRow:
+			if !s.savingSubagentLimit {
+				return s.startEdit(strconv.Itoa(s.subagentLimit))
+			}
+		case resetConfigRow:
 			s.confirmResetConfig = true
 		}
 	}
@@ -989,32 +955,17 @@ func (s *Settings) handleStatsKey(press tuiloop.KeyPressMsg) Action {
 	return nil
 }
 
-func (s *Settings) handlePanelsKey(press tuiloop.KeyPressMsg) Action {
-	if len(s.panels) == 0 {
-		return nil
-	}
-	switch press.String() {
-	case "up", "k":
-		s.panelCursor = (s.panelCursor + len(s.panels) - 1) % len(s.panels)
-	case "down", "j":
-		s.panelCursor = (s.panelCursor + 1) % len(s.panels)
-	case "enter", "space":
-		return ActionSettingsOpenPanel{DialogID: s.panels[s.panelCursor].id}
-	}
-	return nil
-}
-
 // Draw implements [Dialog].
 func (s *Settings) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cursor {
 	t := s.com.Styles
+	pages, current := s.pages()
+	if !s.loadingPreferences && len(pages) > 0 {
+		area = s.nav.draw(scr, area, t, pages, current, s.menu != nil)
+	}
+	if s.menu != nil || s.loadingPreferences {
+		return s.drawMenu(scr, area)
+	}
 	g := fullScreenGeometry(area)
-
-	title := common.DialogTitle(t, "Crux Settings & Statistics", g.innerWidth, t.Dialog.TitleGradFromColor, t.Dialog.TitleGradToColor)
-
-	tabY := g.originY + termstyle.Height(title)
-	tabBar, spans := renderFullScreenTabs(t, settingsTabLabels, int(s.tab), s.hoveredTab, g.innerWidth, g.originX, tabY)
-	s.tabSpans = spans
-	divider := fullScreenDivider(t, g.innerWidth)
 
 	var banner string
 	switch {
@@ -1031,10 +982,10 @@ func (s *Settings) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cur
 	}
 
 	helpLine := renderDialogHelp(t, &s.help, s, g.innerWidth)
-	chromeLines := termstyle.Height(title) + termstyle.Height(tabBar) + termstyle.Height(divider) + termstyle.Height(banner) + termstyle.Height(helpLine) + 1
+	chromeLines := termstyle.Height(banner) + termstyle.Height(helpLine)
 	bodyHeight := max(6, g.innerH-chromeLines)
 	s.lastBodyHeight = bodyHeight
-	bodyY := tabY + termstyle.Height(tabBar) + termstyle.Height(divider) + termstyle.Height(banner)
+	bodyY := g.originY + termstyle.Height(banner)
 
 	var body string
 	s.bodyRowSpans = s.bodyRowSpans[:0]
@@ -1049,14 +1000,12 @@ func (s *Settings) Draw(scr termbuf.Screen, area termbuf.Rectangle) *tuiloop.Cur
 		body = s.drawStorageTab(g.innerWidth, bodyHeight, g.originX, bodyY)
 	case SettingsTabStats:
 		body = s.drawStatsTab(g.innerWidth, bodyHeight)
-	case SettingsTabPanels:
-		body = s.drawPanelsTab(g.innerWidth, bodyHeight, g.originX, bodyY)
 	case SettingsTabMemory:
 		body = s.drawMemoryTab(g.innerWidth, bodyHeight, g.originX, bodyY)
 	}
 	bodyBox := termstyle.NewStyle().Width(g.innerWidth).Height(bodyHeight).MaxHeight(bodyHeight).Render(body)
 
-	content := termstyle.JoinVertical(termstyle.Left, title, tabBar, divider, banner, bodyBox, helpLine)
+	content := termstyle.JoinVertical(termstyle.Left, banner, bodyBox, helpLine)
 	drawFullScreenView(scr, area, t.Background, g.padX, g.padY, content)
 	return nil
 }
@@ -1067,14 +1016,20 @@ func wrapPaneStyle(width int, st termstyle.Style, text string) string {
 }
 
 func (s *Settings) drawTwoPane(innerWidth, bodyHeight int, left, right string) string {
+	return renderSettingsPanes(innerWidth, bodyHeight, left, right, s.com.Styles.Dialog.SecondaryText, 0)
+}
+
+func renderSettingsPanes(innerWidth, bodyHeight int, left, right string, divider termstyle.Style, rightInset int) string {
+	box := termstyle.NewStyle().MaxHeight(bodyHeight)
 	if innerWidth < 68 {
-		return termstyle.NewStyle().Width(innerWidth).MaxHeight(bodyHeight).Render(left)
+		return box.Width(innerWidth).MaxWidth(innerWidth).Render(left)
 	}
 	leftW := (innerWidth - 3) / 2
 	rightW := innerWidth - leftW - 3
-	leftBox := termstyle.NewStyle().Width(leftW).Height(bodyHeight).MaxHeight(bodyHeight).Render(left)
-	sep := s.com.Styles.Dialog.SecondaryText.Padding(0, 0).Render(strings.Repeat("│\n", max(0, bodyHeight-1)) + "│")
-	rightBox := termstyle.NewStyle().Width(rightW).Height(bodyHeight).MaxHeight(bodyHeight).Render(right)
+	box = box.Height(bodyHeight)
+	leftBox := box.Width(leftW).MaxWidth(leftW).Render(left)
+	sep := divider.Padding(0).Render(strings.Repeat("│\n", max(0, bodyHeight-1)) + "│")
+	rightBox := box.Width(rightW).MaxWidth(rightW).PaddingLeft(rightInset).Render(right)
 	return termstyle.JoinHorizontal(termstyle.Top, leftBox, " ", sep, " ", rightBox)
 }
 
@@ -1104,9 +1059,6 @@ func (s *Settings) activateBodyRow(idx int) Action {
 	case SettingsTabStorage:
 		s.storCursor = idx
 		return s.handleStorageKey(enter)
-	case SettingsTabPanels:
-		s.panelCursor = idx
-		return s.handlePanelsKey(enter)
 	}
 	return nil
 }
@@ -1133,8 +1085,11 @@ func (s *Settings) drawGeneralTab(innerWidth, bodyHeight, originX, bodyY int) st
 		{"Unblocked Commands", formatCSVPreview(s.allowedCommands), "Comma-separated commands removed from the built-in blocklist (e.g. curl, systemctl, brew)."},
 		{"Extra Safe Commands", formatCSVPreview(s.safeCommands), "Comma-separated bash command prefixes that skip permission prompts (e.g. docker ps, kubectl get)."},
 		{"Extra Blocked Commands", formatCSVPreview(s.blockedCommands), "Comma-separated additional commands always blocked in bash (honored even if built-in blocklist is Off)."},
-		{"Project Allowed Tools", formatCSVPreview(s.projectAllowedTools), "Per-project allowlist of tool names, * globs, or @group aliases (empty allows all non-blocked tools; tool_palette stays available). Press Enter to edit in the 2 Tools toggle UI."},
-		{"Project Blocked Tools", formatCSVPreview(s.projectBlockedTools), "Per-project denylist of tool names, * globs, or @group aliases (always overrides allowed tools and tool_palette). Press Enter to edit in the 2 Tools toggle UI."},
+		{"Global Allowed Tools", formatCSVPreview(s.globalAllowedTools), "Global allowlist of tool names, * globs, or @group aliases (empty allows all non-blocked tools; tool_palette stays available). Press Enter to edit in the 2 Tools toggle UI."},
+		{"Global Blocked Tools", formatCSVPreview(s.globalBlockedTools), "Global denylist of tool names, * globs, or @group aliases (always overrides allowed tools and tool_palette). Press Enter to edit in the 2 Tools toggle UI."},
+		{"Notifications", notificationStyles[s.notificationIndex].title, notificationStyles[s.notificationIndex].description},
+		{"Include tools in search", onOff(!s.excludeToolsFromSearch), "Search tool calls and results, including collapsed output. Turn off to skip tool activity in conversation searches."},
+		{"Concurrent subagents", strconv.Itoa(s.subagentLimit), "Shared across local Crux sessions. 0 means unlimited. Lowering the limit does not stop running agents."},
 		{"Reset User Config", "[Enter to reset]", "Back up user-level crux.json and cruxrc to ~/.ai-cli/backups/ and restore default settings. Conversations, project workspaces, and mTLS keys are preserved (use alt+c → 3 Server Service → [X] to reset server keys)."},
 	}
 
@@ -1174,7 +1129,9 @@ func (s *Settings) drawGeneralTab(innerWidth, bodyHeight, originX, bodyY int) st
 	case 10, 11:
 		scopeLabel = "Workspace (per-project override)"
 		actionHint = "Press Enter to open interactive checkbox toggles in the 2 Tools tab."
-	case 12:
+	case notificationRow:
+		actionHint = "Press Enter to cycle notification styles."
+	case resetConfigRow:
 		actionHint = "Press Enter to back up and reset global user config."
 	}
 	rightLines := []string{
@@ -1471,44 +1428,6 @@ func (s *Settings) drawStatsTab(innerWidth, bodyHeight int) string {
 		visible[i] = ansi.Truncate(visible[i], innerWidth, "…")
 	}
 	return strings.Join(visible, "\n")
-}
-
-func (s *Settings) drawPanelsTab(innerWidth, bodyHeight, originX, bodyY int) string {
-	t := s.com.Styles
-	leftW := innerWidth
-	if innerWidth >= 68 {
-		leftW = (innerWidth - 3) / 2
-	}
-	s.panelScroll = clampScrollForCursor(s.panelScroll, s.panelCursor, bodyHeight, len(s.panels))
-	var leftLines []string
-	end := min(len(s.panels), s.panelScroll+bodyHeight)
-	for i := s.panelScroll; i < end; i++ {
-		p := s.panels[i]
-		shortcut := ""
-		if p.shortcut != "" {
-			shortcut = " [" + p.shortcut + "]"
-		}
-		line := ansi.Truncate(" "+p.title+shortcut, max(6, leftW), "…")
-		s.bodyRowSpans = append(s.bodyRowSpans, toolRowSpan{rowIdx: i, rect: image.Rect(originX, bodyY+(i-s.panelScroll), originX+leftW, bodyY+(i-s.panelScroll)+1)})
-		switch i {
-		case s.panelCursor:
-			leftLines = append(leftLines, t.Dialog.SelectedItem.Width(leftW).Render(line))
-		case s.hoveredBodyRow:
-			leftLines = append(leftLines, t.Dialog.NormalItem.Underline(true).Width(leftW).Render(line))
-		default:
-			leftLines = append(leftLines, t.Dialog.NormalItem.Width(leftW).Render(line))
-		}
-	}
-	cur := s.panels[s.panelCursor]
-	rightW := max(24, innerWidth-leftW-3)
-	rightLines := []string{
-		wrapPaneStyle(rightW, t.Dialog.TitleText, cur.title),
-		"",
-		wrapPaneStyle(rightW, t.Dialog.NormalItem, cur.summary),
-		"",
-		wrapPaneStyle(rightW, t.Dialog.SecondaryText, "Press Enter to open."),
-	}
-	return s.drawTwoPane(innerWidth, bodyHeight, strings.Join(leftLines, "\n"), strings.Join(rightLines, "\n"))
 }
 
 func renderBar(val, maxVal int64, width int) string {
