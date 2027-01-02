@@ -1,5 +1,5 @@
 # Crux
-
+## [![Build](https://github.com/example-git/crux/actions/workflows/build.yml/badge.svg)](https://github.com/example-git/crux/actions/workflows/build.yml) [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/example-git/crux)
 Crux is a terminal-first agentic coding harness and an independently maintained derivative of [Charmbracelet's Crush](https://github.com/charmbracelet/crush).
 
 It provides interactive terminal, web, and desktop clients, repository and LSP tools, MCP support, hooks, skills, custom subagents, authenticated remote workspaces, and a declarative provider plugin system.
