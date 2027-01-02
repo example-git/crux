@@ -1,5 +1,5 @@
 # Crux
-[![Build](https://github.com/example-git/crux/actions/workflows/build.yml/badge.svg)](https://github.com/example-git/crux/actions/workflows/build.yml)<img width="109" height="20" alt="badge" src="https://github.com/user-attachments/assets/66347d7f-6679-4bba-81b1-cf2da8ef63f7" href="https://deepwiki.com/example-git/crux"/>
+[![Build](https://github.com/example-git/crux/actions/workflows/build.yml/badge.svg)](https://github.com/example-git/crux/actions/workflows/build.yml)<img width="109" height="20" alt="badge" src="docs/assets/badge.svg" href="https://deepwiki.com/example-git/crux"/>
 
 Crux is a terminal-first agentic coding harness and an independently maintained derivative of [Charmbracelet's Crush](https://github.com/charmbracelet/crush).
 
