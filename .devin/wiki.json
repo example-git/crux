@@ -33,6 +33,9 @@
       "page_notes": [
         {
           "content": "Before showing automation, contrast interactive prompts and --yolo with native crux run's default run-scoped auto-approval. Trace internal/cmd/run.go into internal/app/app.go and the client path; approval does not remove independent tool policy. Explain useClientServer in internal/cmd/root.go: a selected connection or CRUX_CLIENT_SERVER changes the path; a daemon is not a prerequisite for ordinary local use."
+        },
+        {
+          "content": "Give a scripting contract for native crux run: distinguish streamed text from the terminal result, explain what happens if a turn fails after partial output, and identify the exit status and output channel for each supported format. Use internal/cmd/run_stream_test.go for run correlation and reconciliation. Do not apply native defaults to compatibility aliases."
         }
       ]
     },
@@ -53,6 +56,9 @@
       "page_notes": [
         {
           "content": "Check availability and focus conditions in internal/ui/dialog/commands.go, settings_navigation.go and internal/ui/model. Trace one action through update, workspace events and rendering. Explain links, image previews and terminal capability limits. Do not use the mock demo as the live UI contract."
+        },
+        {
+          "content": "Describe optional Herdr status reporting separately from tmux attachment and browser alerts. Trace local app events and client workspace events through internal/herdr/translate.go and client.go. Show the activation conditions, the state and session metadata sent to the local socket, blocked versus working states, and the child-session completion case covered by tests."
         }
       ]
     },
@@ -63,6 +69,15 @@
       "page_notes": [
         {
           "content": "Trace internal/cmd/web.go and internal/webclient/host.go: crux web owns a loopback host, rejects --host and --connection at startup and exposes saved connections inside the UI. Distinguish /ui helpers from /v1, host/origin checks and the SolidJS event stream. Explain Electron host selection, sandbox, preload surface, packaging and shutdown from web/electron. Closing a tab is not stopping the host."
+        },
+        {
+          "content": "Walk through Create or clone versus Open. Trace POST /v1/browser/create and the paired workspace creation path through internal/server/project_create.go and peer_channel.go. Explain management authorization, configured roots, which host runs Git and supplies credentials, why a failed or canceled operation may leave files, and why a successful create neither opens a session nor changes workspace settings."
+        },
+        {
+          "content": "Compare what survives a reload, browser restart, workspace switch or host relaunch: native history and pending decisions versus origin-local drafts, attachments, recent errors and notification settings. Use web/src/storage.ts, drafts.ts and state.ts to explain changing ports, quotas, retention and recovery when storage or notification permission is unavailable."
+        },
+        {
+          "content": "Use web/src/state.test.ts to trace reconnect, buffered-event deduplication, opt-in message_delta and session_busy, and recovery after a missed revision. Distinguish paged history from full search and export. Explain what notifications disclose and how clicks stay bound to the original workspace."
         }
       ]
     },
@@ -97,6 +112,9 @@
       "page_notes": [
         {
           "content": "Distinguish stable prompt prefixes, per-turn retrieval, provider caching and server-side continuation. Check model-specific controls and scope rather than applying Codex-specific options to every provider. Explain how branching or rewind affects prior context."
+        },
+        {
+          "content": "Compare the web session instruction editor's Inherit, Add and Replace with shared native instruction files and isolated command-line runs. Check empty Replace, unchanged permissions and conversation history, and separate title and summarization prompts. Follow revision-conflict handling in internal/instructionhttp and the next-turn boundary through internal/agent/session_instructions_test.go; do not equate a saved draft with an applied override."
         }
       ]
     },
@@ -151,6 +169,12 @@
       "page_notes": [
         {
           "content": "Follow internal/agent/tools/bash.go, internal/shell, internal/config/config.go and internal/lsp. Explain default command and argument blocks, configured exceptions, safe prefixes and remaining prompts separately. Cover working directory, shell lifetime, timeouts, interactive terminals, background jobs and platform differences."
+        },
+        {
+          "content": "Compare the web Commands pane, interactive Terminal tab, tmux attachment and agent shell task by initiator, execution host, working directory, output storage and lifetime. Use web/README.md for the shell dock and internal/ui/dialog/tmux_sessions.go for the TUI picker."
+        },
+        {
+          "content": "Trace terminal.tsx through local and saved-connection routing to internal/terminalhttp.Handler. Cover authorization, origin checks, limits, Windows availability, resize and exit events, and disconnect cleanup. Use internal/webclient/terminal_test.go and internal/tmuxsession/tmuxsession_test.go to distinguish detaching and restoring a tmux lease from terminating its session."
         }
       ]
     },
@@ -263,6 +287,9 @@
       "page_notes": [
         {
           "content": "For an IDE example use a healthy codex-named alias, not the native binary. Show initialize through a real turn, model alias resolution and thread resume. Explain the synthetic account display separately from actual authentication and what generated schemas do and do not establish."
+        },
+        {
+          "content": "Cover the bounded Codex Desktop and SkySight compatibility case in docs/compatibility/README.md. Separate stdio preparation, synthetic authentication responses and the atomic headless Memgen override from OpenSight retrieval and actual provider authentication. Cite the preparation-schema and adapter tests in internal/compatibility/localaddon. Distinguish those results from unverified installed Desktop acceptance and fresh SkySight summary generation."
         }
       ]
     },
@@ -272,6 +299,9 @@
       "page_notes": [
         {
           "content": "Derive the archive inventory from exportSources and restoreFiles in internal/backup/backup.go. Include sensitive account, connection, plugin trust and executable configuration state. Do not promise a backup of project files, session databases or every credential store. Explain what to preserve separately before reset or cleanup."
+        },
+        {
+          "content": "Show how to inspect usage before cleaning. Trace startup and manual cleanup callers through internal/app/app.go, internal/ui/dialog/settings.go and internal/server/storage_stats.go to internal/storagecleanup.Run. Compare age-based removal, the soft cap for disposable artifacts, and opt-in archived-session deletion. Explain which active files are skipped, how pruning file snapshots can limit rewind, and verify the effective defaults in internal/config/storage.go."
         }
       ]
     },
@@ -282,6 +312,9 @@
       "page_notes": [
         {
           "content": "Separate project network_tracing and traffic_logs from launching a selected process under mitmproxy. Verify prerequisites, supported platforms, tmux or platform helpers, proxy and certificate scope and cleanup. Do not generalize capture-specific TLS behavior to normal provider or remote connections."
+        },
+        {
+          "content": "Point suspected vulnerabilities to private reporting in SECURITY.md, not a public issue. For routine performance debugging distinguish logs and stats from opt-in Go profiling in Taskfile.yaml and pprof.go. Cover listener scope, port collisions and the risk of sharing diagnostic artifacts even when redaction is enabled."
         }
       ]
     },
@@ -292,6 +325,12 @@
       "page_notes": [
         {
           "content": "Trace main.go, internal/cmd/update.go and internal/selfupdate/update.go. Compare stable startup checks with development and prerelease defaults, explicit preferences, manual checks, automatic staging, dismissal versus ignoring a version, trusted repository selection, archive verification and replacement on normal local host exit. Explain TUI and web controls, PATH and symlink behavior, failed installation and why compatibility aliases never offer updates."
+        },
+        {
+          "content": "Use tools/tui-mock/README.md and its linked help to show how contributors rebuild embedded preview assets, register a dummy fixture in internal/ui/model/preview_registry.go, reproduce a layout and interpret a frame receipt. Contrast browser xterm capture with the clientless renderer."
+        },
+        {
+          "content": "Trace crux demo from internal/cmd/demo.go to internal/ui/demo/sessions.go and its tests. Replay uses a startup-selected project, a read-only database and in-memory snapshots. It runs no agent turns or tools, but normal project configuration still requires trust and captures can expose saved history. Use synthetic data in published examples; fixtures do not establish live UI behavior."
         }
       ]
     }
