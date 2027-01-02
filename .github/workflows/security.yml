@@ -6,11 +6,13 @@ on:
       - main
     paths-ignore:
       - ".github/workflows/**"
+      - ".devin/**"
       - "assets/**"
       - "docs/assets/**"
   pull_request:
     paths-ignore:
       - ".github/workflows/**"
+      - ".devin/**"
       - "assets/**"
       - "docs/assets/**"
   workflow_dispatch:

@@ -9,10 +9,12 @@ on:
     branches:
       - main
     paths-ignore:
+      - ".devin/**"
       - "assets/**"
       - "docs/assets/**"
   pull_request:
     paths-ignore:
+      - ".devin/**"
       - "assets/**"
       - "docs/assets/**"
   workflow_dispatch:
